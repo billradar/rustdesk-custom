@@ -276,9 +276,38 @@ jobs:
         env:
           VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
         run: '"$VCPKG_ROOT/vcpkg" install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"'
+      - name: Fingerprint Android fixture dependency cache
+        id: gradle-cache-key
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'feature/build-reliability-framework' && github.head_ref == 'feature/build-reliability-phase2' && github.event.pull_request.head.repo.full_name == github.repository && matrix.platform == 'android' && matrix.arch == 'x86_64' && matrix.variant == 'standard' }}
+        run: |
+          set -euo pipefail
+          fingerprint=$(
+            {
+              printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF" "$RUNNER_OS" "$RUNNER_ARCH" "$EXPECTED_RUNNER"
+              printf '%s\n' "${ImageOS:?}" "${ImageVersion:?}" "$UPSTREAM_EXPECTED_SHA" "$PATCHSET" "$PLATFORM_ARCH" "$VARIANT"
+              "$JAVA_HOME_17_X64/bin/java" -version 2>&1
+              flutter --version --machine
+              sha256sum "$ANDROID_NDK_HOME/source.properties" scripts/build/{android.sh,flutter_apk.py,android_gradle_experiment.py} \
+                scripts/platform/platform_commands.py .github/workflows/build-validation.yml
+              cd "$PREPARED_SOURCE_DIR"
+              sha256sum .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff flutter/pubspec.yaml flutter/pubspec.lock
+              find flutter/android -type f -print0 | sort -z | xargs -0 sha256sum
+            } | sha256sum | cut -d ' ' -f1
+          )
+          printf 'key=brf-fixture-gradle-v1-%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      - name: Restore exact Android fixture dependency cache
+        id: gradle-cache-restore
+        if: steps.gradle-cache-key.outputs.key != ''
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: .work/native/gradle-cache-store
+          key: ${{ steps.gradle-cache-key.outputs.key }}
       - name: Shared Stable build core with fictional fixture only
         env:
           BRF_MODE: ${{ matrix.platform == 'windows' && 'off' || 'canary' }}
+          BRF_GRADLE_CACHE: ${{ steps.gradle-cache-key.outputs.key != '' && (steps.gradle-cache-restore.outputs.cache-hit == 'true' && 'hit' || 'miss') || 'off' }}
           BRF_GRADLE_EXPERIMENT: ${{ github.event_name == 'pull_request' && github.base_ref == 'feature/build-reliability-framework' && matrix.platform == 'android' && matrix.arch == 'x86_64' && '1' || '0' }}
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
@@ -291,9 +320,15 @@ jobs:
           else
             bash "scripts/build/$PLATFORM.sh"
           fi
+      - name: Save verified Android fixture dependency cache
+        if: success() && steps.gradle-cache-key.outputs.key != '' && steps.gradle-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: .work/native/gradle-cache-store
+          key: ${{ steps.gradle-cache-key.outputs.key }}
       - name: Remove installable fixture packages and source from runner
         if: always()
-        run: rm -rf -- .work/native/source .work/formal-bundle .work/native/mac-arm-bridge artifacts
+        run: rm -rf -- .work/native/source .work/formal-bundle .work/native/mac-arm-bridge .work/native/gradle-cache-store artifacts
       - name: Retain Gradle experiment measurements
         if: ${{ always() && github.event_name == 'pull_request' && github.base_ref == 'feature/build-reliability-framework' && matrix.platform == 'android' && matrix.arch == 'x86_64' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -307,6 +342,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: v4-fixture-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.variant }}-report
+          overwrite: ${{ steps.gradle-cache-key.outputs.key != '' }}
           path: .work/native/package-report.json
           if-no-files-found: warn
           retention-days: 7

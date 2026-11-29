@@ -36,6 +36,7 @@ ASSEMBLE = re.compile(
     r"(\d+(?:,\d{3})*(?:\.\d+)?)(ms|s)\)?"
 )
 PACKAGE_REPORT = Path('.work/native/package-report.json')
+CACHE_STORE = Path('.work/native/gradle-cache-store')
 
 
 def assemble_seconds(line):
@@ -47,6 +48,8 @@ def assemble_seconds(line):
 
 
 def seed_dependencies(cold, warm):
+    if cold.is_symlink() or (cold / 'caches').is_symlink():
+        raise ValueError('Unexpected Gradle cache directory symlink')
     source = cold / 'caches/modules-2'
     if not source.is_dir() or source.is_symlink() or any(path.is_symlink() for path in source.rglob('*')):
         raise ValueError('Expected a populated Gradle dependency cache without symlinks')
@@ -101,7 +104,11 @@ def main():
     identity = worker_identity(tree, 'standard')
     flutter = tree / 'flutter'
     evidence = Path('.work/native/gradle-experiment.json')
-    report = {'schema': 'brf-android-gradle-experiment-v1', 'source': identity, 'samples': {}}
+    cache = os.environ.get('BRF_GRADLE_CACHE', 'off')
+    if cache not in {'off', 'hit', 'miss'}:
+        raise ValueError('Unexpected Gradle cache result')
+    report = {'schema': 'brf-android-gradle-experiment-v1', 'source': identity,
+              'shared_cache': cache, 'samples': {}}
     with tempfile.TemporaryDirectory(prefix='gradle-experiment-', dir=tree.parent) as temporary:
         scratch = Path(temporary)
         shutil.copytree(flutter, scratch / 'pristine-flutter', symlinks=True)
@@ -116,9 +123,18 @@ def main():
             flutter.rename(scratch / 'cold-flutter')
             (tree / 'signed-apk').rename(scratch / 'cold-apk')
             (scratch / 'pristine-flutter').rename(flutter)
-            seed_dependencies(cold / 'gradle', warm / 'gradle')
+            seed_dependencies(CACHE_STORE if cache == 'hit' else cold / 'gradle', warm / 'gradle')
             report['samples']['warm'], passed = sample(tree, warm)
-            return 0 if passed else report['samples']['warm']['exit_code']
+            if not passed:
+                return report['samples']['warm']['exit_code']
+            if cache == 'miss':
+                # Discard any non-exact restore before publishing the verified seed.
+                if CACHE_STORE.is_symlink():
+                    raise ValueError('Unexpected Gradle cache root symlink')
+                if CACHE_STORE.exists():
+                    shutil.rmtree(CACHE_STORE)
+                seed_dependencies(cold / 'gradle', CACHE_STORE)
+            return 0
         finally:
             evidence.write_text(json.dumps(report, indent=2) + '\n')
 
