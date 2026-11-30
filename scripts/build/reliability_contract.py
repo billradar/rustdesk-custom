@@ -57,6 +57,29 @@ class ReliabilityContract(unittest.TestCase):
             self.assertEqual(brf.classify(brf.GIT, 128, message), 'UNKNOWN')
         self.assertEqual(brf.classify(brf.CARGO, 101, GIT_ERROR + 'Connection reset by peer'), 'UNKNOWN')
 
+    def test_locked_hwcodec_receive_timeout_replays_under_cargo_budget(self):
+        revision = 'ec38ebaf2454269d4c5668a57e3813c6e5541be7'
+        log = (
+            "fatal: unable to access 'https://github.com/rustdesk-org/hwcodec/': Recv failure: Operation timed out\n"
+            "process didn't exit successfully: `git fetch --force --update-head-ok "
+            f"'https://github.com/rustdesk-org/hwcodec' '+{revision}:refs/commit/{revision}'` (exit status: 128)"
+        )
+        self.assertEqual(brf.classify(brf.CARGO, 101, log), 'NET_READ_TIMEOUT')
+        for unknown in (
+            log.replace(revision, 'a' * 40),
+            log.replace('rustdesk-org/hwcodec/', 'rustdesk-org/unreviewed/'),
+            log.replace('Recv failure: Operation timed out', 'Operation timed out'),
+            log + '\nchecksum mismatch',
+        ):
+            self.assertEqual(brf.classify(brf.CARGO, 101, unknown), 'UNKNOWN')
+        self.assertEqual(brf.classify(brf.GIT, 128, log), 'UNKNOWN')
+        with patch.object(brf, 'mode', return_value='canary'), \
+                patch.object(brf, 'execute', side_effect=[(101, log, False), (0, '', False)]) as execute, \
+                patch.object(brf.time, 'sleep'), patch.object(brf, 'event') as event:
+            self.assertEqual(brf.run(brf.CARGO, ['cargo', 'fetch', '--locked'], '.'), 0)
+            self.assertEqual(execute.call_count, 2)
+            self.assertEqual(event.call_args.args[2:4], ('NET_READ_TIMEOUT', 'RECOVERED'))
+
     def test_policy_schema_and_bounds(self):
         document = json.loads(brf.POLICY.read_text())
         with tempfile.TemporaryDirectory() as directory:
