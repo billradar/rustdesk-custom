@@ -44,6 +44,15 @@ MAVEN_429 = re.compile(
 )
 GIT_REMOTE = re.compile(r"https://github\.com/rustdesk/rustdesk(?:\.git|/)")
 SCITER_REMOTE = re.compile(r"https://github\.com/rustdesk-org/rust-sciter(?:\.git|/|['\s]|$)")
+HWCODEC_REVISION = 'ec38ebaf2454269d4c5668a57e3813c6e5541be7'
+HWCODEC_READ_TIMEOUT = re.compile(
+    r"fatal: unable to access 'https://github\.com/rustdesk-org/hwcodec/?': "
+    r"Recv failure: Operation timed out(?=\s|$)"
+)
+HWCODEC_LOCKED_FETCH = re.compile(
+    r"git fetch --force --update-head-ok 'https://github\.com/rustdesk-org/hwcodec' "
+    rf"'\+{HWCODEC_REVISION}:refs/commit/{HWCODEC_REVISION}'"
+)
 CLEANUP_SECONDS = 3
 
 
@@ -94,6 +103,8 @@ def classify(operation, code, log, hard_failure=False):
         if (re.search(r"Could not resolve all (?:files|artifacts) for configuration ':gradle:compileClasspath'", log)
                 and MAVEN_429.search(log)):
             return 'NET_RATE_LIMIT'
+    elif operation == CARGO and HWCODEC_READ_TIMEOUT.search(log) and HWCODEC_LOCKED_FETCH.search(log):
+        return 'NET_READ_TIMEOUT'
     elif ((operation == GIT and GIT_REMOTE.search(log))
           or (operation == CARGO and SCITER_REMOTE.search(log) and 'failed to fetch' in log)):
         for category, pattern in NETWORK.items():
