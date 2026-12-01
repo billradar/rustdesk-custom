@@ -14,7 +14,51 @@ import yaml
 from scripts.platform import android_sdk as sdk
 from scripts.validation import build_reliability as recovery
 
+from scripts.validation import formal_recovery_plan as formal
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class FormalRecoveryPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.sha = 'a' * 40
+        namespace = {'full_name': formal.REPO}
+        self.run = dict(id=123, head_sha=self.sha, repository=namespace, head_repository=namespace,
+                        event='workflow_dispatch', head_branch='recovery-fixture', status='completed',
+                        conclusion='failure', run_attempt=1, path='.github/workflows/tag.yml',
+                        display_title='Stable latest / dry-run / wayland=false / android-signing=true / formal-v4-test-only')
+        self.target = dict(id=456, run_id=123, run_attempt=1, status='completed', conclusion='failure',
+                           name=formal.PREFIX + 'Fixture macos x86_64 sos (no publication)')
+        self.jobs = [self.target, dict(name=formal.GATE, status='completed', conclusion='success'),
+                     dict(name=formal.AGGREGATE, status='completed', conclusion='failure',
+                          steps=[dict(name='Reject incomplete target execution', conclusion='failure')]),
+                     dict(name='Create Stable Draft', status='completed', conclusion='skipped')]
+        self.annotations = {456: [dict(annotation_level='failure', message=recovery.RUNNER_COMMUNICATION_LOST)]}
+
+    def decision(self, artifacts=()):
+        return formal.plan(self.run, self.jobs, artifacts, self.annotations, self.sha)['decision']
+
+    def test_only_missing_formal_target_is_planned(self):
+        self.assertEqual(self.decision(), 'WOULD_RERUN')
+        self.assertEqual(self.decision([{'name': 'v4-fixture-macos-x86_64-sos-report', 'expired': True}]),
+                         'TARGET_REPORT_EXISTS')
+        self.annotations.clear()
+        self.assertEqual(self.decision(), 'INELIGIBLE_TARGET')
+
+    def test_rejects_second_attempt_cancelled_run_and_release_jobs(self):
+        for changes in (dict(run_attempt=2), dict(conclusion='cancelled'), dict(head_sha='b' * 40),
+                        dict(head_branch='main'), dict(event='pull_request')):
+            with self.subTest(changes=changes), patch.dict(self.run, changes):
+                self.assertEqual(self.decision(), 'INELIGIBLE_RUN')
+        self.jobs[-1]['conclusion'] = 'success'
+        self.assertEqual(self.decision(), 'INELIGIBLE_JOBS')
+
+    def test_fresh_read_rejects_changed_attempt(self):
+        path = f'https://api.github.com/repos/{formal.REPO}/check-runs/789'
+        self.target['check_run_url'] = path
+        with patch.object(formal, 'api', side_effect=[self.run, dict(self.run, run_attempt=2)]), \
+                patch.object(formal, 'pages', side_effect=[self.jobs, [], self.annotations[456]]):
+            self.assertEqual(formal.inspect(123, self.sha)['decision'], 'STALE_SNAPSHOT')
 
 
 class SdkTests(unittest.TestCase):
