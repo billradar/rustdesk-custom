@@ -54,3 +54,9 @@ The historical [Stable attempt 1](https://github.com/billradar/rustdesk-custom/a
 The operator can opt in through `--execute-job JOB_ID` after reviewing the plan, the pinned commit and its downstream graph. The command requires the same eligible job ID, all 12 other reports with exactly one unexpired entry per target, and a fresh first-attempt snapshot before it submits one request. An ambiguous response leads to one state read and no second POST. The operator must reconcile an unconfirmed response before invoking the command again. This path is local to a trusted operator and no event-triggered writer is enabled.
 
 The hosted operator trial passed on [Stable attempt 2](https://github.com/billradar/rustdesk-custom/actions/runs/46091802116/attempts/2) with aggregate artifact `15470226474` and 13 targets. That successful run is no longer eligible. The one-shot entry point has offline write-path coverage. A new eligible hosted failure is needed to exercise its POST path.
+
+### POSIX operation deadline and cancellation
+
+The existing BRF process group now receives SIGTERM before forced cleanup, with up to one second to exit. Remaining group members receive SIGKILL. The existing three-second cleanup allowance includes both stages. A timeout still fails the operation, even if its process exits successfully during cleanup. Linux contracts cover a graceful handler, a process that ignores SIGTERM, and descendants holding the log pipe. The change does not supervise processes outside the controlled group or apply to Windows.
+
+[Stable dry-run 46625766325](https://github.com/billradar/rustdesk-custom/actions/runs/46625766325) on `5c69a99` failed on Android ARM64. Gradle listed javawriter and ASM as missing but reported neither an HTTP 429 nor another concrete transient status. The formal recovery planner returned INELIGIBLE_TARGET. This did not exercise the hosted rerun write path.

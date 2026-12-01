@@ -54,6 +54,7 @@ HWCODEC_LOCKED_FETCH = re.compile(
     rf"'\+{HWCODEC_REVISION}:refs/commit/{HWCODEC_REVISION}'"
 )
 CLEANUP_SECONDS = 3
+TERMINATION_GRACE_SECONDS = 1
 
 
 def unique_object(pairs):
@@ -143,12 +144,26 @@ def interrupt(signum, _frame):
 
 
 def stop_group(process):
-    # Even if the leader exited, descendants may still hold the log pipe.
+    # The process group can outlive its leader and keep the log pipe open.
+    started = time.monotonic()
+    grace = started + TERMINATION_GRACE_SECONDS
+    group_exists = True
     try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    process.wait(timeout=CLEANUP_SECONDS)
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+            while (remaining := grace - time.monotonic()) > 0:
+                process.poll()
+                os.killpg(process.pid, 0)
+                time.sleep(min(0.05, remaining))
+        except ProcessLookupError:
+            group_exists = False
+    finally:
+        if group_exists:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        process.wait(timeout=max(0, started + CLEANUP_SECONDS - time.monotonic()))
 
 
 def execute(argv, cwd, env, deadline):

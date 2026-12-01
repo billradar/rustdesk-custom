@@ -167,6 +167,30 @@ class ReliabilityContract(unittest.TestCase):
             brf.execute(command, '.', None, start + 0.5)
         self.assertLess(time.monotonic() - start, brf.CLEANUP_SECONDS + 1)
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX execution only')
+    def test_timeout_allows_term_handler_to_finish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / 'terminated'
+            script = ("import pathlib,signal,sys,time\n"
+                      "def finish(*_):\n"
+                      "    pathlib.Path(sys.argv[1]).write_text('term')\n"
+                      "    raise SystemExit(0)\n"
+                      "signal.signal(signal.SIGTERM, finish)\n"
+                      "time.sleep(60)\n")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                brf.execute([sys.executable, '-c', script, str(marker)], '.', None, time.monotonic() + 0.5)
+            self.assertEqual(marker.read_text(), 'term')
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX execution only')
+    def test_timeout_escalates_when_term_is_ignored(self):
+        command = [sys.executable, '-c',
+                   'import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)']
+        with patch.object(brf.os, 'killpg', wraps=os.killpg) as signals:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                brf.execute(command, '.', None, time.monotonic() + 0.5)
+        sent = [call.args[1] for call in signals.call_args_list if call.args[1] != 0]
+        self.assertEqual(sent, [signal.SIGTERM, signal.SIGKILL])
+
     def test_canary_context_and_operation_allowlist(self):
         with patch.dict(os.environ, {'BRF_MODE': 'canary', 'BUILD_CHANNEL': 'stable'}):
             with self.assertRaises(ValueError):
