@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -59,6 +60,35 @@ class FormalRecoveryPlanTests(unittest.TestCase):
         with patch.object(formal, 'api', side_effect=[self.run, dict(self.run, run_attempt=2)]), \
                 patch.object(formal, 'pages', side_effect=[self.jobs, [], self.annotations[456]]):
             self.assertEqual(formal.inspect(123, self.sha)['decision'], 'STALE_SNAPSHOT')
+
+    def test_operator_submission_requires_all_twelve_reports_and_posts_once(self):
+        self.target['check_run_url'] = f'https://api.github.com/repos/{formal.REPO}/check-runs/789'
+        artifacts = [{'name': formal.expected_name(target), 'expired': False}
+                     for target in formal.TARGETS - {'macos-x86_64-sos'}]
+        for reports, job_id, expected in (
+            (artifacts[:-1], 456, 'RETAINED_REPORTS_UNAVAILABLE'),
+            (artifacts, 999, 'TARGET_CHANGED'),
+            (artifacts, 456, 'REQUESTED'),
+        ):
+            with self.subTest(expected=expected), patch.object(formal, 'api', return_value=self.run), \
+                    patch.object(formal, 'pages', side_effect=[self.jobs, reports, self.annotations[456]]), \
+                    patch.object(formal, 'gh') as gh:
+                self.assertEqual(formal.inspect(123, self.sha, job_id)['decision'], expected)
+                if expected == 'REQUESTED':
+                    gh.assert_called_once_with('api', '--method', 'POST',
+                                               f'repos/{formal.REPO}/actions/jobs/456/rerun')
+                else:
+                    gh.assert_not_called()
+
+    def test_ambiguous_write_is_reconciled_without_a_second_post(self):
+        self.target['check_run_url'] = f'https://api.github.com/repos/{formal.REPO}/check-runs/789'
+        artifacts = [{'name': formal.expected_name(target), 'expired': False}
+                     for target in formal.TARGETS - {'macos-x86_64-sos'}]
+        with patch.object(formal, 'api', side_effect=[self.run, self.run, dict(self.run, run_attempt=2)]), \
+                patch.object(formal, 'pages', side_effect=[self.jobs, artifacts, self.annotations[456]]), \
+                patch.object(formal, 'gh', side_effect=subprocess.CalledProcessError(1, 'gh')) as gh:
+            self.assertEqual(formal.inspect(123, self.sha, 456)['decision'], 'RUN_ADVANCED_AFTER_REQUEST')
+            self.assertEqual(gh.call_count, 1)
 
 
 class SdkTests(unittest.TestCase):

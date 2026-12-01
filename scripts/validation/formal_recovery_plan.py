@@ -1,10 +1,13 @@
-"""Read-only planning for one reviewed Mac Intel formal fixture rerun."""
+"""Plan or explicitly submit one reviewed Mac Intel formal fixture rerun."""
 
 import argparse
 import json
 import re
+import subprocess
 
-from scripts.validation.build_reliability import WORKFLOWS, api, classify, pages
+from scripts.release.candidate_evidence import TARGETS, expected_name
+
+from scripts.validation.build_reliability import WORKFLOWS, api, classify, gh, pages
 
 REPO = 'billradar/rustdesk-custom'
 PREFIX = 'Run all 13 admitted v4 targets without release credentials / '
@@ -53,7 +56,7 @@ def plan(run, jobs, artifacts, annotations, reviewed_sha):
     return {'decision': 'WOULD_RERUN', 'job_id': job['id'], 'run_id': run['id'], 'attempt': 1}
 
 
-def inspect(run_id, reviewed_sha):
+def inspect(run_id, reviewed_sha, execute_job=None):
     path = f'repos/{REPO}/actions/runs/{run_id}'
     run = api(path)
     jobs = pages(path + '/jobs?filter=latest', 'jobs')
@@ -65,23 +68,58 @@ def inspect(run_id, reviewed_sha):
         if check and job.get('conclusion') == 'failure' and TARGET.fullmatch(job.get('name', '')):
             annotations[job['id']] = pages(f'repos/{REPO}/check-runs/{check[1]}/annotations')
     decision = plan(run, jobs, artifacts, annotations, reviewed_sha)
-    if decision['decision'] == 'WOULD_RERUN':
-        fresh = api(path)
-        fields = ('id', 'head_sha', 'run_attempt', 'status', 'conclusion')
-        if any(fresh.get(field) != run.get(field) for field in fields):
-            return {'decision': 'STALE_SNAPSHOT'}
-    return decision
+    if decision['decision'] != 'WOULD_RERUN':
+        return decision
+    if execute_job is not None:
+        if execute_job != decision['job_id']:
+            return {'decision': 'TARGET_CHANGED'}
+        job = next(job for job in jobs if job.get('id') == execute_job)
+        variant = TARGET.fullmatch(job['name'])[1]
+        expected = {expected_name(target) for target in TARGETS - {f'macos-x86_64-{variant}'}}
+        available = [item['name'] for item in artifacts
+                     if item.get('name') in expected and item.get('expired') is False]
+        if len(available) != len(expected) or set(available) != expected:
+            return {'decision': 'RETAINED_REPORTS_UNAVAILABLE'}
+    fresh = api(path)
+    fields = ('id', 'head_sha', 'run_attempt', 'status', 'conclusion')
+    if any(fresh.get(field) != run.get(field) for field in fields):
+        return {'decision': 'STALE_SNAPSHOT'}
+    if execute_job is None:
+        return decision
+    try:
+        gh('api', '--method', 'POST', f'repos/{REPO}/actions/jobs/{execute_job}/rerun')
+    except subprocess.CalledProcessError:
+        # A failed client call does not establish that GitHub rejected the write.
+        # Reconcile once and never send a second request from this invocation.
+        try:
+            observed = api(path)
+        except subprocess.CalledProcessError:
+            return dict(decision, decision='REQUEST_UNCONFIRMED')
+        if (observed.get('head_sha') == reviewed_sha
+                and (observed.get('run_attempt') == 2 or observed.get('status') in {'queued', 'in_progress'})):
+            return dict(decision, decision='RUN_ADVANCED_AFTER_REQUEST')
+        return dict(decision, decision='REQUEST_UNCONFIRMED')
+    return dict(decision, decision='REQUESTED')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run_id', type=int)
     parser.add_argument('--reviewed-sha', required=True, help='Exact commit for which the formal dependency graph was audited')
+    parser.add_argument('--execute-job', type=int, help='Submit for this exact reviewed job ID only')
     args = parser.parse_args()
     if args.run_id <= 0:
         parser.error('run ID must be positive')
-    print(json.dumps(inspect(args.run_id, args.reviewed_sha)))
+    if args.execute_job is not None and args.execute_job <= 0:
+        parser.error('job ID must be positive')
+    try:
+        result = inspect(args.run_id, args.reviewed_sha, args.execute_job)
+    except (subprocess.CalledProcessError, ValueError):
+        print(json.dumps({'decision': 'EVIDENCE_UNAVAILABLE'}))
+        return 2
+    print(json.dumps(result))
+    return 2 if args.execute_job is not None and result['decision'] != 'REQUESTED' else 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
