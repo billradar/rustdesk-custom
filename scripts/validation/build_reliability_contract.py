@@ -227,6 +227,20 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(report['jobs'][0]['reason'],'BUILD_OR_UNKNOWN')
         self.assertFalse(any('--method' in c.args for c in calls.call_args_list))
 
+    def test_runner_communication_loss_is_diagnostic_only(self):
+        message = 'The hosted runner lost communication with the server. Additional diagnostics.'
+        finding = {'annotation_level': 'failure', 'message': message}
+        report, calls = self.invoke('', annotations=[finding])
+        job = report['jobs'][0]
+        self.assertEqual(job['reason'], 'RUNNER_COMMUNICATION_LOST')
+        self.assertFalse(job['retry_eligible'])
+        self.assertFalse(any('--method' in call.args for call in calls.call_args_list))
+        self.assertEqual(recovery.classify(self.job, [], message), 'BUILD_OR_UNKNOWN')
+        self.assertEqual(recovery.classify(self.job, [dict(finding, annotation_level='warning')], ''),
+                         'BUILD_OR_UNKNOWN')
+        self.assertEqual(recovery.classify(dict(self.job, conclusion='cancelled'), [finding], ''),
+                         'BUILD_OR_UNKNOWN')
+
     def test_sdk_zip_error_requires_specific_installer_evidence(self):
         self.assertEqual(recovery.classify(self.job,[],'Archive is not a ZIP archive'),'BUILD_OR_UNKNOWN')
         report,_=self.invoke('Archive is not a ZIP archive; Install Android SDK Platform 33; Failed to install the following SDK components')
