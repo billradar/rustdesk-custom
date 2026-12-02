@@ -14,7 +14,6 @@ import unittest
 from unittest.mock import patch
 
 from scripts.build import reliability as brf
-from scripts.platform.platform_commands import android_package
 
 RATE_LIMIT = """Execution failed for task ':gradle:compileGroovy'.
 > Could not resolve all files for configuration ':gradle:compileClasspath'.
@@ -158,15 +157,6 @@ class ReliabilityContract(unittest.TestCase):
             self.assertEqual(execute.call_count, 2)
             self.assertEqual(event.call_args.args[3], 'CANCELLED')
 
-    @unittest.skipUnless(os.name == 'posix', 'POSIX execution only')
-    def test_deadline_kills_child_group_with_open_pipe(self):
-        start = time.monotonic()
-        command = [sys.executable, '-c',
-                   "import subprocess,sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"]
-        with self.assertRaises(subprocess.TimeoutExpired):
-            brf.execute(command, '.', None, start + 0.5)
-        self.assertLess(time.monotonic() - start, brf.CLEANUP_SECONDS + 1)
-
     def test_canary_context_and_operation_allowlist(self):
         with patch.dict(os.environ, {'BRF_MODE': 'canary', 'BUILD_CHANNEL': 'stable'}):
             with self.assertRaises(ValueError):
@@ -185,6 +175,8 @@ class ReliabilityContract(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'posix', 'POSIX recipe only')
     def test_wrapped_recipe_runs_flutter_and_preserves_exit_status(self):
+        from scripts.platform.platform_commands import android_package
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             flutter = root / 'flutter'
@@ -203,6 +195,8 @@ class ReliabilityContract(unittest.TestCase):
                 self.assertEqual('post-build' in result.stdout, code == 0)
 
     def test_split_preserves_non_replayed_steps(self):
+        from scripts.platform.platform_commands import android_package
+
         commands = ('  flutter build apk "--release" --target-platform android-x64 --split-per-abi\n'
                     '  mv build/app/outputs/flutter-apk/app.apk ../app.apk\n')
         wrapped = android_package(commands)
@@ -211,6 +205,53 @@ class ReliabilityContract(unittest.TestCase):
         self.assertIn(' "--release" --target-platform android-x64 --split-per-abi\n', wrapped)
         self.assertEqual(wrapped.splitlines()[-1], commands.splitlines()[-1])
         self.assertEqual(android_package('flutter build apk --target other'), 'flutter build apk --target other')
+
+
+@unittest.skipUnless(os.name == 'posix', 'POSIX execution only')
+class ProcessGroupContract(unittest.TestCase):
+    def test_deadline_kills_child_group_with_open_pipe(self):
+        start = time.monotonic()
+        command = [sys.executable, '-c',
+                   "import subprocess,sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            brf.execute(command, '.', None, start + 0.5)
+        self.assertLess(time.monotonic() - start, brf.CLEANUP_SECONDS + 1)
+
+    def test_orphan_permission_error_does_not_mask_deadline_after_pipe_closes(self):
+        command = [sys.executable, '-c',
+                   "import subprocess,sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"]
+        kill_group = os.killpg
+
+        def signal_group(pid, signum):
+            if signum == signal.SIGKILL:
+                raise PermissionError('Darwin exited orphan group')
+            kill_group(pid, signum)
+
+        with patch.object(brf.os, 'killpg', side_effect=signal_group):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                brf.execute(command, '.', None, time.monotonic() + 0.5)
+
+    def test_timeout_allows_term_handler_to_finish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / 'terminated'
+            script = ("import pathlib,signal,sys,time\n"
+                      "def finish(*_):\n"
+                      "    pathlib.Path(sys.argv[1]).write_text('term')\n"
+                      "    raise SystemExit(0)\n"
+                      "signal.signal(signal.SIGTERM, finish)\n"
+                      "time.sleep(60)\n")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                brf.execute([sys.executable, '-c', script, str(marker)], '.', None, time.monotonic() + 0.5)
+            self.assertEqual(marker.read_text(), 'term')
+
+    def test_timeout_escalates_when_term_is_ignored(self):
+        command = [sys.executable, '-c',
+                   'import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)']
+        with patch.object(brf.os, 'killpg', wraps=os.killpg) as signals:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                brf.execute(command, '.', None, time.monotonic() + 0.5)
+        sent = [call.args[1] for call in signals.call_args_list if call.args[1] != 0]
+        self.assertEqual(sent, [signal.SIGTERM, signal.SIGKILL])
 
 
 if __name__ == '__main__':

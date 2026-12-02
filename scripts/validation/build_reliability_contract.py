@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -14,7 +15,80 @@ import yaml
 from scripts.platform import android_sdk as sdk
 from scripts.validation import build_reliability as recovery
 
+from scripts.validation import formal_recovery_plan as formal
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class FormalRecoveryPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.sha = 'a' * 40
+        namespace = {'full_name': formal.REPO}
+        self.run = dict(id=123, head_sha=self.sha, repository=namespace, head_repository=namespace,
+                        event='workflow_dispatch', head_branch='recovery-fixture', status='completed',
+                        conclusion='failure', run_attempt=1, path='.github/workflows/tag.yml',
+                        display_title='Stable latest / dry-run / wayland=false / android-signing=true / formal-v4-test-only')
+        self.target = dict(id=456, run_id=123, run_attempt=1, status='completed', conclusion='failure',
+                           name=formal.PREFIX + 'Fixture macos x86_64 sos (no publication)')
+        self.jobs = [self.target, dict(name=formal.GATE, status='completed', conclusion='success'),
+                     dict(name=formal.AGGREGATE, status='completed', conclusion='failure',
+                          steps=[dict(name='Reject incomplete target execution', conclusion='failure')]),
+                     dict(name='Create Stable Draft', status='completed', conclusion='skipped')]
+        self.annotations = {456: [dict(annotation_level='failure', message=recovery.RUNNER_COMMUNICATION_LOST)]}
+
+    def decision(self, artifacts=()):
+        return formal.plan(self.run, self.jobs, artifacts, self.annotations, self.sha)['decision']
+
+    def test_only_missing_formal_target_is_planned(self):
+        self.assertEqual(self.decision(), 'WOULD_RERUN')
+        self.assertEqual(self.decision([{'name': 'v4-fixture-macos-x86_64-sos-report', 'expired': True}]),
+                         'TARGET_REPORT_EXISTS')
+        self.annotations.clear()
+        self.assertEqual(self.decision(), 'INELIGIBLE_TARGET')
+
+    def test_rejects_second_attempt_cancelled_run_and_release_jobs(self):
+        for changes in (dict(run_attempt=2), dict(conclusion='cancelled'), dict(head_sha='b' * 40),
+                        dict(head_branch='main'), dict(event='pull_request')):
+            with self.subTest(changes=changes), patch.dict(self.run, changes):
+                self.assertEqual(self.decision(), 'INELIGIBLE_RUN')
+        self.jobs[-1]['conclusion'] = 'success'
+        self.assertEqual(self.decision(), 'INELIGIBLE_JOBS')
+
+    def test_fresh_read_rejects_changed_attempt(self):
+        path = f'https://api.github.com/repos/{formal.REPO}/check-runs/789'
+        self.target['check_run_url'] = path
+        with patch.object(formal, 'api', side_effect=[self.run, dict(self.run, run_attempt=2)]), \
+                patch.object(formal, 'pages', side_effect=[self.jobs, [], self.annotations[456]]):
+            self.assertEqual(formal.inspect(123, self.sha)['decision'], 'STALE_SNAPSHOT')
+
+    def test_operator_submission_requires_all_twelve_reports_and_posts_once(self):
+        self.target['check_run_url'] = f'https://api.github.com/repos/{formal.REPO}/check-runs/789'
+        artifacts = [{'name': formal.expected_name(target), 'expired': False}
+                     for target in formal.TARGETS - {'macos-x86_64-sos'}]
+        for reports, job_id, expected in (
+            (artifacts[:-1], 456, 'RETAINED_REPORTS_UNAVAILABLE'),
+            (artifacts, 999, 'TARGET_CHANGED'),
+            (artifacts, 456, 'REQUESTED'),
+        ):
+            with self.subTest(expected=expected), patch.object(formal, 'api', return_value=self.run), \
+                    patch.object(formal, 'pages', side_effect=[self.jobs, reports, self.annotations[456]]), \
+                    patch.object(formal, 'gh') as gh:
+                self.assertEqual(formal.inspect(123, self.sha, job_id)['decision'], expected)
+                if expected == 'REQUESTED':
+                    gh.assert_called_once_with('api', '--method', 'POST',
+                                               f'repos/{formal.REPO}/actions/jobs/456/rerun')
+                else:
+                    gh.assert_not_called()
+
+    def test_ambiguous_write_is_reconciled_without_a_second_post(self):
+        self.target['check_run_url'] = f'https://api.github.com/repos/{formal.REPO}/check-runs/789'
+        artifacts = [{'name': formal.expected_name(target), 'expired': False}
+                     for target in formal.TARGETS - {'macos-x86_64-sos'}]
+        with patch.object(formal, 'api', side_effect=[self.run, self.run, dict(self.run, run_attempt=2)]), \
+                patch.object(formal, 'pages', side_effect=[self.jobs, artifacts, self.annotations[456]]), \
+                patch.object(formal, 'gh', side_effect=subprocess.CalledProcessError(1, 'gh')) as gh:
+            self.assertEqual(formal.inspect(123, self.sha, 456)['decision'], 'RUN_ADVANCED_AFTER_REQUEST')
+            self.assertEqual(gh.call_count, 1)
 
 
 class SdkTests(unittest.TestCase):
@@ -226,6 +300,20 @@ class RecoveryTests(unittest.TestCase):
         report,calls=self.invoke('error[E0425]: cannot find value')
         self.assertEqual(report['jobs'][0]['reason'],'BUILD_OR_UNKNOWN')
         self.assertFalse(any('--method' in c.args for c in calls.call_args_list))
+
+    def test_runner_communication_loss_is_diagnostic_only(self):
+        message = 'The hosted runner lost communication with the server. Additional diagnostics.'
+        finding = {'annotation_level': 'failure', 'message': message}
+        report, calls = self.invoke('', annotations=[finding])
+        job = report['jobs'][0]
+        self.assertEqual(job['reason'], 'RUNNER_COMMUNICATION_LOST')
+        self.assertFalse(job['retry_eligible'])
+        self.assertFalse(any('--method' in call.args for call in calls.call_args_list))
+        self.assertEqual(recovery.classify(self.job, [], message), 'BUILD_OR_UNKNOWN')
+        self.assertEqual(recovery.classify(self.job, [dict(finding, annotation_level='warning')], ''),
+                         'BUILD_OR_UNKNOWN')
+        self.assertEqual(recovery.classify(dict(self.job, conclusion='cancelled'), [finding], ''),
+                         'BUILD_OR_UNKNOWN')
 
     def test_sdk_zip_error_requires_specific_installer_evidence(self):
         self.assertEqual(recovery.classify(self.job,[],'Archive is not a ZIP archive'),'BUILD_OR_UNKNOWN')

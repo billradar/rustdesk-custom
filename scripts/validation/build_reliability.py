@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 WORKFLOWS = {'.github/workflows/tag.yml', '.github/workflows/nightly.yml'}
 MAX_ATTEMPTS = 3
+RUNNER_COMMUNICATION_LOST = "The hosted runner lost communication with the server."
 
 
 def gh(*args):
@@ -62,6 +63,11 @@ def classify(job, annotations, log):
         return 'SKIPPED'
     if job.get('conclusion') not in ('failure', 'cancelled'):
         return 'UNKNOWN'
+    if job.get('conclusion') == 'failure' and any(
+            annotation.get('annotation_level') == 'failure'
+            and annotation.get('message', '').startswith(RUNNER_COMMUNICATION_LOST)
+            for annotation in annotations):
+        return 'RUNNER_COMMUNICATION_LOST'
     messages = '\n'.join(a.get('message', '') for a in annotations)
     if not job.get('steps') and ('Due to capacity constraints' in messages or
             'The job was not acquired by Runner of type hosted' in messages):
