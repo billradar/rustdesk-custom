@@ -6,6 +6,7 @@ name: Mac ARM64 Flutter recipe compatibility
     - '.github/workflows/build-platform.yml'
     - '.github/workflows/build-stable-platforms.yml'
     - 'scripts/build/macos_arm64*'
+    - 'scripts/build/reliability*.py'
     - 'scripts/platform/platform_adapter.py'
     - 'scripts/platform/platform_commands.py'
     - 'metadata/build/macos-arm64-policy.json'
@@ -30,6 +31,8 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Validate BRF process group termination
+      run: python3 -m unittest scripts.build.reliability_contract.ProcessGroupContract
     - name: Isolated reviewed parser environment
       run: |
         python3 -m venv .work/python
@@ -88,6 +91,8 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Validate BRF process group termination
+      run: python3 -m unittest scripts.build.reliability_contract.ProcessGroupContract
     - name: Verify native Intel runner and toolchain
       shell: bash
       run: |
