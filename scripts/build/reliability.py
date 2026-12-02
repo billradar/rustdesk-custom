@@ -143,26 +143,33 @@ def interrupt(signum, _frame):
     raise Interrupted(signum)
 
 
-def stop_group(process):
+def stop_group(process, selector):
     # The process group can outlive its leader and keep the log pipe open.
     started = time.monotonic()
     grace = started + TERMINATION_GRACE_SECONDS
-    group_exists = True
+    pipe_closed = False
     try:
         try:
             os.killpg(process.pid, signal.SIGTERM)
-            while (remaining := grace - time.monotonic()) > 0:
-                process.poll()
-                os.killpg(process.pid, 0)
+        except (ProcessLookupError, PermissionError):
+            # Darwin can report EPERM while an exited orphan is being reaped.
+            # Check the pipe and leader before deciding whether escalation failed.
+            pass
+        while (remaining := grace - time.monotonic()) > 0:
+            if pipe_closed:
+                if process.poll() is not None:
+                    break
                 time.sleep(min(0.05, remaining))
-        except ProcessLookupError:
-            group_exists = False
+            elif selector.select(remaining):
+                pipe_closed = not os.read(process.stdout.fileno(), 8192)
     finally:
-        if group_exists:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            if not pipe_closed or process.poll() is None:
+                raise
         process.wait(timeout=max(0, started + CLEANUP_SECONDS - time.monotonic()))
 
 
@@ -195,7 +202,7 @@ def execute(argv, cwd, env, deadline):
             hard_failure |= HARD_FAILURE.search(pending.decode(errors='replace')) is not None
             return process.wait(timeout=timeout), tail.decode(errors='replace'), hard_failure
         except BaseException:
-            stop_group(process)
+            stop_group(process, selector)
             raise
         finally:
             process.stdout.close()

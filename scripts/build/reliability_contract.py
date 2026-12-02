@@ -217,6 +217,20 @@ class ProcessGroupContract(unittest.TestCase):
             brf.execute(command, '.', None, start + 0.5)
         self.assertLess(time.monotonic() - start, brf.CLEANUP_SECONDS + 1)
 
+    def test_orphan_permission_error_does_not_mask_deadline_after_pipe_closes(self):
+        command = [sys.executable, '-c',
+                   "import subprocess,sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"]
+        kill_group = os.killpg
+
+        def signal_group(pid, signum):
+            if signum == signal.SIGKILL:
+                raise PermissionError('Darwin exited orphan group')
+            kill_group(pid, signum)
+
+        with patch.object(brf.os, 'killpg', side_effect=signal_group):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                brf.execute(command, '.', None, time.monotonic() + 0.5)
+
     def test_timeout_allows_term_handler_to_finish(self):
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / 'terminated'
