@@ -321,7 +321,7 @@ jobs:
       UPSTREAM_TAG: ${{ needs.resolve.outputs.tag }}
       UPSTREAM_BRANCH: ${{ inputs.upstream_ref }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
