@@ -119,7 +119,7 @@ class StableAndroidSigningContractTests(unittest.TestCase):
         self.assertIn('PIN REQUESTED: NO', self.hardware_signer)
         self.assertIn('--capabilities)', self.bridge_launcher)
         self.assertIn('AUTHORIZE_V3_RUNTIME_DEPLOY', self.bridge_deploy)
-        self.assertIn('mvn -q clean test package', self.bridge_deploy)
+        self.assertIn('maven_fallback.py" maven mvn -q clean test package', self.bridge_deploy)
         self.assertIn('git -C "$REPO_ROOT" fetch --no-tags origin main', self.bridge_deploy)
         self.assertIn('REMOTE_HEAD=$(git -C "$REPO_ROOT" rev-parse FETCH_HEAD)', self.bridge_deploy)
         self.assertIn('ROLLBACK_REQUIRED=1', self.bridge_deploy)

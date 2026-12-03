@@ -17,4 +17,19 @@ for name in selected:
  if platform=='macos':
   # Official GNU sed spelling cannot be used with BSD sed on hosted macOS.
   script=script.replace('sed -i -e','sed -i \'\' -e')
- subprocess.run(['bash','-euo','pipefail','-c',script],cwd=root,check=True)
+ if platform=='android' and phase=='package':
+  # Retry only the APK build, keeping the reviewed recipe's source setup and package moves once.
+  bash_wrapper = """
+flutter() {
+ if [[ "${1:-} ${2:-}" == 'build apk' ]]; then
+  python3 "$RUSTDESK_MAVEN_FALLBACK_SCRIPT" gradle "$(type -P flutter)" "$@"
+ else
+  command flutter "$@"
+ fi
+}
+"""
+  script_path=Path(__file__).resolve().parents[1]/'build/maven_fallback.py'
+  args=['bash','-euo','pipefail','-c','RUSTDESK_MAVEN_FALLBACK_SCRIPT="$1"\n'+bash_wrapper+script,'android-package',str(script_path)]
+ else:
+  args=['bash','-euo','pipefail','-c',script]
+ subprocess.run(args,cwd=root,check=True)
