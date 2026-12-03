@@ -4,7 +4,7 @@ set -euo pipefail
 
 tree=.work/native/source
 report=.work/native/package-report.json
-scratch=$(mktemp -d)
+scratch=$(mktemp -d "$(realpath .work/native)/runtime.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/home"
 
@@ -18,6 +18,22 @@ printf '%s  %s\n' "${package[1]}" "$tree/${package[0]}" | sha256sum --check
 dpkg-deb -x "$tree/${package[0]}" "$scratch/package"
 binary="$scratch/package/usr/share/rustdesk/rustdesk"
 [[ -f "$binary" && ! -L "$binary" && -x "$binary" ]]
+
+if [[ "${1:-}" == session ]]; then
+    sudo unshare --net --fork --pid --mount-proc --kill-child -- \
+        timeout --kill-after=5s 120s bash scripts/build/linux_ci_session.sh \
+        "$binary" "$scratch" "$(id -u)" "$(id -g)"
+    jq -n --arg sha "${package[1]}" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+        --arg head "$GITHUB_SHA" --arg upstream "$UPSTREAM_EXPECTED_SHA" \
+        '{schema:"v4-linux-direct-session-v1",result:"PASS",platform:"linux",architecture:"x86_64",
+          variant:"standard",network:"ISOLATED_LOOPBACK",transport:"DIRECT_IP",
+          remote_frame_received:true,remote_key_received:true,updated_remote_frame_received:true,
+          production_signing:"NOT_TESTED",release_eligible:false,
+          package_sha256:$sha,run_id:$run,attempt:$attempt,custom_repository_sha:$head,upstream_sha:$upstream}' \
+        > .work/native/session-report.json
+    exit
+fi
+[[ "$#" == 0 ]]
 
 sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
     env -i PATH=/usr/bin:/bin HOME="$scratch/home" TMPDIR="$scratch" \
