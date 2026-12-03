@@ -75,17 +75,23 @@ class CiBaselineTests(unittest.TestCase):
 
     def test_sha_first_integration_rejects_fallback_and_candidates(self):
         baseline=channel.ci_baseline()
-        registry={'exact_sources':{}}
+        actual=channel.ci_baseline_selection(baseline)
+        self.assertTrue(actual['source_match'])
+        self.assertEqual(actual['profile'],'rd-1.5.3')
+        for source,patchset in (('54416dcaa127d209f2cfbdc4b08235bae78ccfe6','v3'),
+                                ('51f94394ce61e1f3d26229565c326b2862cbdd1f','v4')):
+            with self.subTest(source=source),self.assertRaises(ValueError):
+                channel.ci_baseline_selection(dict(baseline,upstream_sha=source,patchset=patchset))
         valid=dict(profile='rd-1.5.3',source_match=True,stable_allowed=True,
                    compatibility_test_only=False,fallback=False)
         with patch.object(channel,'require_selection',return_value=valid) as select:
-            self.assertEqual(channel.ci_baseline_selection(baseline,registry),valid)
+            self.assertEqual(channel.ci_baseline_selection(baseline),valid)
         select.assert_called_once_with('1.5.3','v3',channel='ci',source_sha=REVIEWED_SHA)
         for changes in (dict(source_match=False),dict(fallback=True),
                         dict(stable_allowed=False),dict(compatibility_test_only=True)):
             with self.subTest(changes=changes),patch.object(channel,'require_selection',return_value=dict(valid,**changes)):
                 with self.assertRaises(ValueError):
-                    channel.ci_baseline_selection(baseline,registry)
+                    channel.ci_baseline_selection(baseline)
 
     def test_workflow_upstream_monitor_stays_explicit_and_is_not_suppressed(self):
         root=Path(__file__).resolve().parents[2]
