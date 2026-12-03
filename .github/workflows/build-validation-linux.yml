@@ -216,6 +216,20 @@ jobs:
           path: .work/native/runtime-report.json
           if-no-files-found: error
           retention-days: 7
+      - name: Verify a direct RustDesk session on isolated loopback
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-linux-session' && github.event.pull_request.head.repo.full_name == github.repository && matrix.arch == 'x86_64' && matrix.variant == 'standard' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool dbus-x11 openbox python3-tk python3-pil
+          bash scripts/build/linux_ci_runtime.sh session
+      - name: Retain Linux session measurements only
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-linux-session' && github.event.pull_request.head.repo.full_name == github.repository && matrix.arch == 'x86_64' && matrix.variant == 'standard' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: v4-linux-x86_64-standard-session-${{ github.run_attempt }}
+          path: .work/native/session-report.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Delete fictional CI packages from job workspace
         if: always()
         run: |

@@ -1,0 +1,24 @@
+// Loaded for the retry only, including Flutter's included Gradle build.
+def mirror = System.getenv('RUSTDESK_CENTRAL_MIRROR')
+if (mirror != null) {
+    def centralUrls = [
+        'https://repo.maven.apache.org/maven2',
+        'https://repo1.maven.org/maven2'
+    ]
+    def replaceCentral = { repositories ->
+        repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repository ->
+            if (repository.url != null && centralUrls.contains(repository.url.toString().replaceAll('/+$', ''))) {
+                repository.setUrl(mirror)
+            }
+        }
+    }
+    gradle.beforeSettings { settings ->
+        replaceCentral(settings.pluginManagement.repositories)
+        replaceCentral(settings.dependencyResolutionManagement.repositories)
+        replaceCentral(settings.buildscript.repositories)
+    }
+    gradle.beforeProject { project ->
+        replaceCentral(project.repositories)
+        replaceCentral(project.buildscript.repositories)
+    }
+}

@@ -53,7 +53,7 @@ command -v jar >/dev/null
 sudo -v
 
 # Unit tests do not access the YubiKey or perform a private-key operation.
-(cd "$BRIDGE" && mvn -q clean test package)
+(cd "$BRIDGE" && python3 "$REPO_ROOT/scripts/build/maven_fallback.py" maven mvn -q clean test package)
 
 STAGE=$(mktemp -d /tmp/rustdesk-v3-runtime-deploy.XXXXXX)
 BACKUP=''

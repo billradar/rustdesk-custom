@@ -25,7 +25,7 @@ fi
 
 "$APKSIGNER" --version
 /usr/bin/sudo -v
-(cd "$SCRIPT_DIR" && mvn -q -DskipTests package)
+(cd "$SCRIPT_DIR" && python3 "$REPO_ROOT/scripts/build/maven_fallback.py" maven mvn -q -DskipTests package)
 
 STAGE=$(mktemp -d /tmp/rustdesk-apksig-sign-once.XXXXXX)
 chmod 711 "$STAGE"

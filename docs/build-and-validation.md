@@ -200,3 +200,21 @@ authorization, and does not claim native package/runtime validation.
 ### Stable Draft attestation lookup
 
 Stable reuse verifies both JSON metadata files by immutable GitHub asset ID, then verifies the manifest's Sigstore proof and exact installer inventory. Public checksum-only releases no longer satisfy this gate; historical Releases remain unchanged. See [Release attestation](release-attestation.md).
+
+### v4 Linux 直连会话验证
+
+同仓库的 `validation/v4-linux-session` PR 在 Linux x86_64 Standard 作业中校验
+测试 DEB 的 SHA-256，然后从包内启动两份客户端。两端只共享独立网络命名空间
+中的回环接口，并分别使用临时配置、IPC 目录和 X11 显示。控制端必须看到被控端
+生成的测试画面，被控端必须记录控制端发送的 F8，控制端还必须看到按键后的画面
+变化。作业只上传绑定包哈希、源码提交和 Actions 运行编号的 JSON 测量记录。
+该用例覆盖本机直连、画面和键盘输入，跨设备连接与中继需要单独实测。
+
+### Maven Central 依赖下载回退
+
+Android Standard 的 ARM64、ARMv7 和 x86_64 共用同一个 Gradle 打包入口。
+Gradle 和签名桥构建脚本的 Maven 命令先使用原仓库配置。依赖下载从 Maven
+Central 收到 HTTP 429 或可重试的 5xx 后，依次尝试 Google Cloud 的 Central
+镜像、阿里云的 Central 镜像。回退仅作用于本次构建的 Central 仓库，编译
+和测试错误直接退出。Android 构建在重试 APK 命令时不会重复执行原生编译，
+签名桥的回退只作用于依赖解析和构建。
