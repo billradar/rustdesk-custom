@@ -20,11 +20,11 @@ class FormalMacContract(unittest.TestCase):
         locked = sha == formal.CANDIDATE
         env = dict(ENV, UPSTREAM_EXPECTED_SHA=sha)
         if locked:
-            env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_HEAD_REF='validation/v4-nightly-40e3672a')
+            env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_HEAD_REF='validation/v4-nightly-ae717917')
         with patch.dict(os.environ,env,clear=True):
             marker=formal.context(sha)
             tools = dict(candidate.BRIDGE_TOOLS, bridge_flutter='3.44.9') if locked else candidate.BRIDGE_TOOLS
-            signature = 'c8c797fec14de64892b4de5596e2afe0fc09691389ea10448a74f8b4b48e7d1b' if locked else candidate.PLATFORM_SIGNATURE
+            signature = '94dd1780b5955a47fefc0bb5271263c574f1aac17ca6ecebdeab417e39285c8d' if locked else candidate.PLATFORM_SIGNATURE
             bridge_signature = formal.candidate_signature(sha) if locked else candidate.BRIDGE_SIGNATURE
             approval = dict(ci_candidate_only=True, release_eligible=False) if locked else recipe_admission.annotations(sha)
             transforms = list(candidate.TRANSFORMS) + (['flutter/pubspec.lock'] if locked else [])

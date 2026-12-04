@@ -8,7 +8,7 @@ flutter --version --machine | python3 -c 'import json,os,sys; actual=json.load(s
 cargo install cargo-expand --version "$CARGO_EXPAND" --locked
 cargo install flutter_rust_bridge_codegen --version "$FRB" --features uuid --locked
 bash .github/patches/apply_flutter_3.44_source_patches.sh
-if [[ "$UPSTREAM_EXPECTED_SHA" == 40e3672a9d4d33d6db1b55bdb251a392c9085cfa ]]; then
+if [[ "$UPSTREAM_EXPECTED_SHA" == ae717917e2116b1d8a921ca0cdc68e0c32eaa408 ]]; then
   (cd flutter && flutter pub get --enforce-lockfile)
 else
   (cd flutter && flutter pub get)
