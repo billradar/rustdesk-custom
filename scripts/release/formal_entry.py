@@ -49,7 +49,7 @@ def hex_digest(value):
 
 def aggregate(reports,receipts):
     reports,receipts=Path(reports),Path(receipts)
-    marker=formal.context(recipe_admission.BASE)
+    marker=formal.context(os.environ['UPSTREAM_EXPECTED_SHA'])
     record=recipe_admission.validate(recipe_admission.read())
     expected=record['targets']
     require({p.name for p in reports.iterdir()}=={t['report_artifact_name'] for t in expected.values()},

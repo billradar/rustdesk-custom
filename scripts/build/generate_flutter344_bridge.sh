@@ -8,6 +8,10 @@ flutter --version --machine | python3 -c 'import json,os,sys; actual=json.load(s
 cargo install cargo-expand --version "$CARGO_EXPAND" --locked
 cargo install flutter_rust_bridge_codegen --version "$FRB" --features uuid --locked
 bash .github/patches/apply_flutter_3.44_source_patches.sh
-(cd flutter && flutter pub get)
+if [[ "$UPSTREAM_EXPECTED_SHA" == 40e3672a9d4d33d6db1b55bdb251a392c9085cfa ]]; then
+  (cd flutter && flutter pub get --enforce-lockfile)
+else
+  (cd flutter && flutter pub get)
+fi
 flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
 cp flutter/macos/Runner/bridge_generated.h flutter/ios/Runner/bridge_generated.h

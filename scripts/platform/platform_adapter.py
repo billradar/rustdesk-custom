@@ -93,7 +93,7 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
    p=check_platform(p,platform,arch)
  else:p['ci_candidate_only']=False
  if platform=='macos' and arch=='aarch64' and p['tools'].get('FLUTTER_MACOS_ARM_VERSION'):
-  if (recipe_review or formal_worker) and p.get('production_recipe_approved'):
+  if formal_worker or (recipe_review and p.get('production_recipe_approved')):
    from scripts.build.macos_arm64 import review_profile
    p=review_profile(tree,p)
   else:

@@ -71,7 +71,8 @@ def context(tree, *, worker=False):
             os.environ.get('GITHUB_ACTIONS')=='true' and
             os.environ.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch') and
             not os.environ.get('BUILD_FLAVOR') and
-            os.environ.get('UPSTREAM_EXPECTED_SHA')==SOURCE and source_sha(tree)==SOURCE,
+            os.environ.get('UPSTREAM_EXPECTED_SHA')==source_sha(tree) and
+            source_sha(tree) in ((SOURCE,) if worker else (SOURCE, LOCKED_RECIPE_SOURCE)),
             'fixture context or source mismatch')
     if worker:
         require(Path(tree).resolve()==Path('.work/native/source').resolve() and
@@ -81,6 +82,9 @@ def context(tree, *, worker=False):
                 os.environ.get('RUSTDESK_ID_SERVER')=='test.invalid',
                 'isolated native worker required')
     else:
+        if source_sha(tree) == LOCKED_RECIPE_SOURCE:
+            from scripts.build.formal_validation import context as formal_context
+            formal_context(LOCKED_RECIPE_SOURCE)
         require(Path(tree).resolve()==Path('.work/mac-arm-ci-bridge').resolve(),
                 'isolated bridge generator required')
 
@@ -144,8 +148,8 @@ def inventory(tree, names):
 
 def bridge_info(tree):
     tree=Path(tree);context(tree)
-    p,_=original(tree)
-    info={'upstream_sha':SOURCE,'custom_sha':os.environ['GITHUB_SHA'],
+    p,_=original(tree,reviewed_source=True)
+    info={'upstream_sha':source_sha(tree),'custom_sha':os.environ['GITHUB_SHA'],
           'workflow_run':os.environ['GITHUB_RUN_ID'],'flutter':p['bridge_flutter'],
           'patch_sha256':p['patch_sha256'],'files':inventory(tree,BRIDGE_FILES)}
     (tree/BRIDGE_INFO).write_text(json.dumps(info,sort_keys=True,indent=2)+'\n')

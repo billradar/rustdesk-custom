@@ -40,6 +40,8 @@ def assert_native(root, arch):
 
 
 def validate(tree, arch, variant):
+    formal_mode = os.environ.get('FORMAL_VALIDATION') == 'true'
+    upstream_sha = os.environ.get('UPSTREAM_EXPECTED_SHA')
     if (
         os.environ.get('BUILD_CONFIGURATION') != 'CI_PACKAGE_TEST'
         or os.environ.get('BUILD_CHANNEL') != 'ci'
@@ -49,14 +51,14 @@ def validate(tree, arch, variant):
         or os.environ.get('BUILD_FLAVOR', '') != ''
         or os.environ.get('RUSTDESK_ID_SERVER') != TEST_SERVER
         or os.environ.get('RUSTDESK_API_SERVER') != 'https://api.test.invalid'
-        or os.environ.get('UPSTREAM_EXPECTED_SHA') != PINNED_UPSTREAM
+        or (not formal_mode and upstream_sha != PINNED_UPSTREAM)
         or variant not in ('standard', 'sos')
         or arch not in DEB_ARCH
-        or run('git', '-C', str(tree), 'rev-parse', 'HEAD') != PINNED_UPSTREAM
+        or run('git', '-C', str(tree), 'rev-parse', 'HEAD') != upstream_sha
     ):
         raise ValueError('BUILD_COMPAT: CI-only package verifier context forbidden')
     formal=None
-    if os.environ.get('FORMAL_VALIDATION')=='true':
+    if formal_mode:
         from scripts.build.formal_validation import worker_identity
         formal=worker_identity(tree,variant)
     # The official Docker recipe builds this native release library and then
@@ -124,7 +126,7 @@ def validate(tree, arch, variant):
         'result': 'PASS',
         'release_eligible': False,
         'qualification': 'FICTIONAL_CONFIGURATION_CI_ONLY',
-        'upstream_sha': PINNED_UPSTREAM,
+        'upstream_sha': upstream_sha,
         'arch': arch,
         'variant': variant,
         'package_count': len(info),
