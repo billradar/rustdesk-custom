@@ -327,7 +327,8 @@ def verified(tree, *, post_build=False, formal_validation=False):
     else:
         expected,job=original(tree);inputs=INPUTS
     require(p==expected, 'Mac receipt differs from exact official recipe')
-    require(all(receipt['after'][n]==sha(tree/n) for n in inputs), 'Mac transformed source drift')
+    for name in inputs:
+        require(receipt['after'][name]==sha(tree/name), 'Mac transformed source drift: '+name)
     from scripts.platform.platform_adapter import FILES
     protected = set(FILES+['.github/workflows/flutter-build.yml',bridge_recipe.PATCH])-set(inputs)
     if formal_validation:
