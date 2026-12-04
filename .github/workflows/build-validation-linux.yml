@@ -155,7 +155,8 @@ jobs:
           assert p['runner']==os.environ['EXPECTED_RUNNER']
           assert p['ci_candidate_only'] is True and p['stable_allowed'] is False
           assert p['platform_review_status']=='CI_CANDIDATE_NOT_RELEASE_APPROVED'
-          assert p['production_recipe_approved'] is True and p['release_eligible'] is False
+          assert p['candidate_source_sha']==os.environ['UPSTREAM_EXPECTED_SHA']
+          assert p['release_eligible'] is False
           recipe=Path('.work/native/recipe/build.sh').read_text()
           assert 'hwcodec,flutter,unix-file-copy-paste --release' in recipe
           assert 'hwcodec,flutter,unix-file-copy-paste,drm' not in recipe

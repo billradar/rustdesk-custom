@@ -88,7 +88,10 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
   if channel!='ci' and not recipe_review:
    raise ValueError('BUILD_COMPAT: unreviewed official '+platform+' build interface; observed signature='+p['signature'])
   p=_ci_platform_candidate(tree,p,platform,arch)
-  if recipe_review or formal_worker:
+  if formal_worker:
+   from scripts.build.formal_validation import platform_profile
+   p=platform_profile(p,platform,arch)
+  elif recipe_review:
    from scripts.build.recipe_admission import check_platform
    p=check_platform(p,platform,arch)
  else:p['ci_candidate_only']=False
