@@ -218,3 +218,11 @@ Central 收到 HTTP 429 或可重试的 5xx 后，依次尝试 Google Cloud 的 
 镜像、阿里云的 Central 镜像。回退仅作用于本次构建的 Central 仓库，编译
 和测试错误直接退出。Android 构建在重试 APK 命令时不会重复执行原生编译，
 签名桥的回退只作用于依赖解析和构建。
+
+### Nightly 上游 `40e3672a` 的 v4 CI 候选
+
+精确提交 `40e3672a9d4d33d6db1b55bdb251a392c9085cfa` 使用 v4 候选 Profile。
+常规兼容性检查使用 Flutter 3.22.3 Bridge，并校验和应用该提交的上游锁文件补丁。
+macOS ARM64 的候选接口另行校验 Flutter 3.44.9 Bridge、转换脚本和锁文件。
+常规 Linux 配方继续显式关闭 DRM。此次登记涵盖接口和补丁验证，13 项原生打包仍由
+`51f94394` 的既有工作流覆盖。候选资格不允许 Stable、Nightly 生产 Draft 或 Wayland 发布。
