@@ -21,7 +21,7 @@ from scripts.platform import platform_adapter as adapter
 SOURCE = '51f94394ce61e1f3d26229565c326b2862cbdd1f'
 # a0c0963c changes PR files; 45e34a69 changes Italian translation only.
 # The exact build recipe blobs are unchanged; fixture workers remain pinned.
-LOCKED_RECIPE_SOURCE = '40e3672a9d4d33d6db1b55bdb251a392c9085cfa'
+LOCKED_RECIPE_SOURCE = 'ae717917e2116b1d8a921ca0cdc68e0c32eaa408'
 REVIEWED_SOURCES = frozenset((SOURCE, 'a0c0963c483fc8f1aeed4547787d1673adcb583c', '45e34a69239c2c2467fd02af8ee97263ff26ef23', LOCKED_RECIPE_SOURCE))
 PLATFORM_SIGNATURE = '4ce88d3e563be3c68b19dd2286cc053304774d6aab74b4373ad56fa4056ec433'
 BRIDGE_SIGNATURE = '1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741'
@@ -32,8 +32,8 @@ PINNED_BLOBS = {
     stable.bridge_recipe.PATCH: 'ab82b4ee40e49cd7e81d527150ce72f495388160',
 }
 LOCKED_RECIPE_BLOBS = {
-    '.github/workflows/flutter-build.yml': '8287ca9e1f7fbe905a63ac973fc3b56188201607',
-    '.github/workflows/bridge.yml': '546b247b7c9e315274ed8005c84a99684ba4c39c',
+    '.github/workflows/flutter-build.yml': '4fbe6b848b30f3b5bd6173092114c7f12d4b101b',
+    '.github/workflows/bridge.yml': 'ceb1508b58f933ff5bb1b3361b9de88cd8c06a68',
     stable.bridge_recipe.PATCH: '4e6d69771642e2bdf1455bc085ec9fddd3628a0b',
     '.github/patches/flutter_3.44_pubspec.lock.diff': 'd6dd9f3d8c2ea1207619fad27cde992135dd08be',
 }
@@ -93,9 +93,9 @@ def check_profile(tree, p, *, original_tree=None):
     tree=Path(tree); recipe=Path(original_tree) if original_tree is not None else tree
     actual=source_sha(tree)
     uses_locked_recipe = actual == LOCKED_RECIPE_SOURCE
-    platform_signature = ('c8c797fec14de64892b4de5596e2afe0fc09691389ea10448a74f8b4b48e7d1b'
+    platform_signature = ('94dd1780b5955a47fefc0bb5271263c574f1aac17ca6ecebdeab417e39285c8d'
                           if uses_locked_recipe else PLATFORM_SIGNATURE)
-    bridge_signature = ('5fbb8c3c543771a0ba9e94775525475d3eb9b3d2c4aa66f47762897d5eafbdcb'
+    bridge_signature = ('f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4'
                         if uses_locked_recipe else BRIDGE_SIGNATURE)
     pinned_blobs = LOCKED_RECIPE_BLOBS if uses_locked_recipe else PINNED_BLOBS
     bridge_tools = dict(BRIDGE_TOOLS, bridge_flutter='3.44.9') if uses_locked_recipe else BRIDGE_TOOLS

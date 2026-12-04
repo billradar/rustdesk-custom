@@ -131,7 +131,7 @@ def render(text,profile):
 STOCK_DRM_OPT_OUT_SHAS = frozenset({
     '9724512429b053be04cdb843345e99ddcccdb80e',
     '51f94394ce61e1f3d26229565c326b2862cbdd1f',
-    '40e3672a9d4d33d6db1b55bdb251a392c9085cfa',
+    'ae717917e2116b1d8a921ca0cdc68e0c32eaa408',
 })
 
 

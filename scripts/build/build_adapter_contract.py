@@ -112,14 +112,14 @@ class AdapterContract(unittest.TestCase):
                           '51f94394ce61e1f3d26229565c326b2862cbdd1f',
                           'a0c0963c483fc8f1aeed4547787d1673adcb583c',
                           '45e34a69239c2c2467fd02af8ee97263ff26ef23',
-                          '40e3672a9d4d33d6db1b55bdb251a392c9085cfa'})
+                          'ae717917e2116b1d8a921ca0cdc68e0c32eaa408'})
         for row in manifest['candidates']:
             self.assertTrue(row['ci_only'])
             self.assertFalse(row['stable_allowed'])
             self.assertEqual(row['upstream_version'],'1.5.3')
             expected_signature = (
-                '5fbb8c3c543771a0ba9e94775525475d3eb9b3d2c4aa66f47762897d5eafbdcb'
-                if row['source_sha'] == '40e3672a9d4d33d6db1b55bdb251a392c9085cfa'
+                'f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4'
+                if row['source_sha'] == 'ae717917e2116b1d8a921ca0cdc68e0c32eaa408'
                 else '1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741'
             )
             self.assertEqual(row['signature'], expected_signature)

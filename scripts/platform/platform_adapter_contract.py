@@ -65,7 +65,7 @@ class RecipeTests(unittest.TestCase):
                           '51f94394ce61e1f3d26229565c326b2862cbdd1f',
                           'a0c0963c483fc8f1aeed4547787d1673adcb583c',
                           '45e34a69239c2c2467fd02af8ee97263ff26ef23',
-                          '40e3672a9d4d33d6db1b55bdb251a392c9085cfa'})
+                          'ae717917e2116b1d8a921ca0cdc68e0c32eaa408'})
         self.assertEqual(len(registry['candidates']), 20)
         self.assertEqual({(r['source_sha'],r['platform']) for r in registry['candidates']},
                          {(sha,platform) for sha in {r['source_sha'] for r in registry['candidates']}

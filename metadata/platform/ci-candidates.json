@@ -318,9 +318,9 @@
       "reviewed_predecessor_sha": "a0c0963c483fc8f1aeed4547787d1673adcb583c"
     },
     {
-      "id": "linux-153-40e3672a-ci",
+      "id": "linux-153-ae717917-ci",
       "platform": "linux",
-      "signature": "d942d5dcc8ebc6d0f878638385d2eb571cf62769795b221fcefadbf946c117ac",
+      "signature": "1a4390ad5971d45431083ae2156d4998c05157d56154c7c9cbd3ae88f60697aa",
       "architectures": [
         "x86_64",
         "aarch64"
@@ -329,34 +329,34 @@
         "x86_64": "ubuntu-22.04",
         "aarch64": "ubuntu-22.04-arm"
       },
-      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "source_sha": "ae717917e2116b1d8a921ca0cdc68e0c32eaa408",
       "upstream_version": "1.5.3",
       "ci_only": true,
       "stable_allowed": false,
       "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
-      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/40e3672a9d4d33d6db1b55bdb251a392c9085cfa...ae717917e2116b1d8a921ca0cdc68e0c32eaa408"
     },
     {
-      "id": "windows-153-40e3672a-ci",
+      "id": "windows-153-ae717917-ci",
       "platform": "windows",
-      "signature": "01139b53f7a01e962cd5e726caad8cb0a5a1cab9cb29c6077d55d2543bcae4b4",
+      "signature": "b1b7bb6a150cc8ac52662854bdd2ba7d184bb290e260babe1a1728d0650e7273",
       "architectures": [
         "x86_64"
       ],
       "runners": {
         "x86_64": "windows-2022"
       },
-      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "source_sha": "ae717917e2116b1d8a921ca0cdc68e0c32eaa408",
       "upstream_version": "1.5.3",
       "ci_only": true,
       "stable_allowed": false,
       "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
-      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/40e3672a9d4d33d6db1b55bdb251a392c9085cfa...ae717917e2116b1d8a921ca0cdc68e0c32eaa408"
     },
     {
-      "id": "android-153-40e3672a-ci",
+      "id": "android-153-ae717917-ci",
       "platform": "android",
-      "signature": "8c20eadc5c3b0ea2dc6a555aada8eb3dbebd07ad7cead1a8b20a6739b6d34a76",
+      "signature": "b9757d5da4de9afe14f8e1678976c3ca399000904c2df5baf8b4ab08fb42ef7b",
       "architectures": [
         "aarch64",
         "armv7",
@@ -367,17 +367,17 @@
         "armv7": "ubuntu-24.04",
         "x86_64": "ubuntu-24.04"
       },
-      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "source_sha": "ae717917e2116b1d8a921ca0cdc68e0c32eaa408",
       "upstream_version": "1.5.3",
       "ci_only": true,
       "stable_allowed": false,
       "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
-      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/40e3672a9d4d33d6db1b55bdb251a392c9085cfa...ae717917e2116b1d8a921ca0cdc68e0c32eaa408"
     },
     {
-      "id": "macos-153-40e3672a-ci",
+      "id": "macos-153-ae717917-ci",
       "platform": "macos",
-      "signature": "c8c797fec14de64892b4de5596e2afe0fc09691389ea10448a74f8b4b48e7d1b",
+      "signature": "94dd1780b5955a47fefc0bb5271263c574f1aac17ca6ecebdeab417e39285c8d",
       "architectures": [
         "x86_64",
         "aarch64"
@@ -386,12 +386,12 @@
         "x86_64": "macos-26-intel",
         "aarch64": "macos-26"
       },
-      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "source_sha": "ae717917e2116b1d8a921ca0cdc68e0c32eaa408",
       "upstream_version": "1.5.3",
       "ci_only": true,
       "stable_allowed": false,
       "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
-      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/40e3672a9d4d33d6db1b55bdb251a392c9085cfa...ae717917e2116b1d8a921ca0cdc68e0c32eaa408"
     }
   ]
 }

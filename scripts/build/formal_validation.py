@@ -18,7 +18,7 @@ def admission_digest():
     return hashlib.sha256(recipe_admission.POLICY.read_bytes().replace(b'\r\n',b'\n')).hexdigest()
 
 
-CANDIDATE = '40e3672a9d4d33d6db1b55bdb251a392c9085cfa'
+CANDIDATE = 'ae717917e2116b1d8a921ca0cdc68e0c32eaa408'
 
 
 def candidate_signature(sha):
@@ -79,7 +79,7 @@ def context(sha):
             'isolated CI-only dry-run context required')
     if sha == CANDIDATE:
         require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request'
-                and os.environ.get('GITHUB_HEAD_REF') == 'validation/v4-nightly-40e3672a',
+                and os.environ.get('GITHUB_HEAD_REF') == 'validation/v4-nightly-ae717917',
                 'candidate fixture requires a pull request')
         candidate_signature(sha)
     else:

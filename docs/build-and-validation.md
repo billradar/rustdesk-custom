@@ -219,11 +219,13 @@ Central 收到 HTTP 429 或可重试的 5xx 后，依次尝试 Google Cloud 的 
 和测试错误直接退出。Android 构建在重试 APK 命令时不会重复执行原生编译，
 签名桥的回退只作用于依赖解析和构建。
 
-### Nightly 上游 `40e3672a` 的 v4 CI 候选
+### Nightly 上游 `ae717917` 的 v4 CI 候选
 
-精确提交 `40e3672a9d4d33d6db1b55bdb251a392c9085cfa` 使用 v4 候选 Profile。
+精确提交 `ae717917e2116b1d8a921ca0cdc68e0c32eaa408` 使用 v4 候选 Profile。
 常规兼容性检查使用 Flutter 3.22.3 Bridge，并校验和应用该提交的上游锁文件补丁。
 macOS ARM64 的候选接口另行校验 Flutter 3.44.9 Bridge、转换脚本和锁文件。
-常规 Linux 配方继续显式关闭 DRM。同仓库的 `validation/v4-nightly-40e3672a` PR
+常规 Linux 配方继续显式关闭 DRM。同仓库的 `validation/v4-nightly-ae717917` PR
 使用这个 SHA 运行 13 项测试打包，其他入口继续使用既有的 `51f94394`。
 候选资格不允许 Stable、Nightly 生产 Draft 或 Wayland 发布。
+
+此草稿分支仅用于独立托管验收，不合并。原 #284 及其验证快照保持不变。

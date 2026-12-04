@@ -360,7 +360,7 @@ jobs:
         cargo install cargo-expand --version "$CARGO_EXPAND" --locked
         cargo install flutter_rust_bridge_codegen --version "$FRB" --features uuid --locked
         sed -i 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
-        if [[ "$UPSTREAM_EXPECTED_SHA" == 40e3672a9d4d33d6db1b55bdb251a392c9085cfa ]]; then
+        if [[ "$UPSTREAM_EXPECTED_SHA" == ae717917e2116b1d8a921ca0cdc68e0c32eaa408 ]]; then
           lock_patch=.github/patches/flutter_3.22_bridge_pubspec.lock.diff
           printf '%s  %s\n' 16a9b85e521ddb056312342aba8b43bbcb7c9ab3042763f7a1454b7e2a4eda53 "$lock_patch" | sha256sum --check
           git apply --check "$lock_patch"
