@@ -39,6 +39,7 @@ jobs:
       upstream_ref: 40e3672a9d4d33d6db1b55bdb251a392c9085cfa
       upstream_sha: 40e3672a9d4d33d6db1b55bdb251a392c9085cfa
       channel: ci
+      isolate_artifacts: true
   classify:
     name: Classify repository change
     runs-on: ubuntu-22.04

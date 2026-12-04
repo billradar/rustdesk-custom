@@ -17,6 +17,9 @@ env:
       channel:
         type: string
         required: true
+      isolate_artifacts:
+        type: boolean
+        default: false
       android_signing_smoke:
         type: boolean
         default: false
@@ -113,7 +116,7 @@ jobs:
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
       with:
-        name: patchset-selection-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        name: patchset-selection-${{ github.run_id }}${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}-attempt-${{ github.run_attempt }}
         path: '.work/patchset-selection.json
 
           .work/build-profile.json
@@ -295,7 +298,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: preflight-${{ matrix.variant }}-report-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        name: preflight-${{ matrix.variant }}-report-${{ github.run_id }}${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}-attempt-${{ github.run_attempt }}
         path: '.work/validation/*.json
 
           .work/validation/*.md
@@ -375,7 +378,7 @@ jobs:
         FRB: ${{ needs.resolve.outputs.frb }}
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: test-bridge-${{ github.run_id }}
+        name: test-bridge-${{ github.run_id }}${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}
         include-hidden-files: true
         if-no-files-found: error
         retention-days: 7
@@ -448,7 +451,7 @@ jobs:
         '
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: windows-helper-${{ github.run_id }}
+        name: windows-helper-${{ github.run_id }}${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}
         path: '.work/topmost/WindowInjection/x64/Release/WindowInjection.dll
 
           .work/topmost/helper-info.json'
@@ -487,7 +490,7 @@ jobs:
         channel: stable
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
-        name: test-bridge-${{ github.run_id }}
+        name: test-bridge-${{ github.run_id }}${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}
         path: .work/bridge
     - name: Analyze patched Flutter interfaces against generated bridge
       env:
@@ -500,7 +503,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: flutter-${{ matrix.variant }}-report-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        name: flutter-${{ matrix.variant }}-report-${{ github.run_id }}${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}-attempt-${{ github.run_attempt }}
         path: '.work/validation/*.json
 
           .work/validation/*.md
@@ -530,15 +533,17 @@ jobs:
         persist-credentials: false
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
-        pattern: '*report-${{ github.run_id }}*'
+        pattern: ${{ inputs.isolate_artifacts && format('*report-{0}-{1}-attempt-*', github.run_id, inputs.upstream_sha) || format('*report-{0}*', github.run_id) }}
         path: diagnostics
     - name: Download latest same-run patchset-selection report
       env:
         GH_TOKEN: ${{ github.token }}
-      run: python3 -m scripts.release.artifacts --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --base "patchset-selection-$GITHUB_RUN_ID" --destination diagnostics/selection
+        SOURCE_SUFFIX: ${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}
+      run: python3 -m scripts.release.artifacts --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --base "patchset-selection-$GITHUB_RUN_ID$SOURCE_SUFFIX" --destination diagnostics/selection
     - name: Report generation and actual compile coverage
       env:
         SELECTED: ${{ needs.resolve.outputs.patchset }}
+        SOURCE_SUFFIX: ${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}
         UPSTREAM_EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
         UPSTREAM_VERSION: ${{ needs.resolve.outputs.upstream_version }}
         PREFLIGHT_RESULT: ${{ needs.preflight.result }}
@@ -569,7 +574,7 @@ jobs:
             report['full_compatibility']='COMPATIBLE' if passed else 'NOT VALIDATED'
         from scripts.validation.summary import merge_compatibility, compatibility_cards, details, publish
         from scripts.release.artifacts import compatibility_reports
-        reports=compatibility_reports(Path('diagnostics'),os.environ['GITHUB_RUN_ID'],int(os.environ['GITHUB_RUN_ATTEMPT']))
+        reports=compatibility_reports(Path('diagnostics'),os.environ['GITHUB_RUN_ID'],int(os.environ['GITHUB_RUN_ATTEMPT']), source_suffix=os.environ['SOURCE_SUFFIX'])
         report['upstream_sha']=os.environ.get('UPSTREAM_EXPECTED_SHA','')
         report['upstream_version']=os.environ.get('UPSTREAM_VERSION','')
         report['patchset']=os.environ['SELECTED']
@@ -584,5 +589,5 @@ jobs:
         PYCODE
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: generation-compatibility-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        name: generation-compatibility-${{ github.run_id }}${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}-attempt-${{ github.run_attempt }}
         path: compatibility-report.json

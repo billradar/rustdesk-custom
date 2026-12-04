@@ -36,6 +36,19 @@ class ArtifactTests(unittest.TestCase):
             (root/'preflight-standard-report-123-attempt-2/report.json').write_text('broken')
             with self.assertRaises(ValueError):artifacts.compatibility_reports(root,'123',2)
 
+    def test_parallel_compatibility_sources_keep_their_reports(self):
+        suffix = '-' + 'a' * 40
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for source, result in (('', 'baseline'), (suffix, 'candidate')):
+                report = root / f'flutter-standard-report-123{source}-attempt-1' / 'report.json'
+                report.parent.mkdir()
+                report.write_text(json.dumps({'result': result}))
+            self.assertEqual(artifacts.compatibility_reports(root, '123', 1),
+                             [{'result': 'baseline'}])
+            self.assertEqual(artifacts.compatibility_reports(root, '123', 1, source_suffix=suffix),
+                             [{'result': 'candidate'}])
+
     def test_download_is_bound_to_run_and_selects_exact_name(self):
         run={'id':123,'run_attempt':2,'repository':{'full_name':'owner/repo'}}
         rows={'artifacts':[{'name':'discovery-123-attempt-1'},{'name':'discovery-123-attempt-2'}]}
