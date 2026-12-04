@@ -316,6 +316,82 @@
       "evidence_scope": "TRANSLATION_ONLY_SUCCESSOR_UNCHANGED_BUILD_RECIPE",
       "source_comparison": "https://github.com/rustdesk/rustdesk/compare/a0c0963c483fc8f1aeed4547787d1673adcb583c...45e34a69239c2c2467fd02af8ee97263ff26ef23",
       "reviewed_predecessor_sha": "a0c0963c483fc8f1aeed4547787d1673adcb583c"
+    },
+    {
+      "id": "linux-153-40e3672a-ci",
+      "platform": "linux",
+      "signature": "d942d5dcc8ebc6d0f878638385d2eb571cf62769795b221fcefadbf946c117ac",
+      "architectures": [
+        "x86_64",
+        "aarch64"
+      ],
+      "runners": {
+        "x86_64": "ubuntu-22.04",
+        "aarch64": "ubuntu-22.04-arm"
+      },
+      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "upstream_version": "1.5.3",
+      "ci_only": true,
+      "stable_allowed": false,
+      "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
+    },
+    {
+      "id": "windows-153-40e3672a-ci",
+      "platform": "windows",
+      "signature": "01139b53f7a01e962cd5e726caad8cb0a5a1cab9cb29c6077d55d2543bcae4b4",
+      "architectures": [
+        "x86_64"
+      ],
+      "runners": {
+        "x86_64": "windows-2022"
+      },
+      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "upstream_version": "1.5.3",
+      "ci_only": true,
+      "stable_allowed": false,
+      "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
+    },
+    {
+      "id": "android-153-40e3672a-ci",
+      "platform": "android",
+      "signature": "8c20eadc5c3b0ea2dc6a555aada8eb3dbebd07ad7cead1a8b20a6739b6d34a76",
+      "architectures": [
+        "aarch64",
+        "armv7",
+        "x86_64"
+      ],
+      "runners": {
+        "aarch64": "ubuntu-24.04",
+        "armv7": "ubuntu-24.04",
+        "x86_64": "ubuntu-24.04"
+      },
+      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "upstream_version": "1.5.3",
+      "ci_only": true,
+      "stable_allowed": false,
+      "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
+    },
+    {
+      "id": "macos-153-40e3672a-ci",
+      "platform": "macos",
+      "signature": "c8c797fec14de64892b4de5596e2afe0fc09691389ea10448a74f8b4b48e7d1b",
+      "architectures": [
+        "x86_64",
+        "aarch64"
+      ],
+      "runners": {
+        "x86_64": "macos-26-intel",
+        "aarch64": "macos-26"
+      },
+      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "upstream_version": "1.5.3",
+      "ci_only": true,
+      "stable_allowed": false,
+      "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
     }
   ]
 }

@@ -43,6 +43,16 @@
       "evidence_scope": "TRANSLATION_ONLY_SUCCESSOR_UNCHANGED_BUILD_RECIPE",
       "source_comparison": "https://github.com/rustdesk/rustdesk/compare/a0c0963c483fc8f1aeed4547787d1673adcb583c...45e34a69239c2c2467fd02af8ee97263ff26ef23",
       "reviewed_predecessor_sha": "a0c0963c483fc8f1aeed4547787d1673adcb583c"
+    },
+    {
+      "id": "rd-153-40e3672a-ci-only",
+      "signature": "5fbb8c3c543771a0ba9e94775525475d3eb9b3d2c4aa66f47762897d5eafbdcb",
+      "source_sha": "40e3672a9d4d33d6db1b55bdb251a392c9085cfa",
+      "upstream_version": "1.5.3",
+      "ci_only": true,
+      "stable_allowed": false,
+      "evidence_scope": "STATIC_INTERFACE_AND_V4_PATCH_REVIEW",
+      "source_comparison": "https://github.com/rustdesk/rustdesk/compare/51f94394ce61e1f3d26229565c326b2862cbdd1f...40e3672a9d4d33d6db1b55bdb251a392c9085cfa"
     }
   ]
 }

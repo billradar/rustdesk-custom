@@ -29,28 +29,28 @@ jobs:
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
-      upstream_ref: 51f94394ce61e1f3d26229565c326b2862cbdd1f
-      upstream_sha: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      upstream_ref: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-40e3672a' && github.event.pull_request.head.repo.full_name == github.repository && '40e3672a9d4d33d6db1b55bdb251a392c9085cfa' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-40e3672a' && github.event.pull_request.head.repo.full_name == github.repository && '40e3672a9d4d33d6db1b55bdb251a392c9085cfa' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
       channel: ci
   formal-prepare:
     name: Validate existing formal prepared-source pipeline (no production credentials)
     uses: ./.github/workflows/prepare-source.yml
     with:
       formal_validation: true
-      upstream_ref: 51f94394ce61e1f3d26229565c326b2862cbdd1f
-      upstream_sha: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      upstream_ref: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-40e3672a' && github.event.pull_request.head.repo.full_name == github.repository && '40e3672a9d4d33d6db1b55bdb251a392c9085cfa' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-40e3672a' && github.event.pull_request.head.repo.full_name == github.repository && '40e3672a9d4d33d6db1b55bdb251a392c9085cfa' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
       patchset: v4
       channel: ci
   macos-arm64-bridge:
     name: Generate exact-source Flutter 3.44 CI bridge
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       PYTHONPATH: .
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-40e3672a' && github.event.pull_request.head.repo.full_name == github.repository && '40e3672a9d4d33d6db1b55bdb251a392c9085cfa' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -63,8 +63,34 @@ jobs:
           python3 -m scripts.build.macos_arm64_ci profile .work/mac-arm-ci-bridge
       - name: Official Bridge prerequisites
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y ca-certificates clang cmake curl gcc git g++ libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config wget
+          apt_network=(-o Acquire::Retries=1 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          packages=(ca-certificates clang cmake curl gcc git g++ libclang-dev libgtk-3-dev
+                    llvm-dev nasm ninja-build pkg-config wget)
+          sources=$(mktemp --suffix=.list)
+          trap 'unlink "$sources"' EXIT
+          chmod 644 "$sources"
+          for mirror in runner-default https://archive.ubuntu.com/ubuntu \
+                        https://mirrors.mit.edu/ubuntu https://mirror.math.princeton.edu/pub/ubuntu; do
+            apt_source=()
+            if [[ "$mirror" != runner-default ]]; then
+              printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main restricted universe multiverse\n' \
+                "$mirror" jammy "$mirror" jammy-updates "$mirror" jammy-backports "$mirror" jammy-security > "$sources"
+              apt_source=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+            fi
+            for attempt in 1 2; do
+              echo "Bridge prerequisites: $mirror attempt $attempt/2"
+              if sudo timeout --kill-after=10s 4m apt-get "${apt_network[@]}" "${apt_source[@]}" \
+                   -o APT::Update::Error-Mode=any update &&
+                 sudo timeout --kill-after=10s 5m apt-get "${apt_network[@]}" "${apt_source[@]}" \
+                   install -y --download-only "${packages[@]}"; then
+                sudo apt-get "${apt_source[@]}" install -y --no-download "${packages[@]}"
+                exit 0
+              fi
+              if [[ "$attempt" == 1 ]]; then sleep 15; fi
+            done
+          done
+          echo 'Ubuntu Bridge prerequisites unavailable from all configured sources' >&2
+          exit 1
       - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: ${{ steps.profile.outputs.bridge_rust }}
@@ -134,7 +160,7 @@ jobs:
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
       FORMAL_VALIDATION: 'true'
-      UPSTREAM_EXPECTED_SHA: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-40e3672a' && github.event.pull_request.head.repo.full_name == github.repository && '40e3672a9d4d33d6db1b55bdb251a392c9085cfa' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
       UPSTREAM_VERSION: '1.5.3'
       ARTIFACT_IDENTITY: '1.5.3'
       PLATFORM: ${{ matrix.platform }}
@@ -143,6 +169,13 @@ jobs:
       EXPECTED_RUNNER: ${{ matrix.runner }}
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
     steps:
+      - name: Require a successful dedicated Mac ARM64 Bridge
+        if: matrix.platform == 'macos' && matrix.arch == 'aarch64' && needs.macos-arm64-bridge.result != 'success'
+        env:
+          BRIDGE_RESULT: ${{ needs.macos-arm64-bridge.result }}
+        run: |
+          echo "Dedicated Mac ARM64 Bridge did not complete successfully ($BRIDGE_RESULT)" >&2
+          exit 1
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
@@ -306,6 +339,7 @@ jobs:
     uses: ./.github/workflows/build-validation-linux.yml
     with:
       reuse_prepared: true
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-40e3672a' && github.event.pull_request.head.repo.full_name == github.repository && '40e3672a9d4d33d6db1b55bdb251a392c9085cfa' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
       prepared_standard: ${{ needs.formal-prepare.outputs.standard_artifact }}
       prepared_sos: ${{ needs.formal-prepare.outputs.sos_artifact }}
   formal-summary:
@@ -321,7 +355,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-40e3672a' && github.event.pull_request.head.repo.full_name == github.repository && '40e3672a9d4d33d6db1b55bdb251a392c9085cfa' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
     steps:
       - name: Reject incomplete target execution
         env:

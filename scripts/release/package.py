@@ -217,11 +217,11 @@ elif command == 'package':
                     build_adapter_signature=manifest['build_adapter_signature'])
         from scripts.build.build_adapter import check
         if 'formal_validation' in manifest:
-            from scripts.build.formal_validation import worker_identity
+            from scripts.build.formal_validation import build_profile, worker_identity
             if configuration!='TEST ONLY' or WINDOWS_ARCH!='x86_64':
                 raise ValueError('Formal source cannot enter production or experimental Windows packaging')
             info['formal_source_evidence']=worker_identity(tree,variant)
-            profile=check(tree,recipe_review=True)
+            profile=build_profile(tree,sha)
             if profile['signature']!=manifest['build_adapter_signature']:
                 raise ValueError('Formal Windows build adapter signature mismatch')
         else:

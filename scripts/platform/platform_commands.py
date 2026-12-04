@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Execute named commands only after reviewing the exact upstream job signature."""
-import subprocess,sys
+import os,shutil,subprocess,sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from scripts.build.formal_validation import CANDIDATE
 from scripts.platform.platform_adapter import check,render
 root,platform,arch,phase=sys.argv[1:];root=Path(root).resolve();profile,job=check(root,platform,arch)
 names={('macos','setup'):['Install build runtime','Install NASM','Patch flutter','Workaround for flutter issue'],('macos','build'):['Build rustdesk'],('android','deps'):['Install vcpkg dependencies'],('android','native'):['Build rustdesk lib'],('android','package'):['Build rustdesk']}
@@ -32,4 +34,29 @@ flutter() {
   args=['bash','-euo','pipefail','-c','RUSTDESK_MAVEN_FALLBACK_SCRIPT="$1"\n'+bash_wrapper+script,'android-package',str(script_path)]
  else:
   args=['bash','-euo','pipefail','-c',script]
- subprocess.run(args,cwd=root,check=True)
+ if (platform,arch,phase)==('macos','aarch64','build') and profile.get('candidate_source_sha')==CANDIDATE:
+  # Resolve the reviewed Flutter 3.44 lock once. The implicit pub get in
+  # flutter build can rewrite the lockfile covered by the Mac receipt.
+  flutter=shutil.which('flutter')
+  if flutter is None:
+   raise ValueError('Flutter executable required for the locked Mac ARM64 build')
+  lock=root/'flutter/pubspec.lock'
+  expected_lock=lock.read_bytes()
+  subprocess.run([flutter,'pub','get','--enforce-lockfile'],cwd=root/'flutter',check=True)
+  if lock.read_bytes()!=expected_lock:
+   raise ValueError('Locked Flutter resolution changed flutter/pubspec.lock')
+  with TemporaryDirectory(prefix='rustdesk-locked-flutter-') as directory:
+   wrapper=Path(directory)/'flutter'
+   wrapper.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-} ${2:-}" == 'build macos' ]]; then
+  shift 2
+  exec "$RUSTDESK_LOCKED_FLUTTER" build macos --no-pub "$@"
+fi
+exec "$RUSTDESK_LOCKED_FLUTTER" "$@"
+""")
+   wrapper.chmod(0o755)
+   env=dict(os.environ,PATH=directory+os.pathsep+os.environ['PATH'],RUSTDESK_LOCKED_FLUTTER=flutter)
+   subprocess.run(args,cwd=root,env=env,check=True)
+ else:
+  subprocess.run(args,cwd=root,check=True)

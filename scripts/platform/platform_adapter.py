@@ -88,12 +88,15 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
   if channel!='ci' and not recipe_review:
    raise ValueError('BUILD_COMPAT: unreviewed official '+platform+' build interface; observed signature='+p['signature'])
   p=_ci_platform_candidate(tree,p,platform,arch)
-  if recipe_review or formal_worker:
+  if formal_worker:
+   from scripts.build.formal_validation import platform_profile
+   p=platform_profile(p,platform,arch)
+  elif recipe_review:
    from scripts.build.recipe_admission import check_platform
    p=check_platform(p,platform,arch)
  else:p['ci_candidate_only']=False
  if platform=='macos' and arch=='aarch64' and p['tools'].get('FLUTTER_MACOS_ARM_VERSION'):
-  if (recipe_review or formal_worker) and p.get('production_recipe_approved'):
+  if formal_worker or (recipe_review and p.get('production_recipe_approved')):
    from scripts.build.macos_arm64 import review_profile
    p=review_profile(tree,p)
   else:
@@ -128,6 +131,7 @@ def render(text,profile):
 STOCK_DRM_OPT_OUT_SHAS = frozenset({
     '9724512429b053be04cdb843345e99ddcccdb80e',
     '51f94394ce61e1f3d26229565c326b2862cbdd1f',
+    '40e3672a9d4d33d6db1b55bdb251a392c9085cfa',
 })
 
 
