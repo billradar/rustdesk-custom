@@ -129,11 +129,22 @@ def formal_original(tree):
 
 
 def formal_approved(p,manifest):
-    from scripts.build import formal_validation as formal, macos_arm64_ci as candidate, recipe_admission
+    from scripts.build import formal_validation as formal, macos_arm64_ci as candidate
     marker=formal.verify_manifest(manifest)
-    require(p.get('candidate_source_sha')==manifest['upstream_sha'] and
-            p.get('recipe_admission_source_sha')==manifest['upstream_sha'] and
-            p.get('production_recipe_approved') is True and p.get('release_eligible') is False and
+    sha=manifest['upstream_sha']
+    if sha == formal.CANDIDATE:
+        require('production_recipe_approved' not in p and p.get('ci_candidate_only') is True,
+                'Mac CI fixture cannot claim production approval')
+        tools=dict(candidate.BRIDGE_TOOLS,bridge_flutter='3.44.9')
+        bridge_signature=formal.candidate_signature(sha)
+    else:
+        require(p.get('recipe_admission_source_sha')==sha and
+                p.get('production_recipe_approved') is True,
+                'Mac formal recipe approval mismatch')
+        tools=candidate.BRIDGE_TOOLS
+        bridge_signature=candidate.BRIDGE_SIGNATURE
+    transforms=formal_transform_inputs(sha)
+    require(p.get('candidate_source_sha')==sha and p.get('release_eligible') is False and
             p.get('production_receipt_qualified') is False and p.get('stable_allowed') is False and
             p.get('platform')=='macos' and p.get('architecture')=='aarch64' and
             p.get('macos_flutter344') is True and p.get('bridge_signature')==bridge_signature and
