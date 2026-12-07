@@ -45,6 +45,25 @@ class WindowsArm64InventoryContract(unittest.TestCase):
                 patch.object(arm, 'source_sha', side_effect=AssertionError('legacy recipe must not query Git')):
             self.assertEqual(arm.check(Path('scratch-recipe')), identity)
 
+    def test_supplemental_context_never_accepts_production_or_wrong_runner(self):
+        import os
+        from scripts.build import windows_arm64_fixture as fixture
+        env = dict(FORMAL_VALIDATION='true', GITHUB_JOB='windows-arm64-fixture',
+                   PLATFORM='windows', PLATFORM_ARCH='aarch64', WINDOWS_ARCH='aarch64',
+                   RUNNER_OS='Windows', RUNNER_ARCH='ARM64', RUSTDESK_ID_SERVER='test.invalid',
+                   VARIANT='standard')
+        with patch.object(fixture.formal, 'context', return_value={'release_eligible':False}), \
+                patch.dict(os.environ, env, clear=True):
+            self.assertFalse(fixture.job_context()['release_eligible'])
+            for key, value in [('FORMAL_VALIDATION','false'), ('GITHUB_JOB','release'),
+                               ('RUNNER_ARCH','X64'), ('VARIANT','unknown'),
+                               ('RUSTDESK_ID_SERVER','production.invalid')]:
+                with self.subTest(key=key), patch.dict(os.environ,{key:value}), self.assertRaises(ValueError):
+                    fixture.job_context()
+        with patch.object(fixture.formal, 'context', side_effect=ValueError('production forbidden')), \
+                self.assertRaisesRegex(ValueError,'production forbidden'):
+            fixture.job_context()
+
     def test_legacy_inventory_is_not_silently_expanded(self):
         sha = 'f'*40
         self.assertEqual(arm.transform_inputs(sha), arm.TRANSFORMS)
