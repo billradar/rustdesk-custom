@@ -152,6 +152,14 @@ def payload(root, arch):
     return sha(real)
 
 
+def validate_source_evidence(info, manifest):
+    require(info.get('upstream_sha')==manifest.get('upstream_sha')==SOURCE
+            and manifest.get('files',{}).get('build.py')==BUILD_SHA256
+            and info.get('platform_adapter_signature')==PLATFORM_SIGNATURE
+            and not info.get('build_flavor'), 'unified production source mismatch')
+    verify_evidence(info.get('drm',{}))
+
+
 def deb_identity(package):
     fields={k:subprocess.check_output(['dpkg-deb','-f',str(package),k],text=True).strip()
             for k in ('Package','Conflicts','Replaces')}
@@ -161,13 +169,18 @@ def deb_identity(package):
                 'legacy Wayland package migration relationship missing: '+k)
 
 
-def verify_report(report):
+def verify_evidence(d):
     groups=len(TEST_GROUPS)+1
-    d=report.get('drm',{})
     require(d.get('mode')=='UNIFIED_DRM' and d.get('libdrmtap_sha')==PIN
             and d.get('libdrmtap_version')==VERSION and d.get('test_groups')==groups
             and type(d.get('test_count')) is int and d['test_count']>=groups,
             'unified DRM report evidence absent')
+    require(set(d)=={'mode','libdrmtap_sha','libdrmtap_version','test_groups','test_count'},
+            'unexpected unified DRM evidence fields')
+
+
+def verify_report(report):
+    verify_evidence(report.get('drm',{}))
     hashes=[p.get('libdrmtap_sha256','') for p in report.get('packages',[])]
     require(len(hashes)==3 and all(re.fullmatch('[a-f0-9]{64}',h) for h in hashes)
             and all(hashes),'DEB/RPM capture library digest evidence missing')

@@ -54,6 +54,12 @@ def validate(folder):
  for k in ('upstream_sha','upstream_version','patchset','common_patch_hash','sos_patch_hash','custom_repository_sha','variant'):
   if m[k]!=i[k]:raise ValueError('PROVENANCE: prepared source '+k)
  if sha(folder/'source-manifest.json')!=i['prepared_source_identity']:raise ValueError('PROVENANCE: source identity hash')
+ from scripts.platform import unified_drm
+ unified=i['platform']=='linux' and unified_drm.enabled(i['upstream_sha'])
+ if unified:
+  unified_drm.validate_source_evidence(i,m)
+ elif 'drm' in i:
+  raise ValueError('PROVENANCE: unified DRM evidence on unreviewed source or platform')
  if i.get('build_flavor')=='unattended-wayland':
   from scripts.platform.wayland import validate_source_policy
   validate_source_policy(i,m)
@@ -94,6 +100,7 @@ def validate(folder):
   unattended=i.get('build_flavor')=='unattended-wayland'
   if i.get('build_flavor') not in (None,'unattended-wayland'):raise ValueError('PACKAGE: unknown build flavor')
   if unattended and (len(packages)!=1 or packages[0].suffix!='.deb'):raise ValueError('PACKAGE: unattended flavor must contain exactly one DEB')
+  if unified and sorted(p.suffix for p in packages)!=['.deb','.rpm','.rpm']:raise ValueError('PACKAGE: unified Linux requires one DEB and two RPMs')
   deb=next((p for p in packages if p.suffix=='.deb'),None)
   if deb is None or (not unattended and not any(p.suffix=='.rpm' for p in packages)):raise ValueError('PACKAGE: missing deb/rpm')
   arch=subprocess.check_output(['dpkg-deb','-f',str(deb),'Architecture'],text=True).strip()
@@ -101,6 +108,9 @@ def validate(folder):
   with tempfile.TemporaryDirectory() as tmp:
    subprocess.run(['dpkg-deb','-x',str(deb),tmp],check=True)
    if unattended:validate_wayland_deb(deb,Path(tmp),i)
+   elif unified:
+    unified_drm.deb_identity(deb)
+    unified_drm.payload(Path(tmp),i['architecture'])
    else:validate_stock_linux_payload(Path(tmp))
    native=list(Path(tmp).rglob('librustdesk.so'))
    if len(native)!=1 or sha(native[0])!=sha(libs[0]):raise ValueError('PACKAGE: Debian native library mismatch')
@@ -119,7 +129,11 @@ def validate(folder):
     if reader.wait() or extractor.returncode:raise ValueError('PACKAGE: RPM extraction failed')
     native=list(Path(tmp).rglob('librustdesk.so'))
     if len(native)!=1:raise ValueError('PACKAGE: RPM native library missing')
-    if not unattended:validate_stock_linux_payload(Path(tmp))
+    if unified:
+     rpm_name=subprocess.check_output(['rpm','-qp','--qf','%{NAME}',str(rpm)],text=True).strip()
+     if rpm_name!='rustdesk':raise ValueError('PACKAGE: unified RPM identity mismatch')
+     unified_drm.payload(Path(tmp),i['architecture'])
+    elif not unattended:validate_stock_linux_payload(Path(tmp))
     architecture(native[0].read_bytes(),'linux',i['architecture'])
     for p in Path(tmp).rglob('*'):
      if p.is_file() and not p.is_symlink():scan(p.read_bytes())
@@ -250,6 +264,11 @@ def create(tree,platform,arch,variant):
   from scripts.build.macos_arm64 import RECEIPT
   info['macos_flutter344']=True
   shutil.copy2(tree/RECEIPT,dest/RECEIPT)
+ from scripts.platform import unified_drm
+ if platform=='linux' and unified_drm.enabled(m['upstream_sha']):
+  if flavor:raise ValueError('PACKAGE: separate Wayland flavor forbidden for unified source')
+  info['drm']=unified_drm.test_evidence(tree)
+  unified_drm.validate_source_evidence(info,m)
  if flavor:
   from scripts.platform.wayland import POLICY,policy_for_built_tree
   pin=policy_for_built_tree(tree,arch)

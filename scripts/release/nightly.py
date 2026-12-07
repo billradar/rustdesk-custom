@@ -418,8 +418,9 @@ def route(data):
     signing = os.environ.get('ANDROID_PRODUCTION_SIGNING_ENABLED', 'false').lower()
     if signing not in ('true', 'false'):
         raise ValueError('Invalid Android signing toggle')
-    identity_data = dict(data, wayland_policy_sha256=wayland_policy_hash(True))
-    identity = nightly_identity(identity_data, 'draft', 'true', signing)
+    separate = separate_wayland(data['upstream_sha'], True)
+    identity_data = dict(data, wayland_policy_sha256=wayland_policy_hash(separate))
+    identity = nightly_identity(identity_data, 'draft', str(separate).lower(), signing)
     annotate_history(rows, data['upstream_sha'])
     state = route_state(rows, identity, signing=signing, upstream_sha=data['upstream_sha'])
     if state == 'ACTIVE':
@@ -444,7 +445,7 @@ def route(data):
             raise ValueError('Router requires a full immutable upstream SHA')
         subprocess.run(['gh', 'workflow', 'run', 'nightly.yml', '--repo', repo, '--ref', 'main',
                         '-f', 'release_mode=draft',
-                        '-f', 'include_wayland=true',
+                        '-f', f'include_wayland={str(separate).lower()}',
                         '-f', f'force_retry={str(force_retry).lower()}',
                         '-f', f'display_label={display_label(data)}',
                         '-f', f'official_run_id={official_run_id}',
@@ -535,10 +536,22 @@ def dedup():
             output.write('state=' + state + '\n')
 
 
+def separate_wayland(upstream_sha, requested):
+    from scripts.platform.unified_drm import enabled
+    if type(requested) is not bool:
+        raise ValueError('Invalid separate Wayland option')
+    if not re.fullmatch(r'[0-9a-f]{40}', upstream_sha):
+        raise ValueError('Exact source required for Wayland routing')
+    return requested and not enabled(upstream_sha)
+
+
 def save(data):
     Path('.work').mkdir(exist_ok=True)
-    data['wayland_policy_sha256'] = wayland_policy_hash(
-        os.environ.get('INCLUDE_WAYLAND', 'true').lower() == 'true')
+    requested = os.environ.get('INCLUDE_WAYLAND', 'true').lower()
+    if requested not in ('true','false'):
+        raise ValueError('Invalid Wayland option')
+    data['separate_wayland'] = separate_wayland(data['upstream_sha'], requested=='true')
+    data['wayland_policy_sha256'] = wayland_policy_hash(data['separate_wayland'])
     Path('.work/nightly-discovery.json').write_text(json.dumps(data, indent=2) + '\n')
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
@@ -593,6 +606,11 @@ def aggregate(root, discovery):
     if any(data.get(k) != v for k, v in required.items()):
         raise ValueError('Nightly discovery identity mismatch')
     require_nightly_build_profile(data)
+    from scripts.platform.unified_drm import enabled
+    if enabled(data['upstream_sha']) and (data.get('separate_wayland') is not False
+            or os.environ.get('INCLUDE_WAYLAND') != 'false'
+            or data.get('wayland_policy_sha256') != ''):
+        raise ValueError('Unified Linux source cannot aggregate separate Wayland assets')
     mode = os.environ.get('RELEASE_MODE', 'dry-run')
     if mode not in ('dry-run', 'draft'):
         raise ValueError('Unsupported Nightly release mode')

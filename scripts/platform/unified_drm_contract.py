@@ -39,6 +39,26 @@ class UnifiedDrmContract(unittest.TestCase):
             with self.assertRaises(ValueError):
                 drm.verify_report(invalid)
 
+    def test_production_source_binding_and_legacy_routing(self):
+        from scripts.release.nightly import separate_wayland
+        self.assertFalse(separate_wayland(drm.SOURCE,True))
+        self.assertFalse(separate_wayland(drm.SOURCE,False))
+        self.assertTrue(separate_wayland('a'*40,True))
+        self.assertFalse(separate_wayland('a'*40,False))
+        with self.assertRaises(ValueError):
+            separate_wayland('latest',True)
+        m={'upstream_sha':drm.SOURCE,'files':{'build.py':drm.BUILD_SHA256}}
+        i={'upstream_sha':drm.SOURCE,'platform_adapter_signature':drm.PLATFORM_SIGNATURE,
+           'drm':{'mode':'UNIFIED_DRM','libdrmtap_sha':drm.PIN,
+                  'libdrmtap_version':drm.VERSION,'test_groups':12,'test_count':12}}
+        drm.validate_source_evidence(i,m)
+        for bad in (dict(i,drm={}),dict(i,build_flavor='unattended-wayland'),
+                    dict(i,platform_adapter_signature='x')):
+            with self.assertRaises(ValueError):
+                drm.validate_source_evidence(bad,m)
+        with self.assertRaises(ValueError):
+            drm.validate_source_evidence(i,dict(m,files={'build.py':'x'}))
+
     def test_missing_native_payload_fails(self):
         with tempfile.TemporaryDirectory() as td:
             with self.assertRaisesRegex(ValueError,'ambiguous native library'):

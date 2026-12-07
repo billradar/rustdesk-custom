@@ -17,7 +17,7 @@ env:
       include_wayland:
         type: boolean
         default: true
-        description: Build all four experimental Wayland DEBs and include validated packages
+        description: Include legacy separate Wayland DEBs where applicable; unified Linux always includes DRM
       force_retry:
         type: boolean
         default: false
@@ -83,6 +83,7 @@ jobs:
       upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
       upstream_version: ${{ steps.resolve.outputs.upstream_version }}
       patchset: ${{ steps.resolve.outputs.patchset }}
+      separate_wayland: ${{ steps.resolve.outputs.separate_wayland }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
@@ -117,7 +118,7 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         RELEASE_MODE: ${{ inputs.release_mode }}
-        INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+        INCLUDE_WAYLAND: ${{ steps.resolve.outputs.separate_wayland }}
         FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
         ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
         UPSTREAM_EXPECTED_SHA: ${{ steps.resolve.outputs.upstream_sha }}
@@ -200,14 +201,14 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/prepare-source.yml
     with:
-      build_wayland: ${{ inputs.include_wayland }}
+      build_wayland: ${{ needs.resolve.outputs.separate_wayland == 'true' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly
       patchset: ${{ needs.resolve.outputs.patchset }}
   wayland-build:
     needs: [resolve, prepare]
-    if: needs.resolve.outputs.dedup_skip != 'true' && inputs.include_wayland && needs.prepare.result == 'success'
+    if: needs.resolve.outputs.dedup_skip != 'true' && needs.resolve.outputs.separate_wayland == 'true' && needs.prepare.result == 'success'
     uses: ./.github/workflows/wayland.yml
     with:
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
@@ -347,11 +348,12 @@ jobs:
       inputs.formal_source_sha == '' &&
       always() && needs.resolve.outputs.dedup_skip != 'true' && needs.windows-build.result == 'success' &&
       needs.platforms-build.result == 'success' && needs.android-build.result == 'success' &&
-      (!inputs.include_wayland || needs.wayland-build.result == 'success') &&
+      ((needs.resolve.outputs.separate_wayland == 'false' && needs.wayland-build.result == 'skipped') ||
+       (needs.resolve.outputs.separate_wayland == 'true' && needs.wayland-build.result == 'success')) &&
       (inputs.release_mode == 'dry-run' || vars.ANDROID_PRODUCTION_SIGNING_ENABLED != 'true' || needs.android-sign.result == 'success')
     runs-on: ubuntu-22.04
     env:
-      INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+      INCLUDE_WAYLAND: ${{ needs.resolve.outputs.separate_wayland }}
       BUILD_CHANNEL: nightly
       UPSTREAM_EXPECTED_SHA: ${{ needs.resolve.outputs.upstream_sha }}
       UPSTREAM_VERSION: ${{ needs.resolve.outputs.upstream_version }}
@@ -379,7 +381,7 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: python3 -m scripts.release.artifacts --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --base "nightly-discovery-$GITHUB_RUN_ID" --destination .work/discovery
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
-      if: inputs.include_wayland
+      if: needs.resolve.outputs.separate_wayland == 'true'
       with:
         pattern: rustdesk-wayland-*
         path: .work/wayland-targets
@@ -445,7 +447,7 @@ jobs:
       RELEASE_MODE: ${{ inputs.release_mode }}
       ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
       REQUIRE_ANDROID_PRODUCTION_SIGNING: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED == 'true' && 'true' || 'false' }}
-      INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+      INCLUDE_WAYLAND: ${{ needs.resolve.outputs.separate_wayland }}
       BUILD_CHANNEL: nightly
       BUILD_CONFIGURATION: PRODUCTION
       PATCHSET: ${{ needs.resolve.outputs.patchset }}
@@ -462,7 +464,7 @@ jobs:
         path: .work/all-targets
         merge-multiple: false
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
-      if: inputs.include_wayland
+      if: needs.resolve.outputs.separate_wayland == 'true'
       with:
         pattern: rustdesk-wayland-*
         path: .work/wayland-targets
