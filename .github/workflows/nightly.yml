@@ -397,6 +397,8 @@ jobs:
         sudo apt-get update -y
         sudo apt-get install -y rpm rpm2cpio cpio apksigner aapt
     - name: Revalidate complete matrix, exact source and same-run artifacts
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: python3 scripts/release/nightly.py aggregate --discovery .work/discovery/nightly-discovery.json
     - name: Attest qualified release inventory
       id: release-attestation

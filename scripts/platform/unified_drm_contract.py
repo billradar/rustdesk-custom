@@ -1,6 +1,7 @@
 """Exact-source unified Linux build and package gate contracts."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from scripts.platform import unified_drm as drm
 
@@ -43,8 +44,11 @@ class UnifiedDrmContract(unittest.TestCase):
         from scripts.release.nightly import separate_wayland
         self.assertFalse(separate_wayland(drm.SOURCE,True))
         self.assertFalse(separate_wayland(drm.SOURCE,False))
-        self.assertTrue(separate_wayland('a'*40,True))
-        self.assertFalse(separate_wayland('a'*40,False))
+        from scripts.release import nightly
+        with patch.object(nightly,'api',return_value=dict(status='behind',ahead_by=0,behind_by=12,
+                base_commit={'sha':drm.SOURCE},merge_base_commit={'sha':'a'*40})):
+            self.assertTrue(separate_wayland('a'*40,True))
+            self.assertFalse(separate_wayland('a'*40,False))
         with self.assertRaises(ValueError):
             separate_wayland('latest',True)
         m={'upstream_sha':drm.SOURCE,'files':{'build.py':drm.BUILD_SHA256}}
@@ -58,6 +62,28 @@ class UnifiedDrmContract(unittest.TestCase):
                 drm.validate_source_evidence(bad,m)
         with self.assertRaises(ValueError):
             drm.validate_source_evidence(i,dict(m,files={'build.py':'x'}))
+
+    def test_ancestry_routes_future_sources_without_approving_them(self):
+        from scripts.release import nightly
+        successor='c'*40
+        response=dict(status='ahead',ahead_by=5,behind_by=0,
+                      base_commit={'sha':drm.SOURCE},merge_base_commit={'sha':drm.SOURCE})
+        with patch.object(nightly,'api',return_value=response) as api:
+            self.assertEqual(nightly.wayland_generation(successor),'UNIFIED')
+            api.assert_called_once_with('repos/rustdesk/rustdesk/compare/'+drm.SOURCE+'...'+successor+'?per_page=1')
+            self.assertFalse(nightly.separate_wayland(successor,True))
+            with self.assertRaisesRegex(ValueError,'exact-source DRM recipe review'):
+                nightly.require_reviewed_wayland_generation(successor)
+        with patch.object(nightly,'api') as api:
+            self.assertEqual(nightly.require_reviewed_wayland_generation(drm.SOURCE),'UNIFIED')
+            api.assert_not_called()
+        for bad in ({},None,dict(response,status='diverged',behind_by=1),
+                    dict(response,merge_base_commit={'sha':'d'*40}),
+                    dict(response,ahead_by=True),dict(response,base_commit={'sha':'d'*40})):
+            with patch.object(nightly,'api',return_value=bad),self.assertRaises(ValueError):
+                nightly.separate_wayland(successor,True)
+        with patch.object(nightly,'api',side_effect=OSError('unavailable')),self.assertRaises(OSError):
+            nightly.separate_wayland(successor,False)
 
     def test_missing_native_payload_fails(self):
         with tempfile.TemporaryDirectory() as td:

@@ -406,6 +406,7 @@ def route(data):
             or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule', 'workflow_dispatch')):
         raise ValueError('Nightly router requires trusted main context')
     require_nightly_build_profile(data)
+    generation = require_reviewed_wayland_generation(data['upstream_sha'])
     force_retry = requested_force_retry()
     rows = []
     for page in range(1, 11):
@@ -418,7 +419,7 @@ def route(data):
     signing = os.environ.get('ANDROID_PRODUCTION_SIGNING_ENABLED', 'false').lower()
     if signing not in ('true', 'false'):
         raise ValueError('Invalid Android signing toggle')
-    separate = separate_wayland(data['upstream_sha'], True)
+    separate = generation == 'LEGACY'
     identity_data = dict(data, wayland_policy_sha256=wayland_policy_hash(separate))
     identity = nightly_identity(identity_data, 'draft', str(separate).lower(), signing)
     annotate_history(rows, data['upstream_sha'])
@@ -478,6 +479,9 @@ def dedup():
     require_nightly_build_profile(dict(upstream_version=os.environ['UPSTREAM_VERSION'],
                                       upstream_sha=os.environ.get('UPSTREAM_EXPECTED_SHA', ''),
                                       patchset=os.environ['PATCHSET']))
+    generation = require_reviewed_wayland_generation(os.environ['UPSTREAM_EXPECTED_SHA'])
+    if generation == 'UNIFIED' and wayland != 'false':
+        raise ValueError('Unified Wayland source cannot schedule a separate lane')
     force_retry = requested_force_retry()
     if force_retry and mode == 'dry-run':
         raise ValueError('force_retry is not valid for dry-run')
@@ -536,13 +540,45 @@ def dedup():
             output.write('state=' + state + '\n')
 
 
+def wayland_generation(upstream_sha):
+    """Classify the immutable official Git history, not version or SHA ordering."""
+    from scripts.platform.unified_drm import SOURCE
+    if not isinstance(upstream_sha, str) or not re.fullmatch(r'[0-9a-f]{40}', upstream_sha):
+        raise ValueError('Exact source required for Wayland routing')
+    if upstream_sha == SOURCE:
+        return 'UNIFIED'
+    # GitHub Compare is anchored to the official repository and two full SHAs.
+    # Reject divergent history, inconsistent responses and API failures.
+    evidence = api(f'repos/{OFFICIAL}/compare/{SOURCE}...{upstream_sha}?per_page=1')
+    if not isinstance(evidence, dict):
+        raise ValueError('Unknown Wayland ancestry')
+    base = evidence.get('base_commit')
+    merge = evidence.get('merge_base_commit')
+    ahead, behind = evidence.get('ahead_by'), evidence.get('behind_by')
+    if (not isinstance(base, dict) or base.get('sha') != SOURCE
+            or not isinstance(merge, dict) or type(ahead) is not int
+            or type(behind) is not int or ahead < 0 or behind < 0):
+        raise ValueError('Invalid Wayland ancestry evidence')
+    if evidence.get('status') == 'ahead' and ahead > 0 and behind == 0 and merge.get('sha') == SOURCE:
+        return 'UNIFIED'
+    if evidence.get('status') == 'behind' and behind > 0 and ahead == 0 and merge.get('sha') == upstream_sha:
+        return 'LEGACY'
+    raise ValueError('Divergent or unknown Wayland ancestry; review required')
+
+
 def separate_wayland(upstream_sha, requested):
-    from scripts.platform.unified_drm import enabled
     if type(requested) is not bool:
         raise ValueError('Invalid separate Wayland option')
-    if not re.fullmatch(r'[0-9a-f]{40}', upstream_sha):
-        raise ValueError('Exact source required for Wayland routing')
-    return requested and not enabled(upstream_sha)
+    return wayland_generation(upstream_sha) == 'LEGACY' and requested
+
+
+def require_reviewed_wayland_generation(upstream_sha):
+    """Scheduling classification must not approve a new production DRM recipe."""
+    from scripts.platform.unified_drm import enabled
+    generation = wayland_generation(upstream_sha)
+    if generation == 'UNIFIED' and not enabled(upstream_sha):
+        raise ValueError('Unified Wayland source requires exact-source DRM recipe review; no legacy fallback')
+    return generation
 
 
 def save(data):
@@ -550,7 +586,9 @@ def save(data):
     requested = os.environ.get('INCLUDE_WAYLAND', 'true').lower()
     if requested not in ('true','false'):
         raise ValueError('Invalid Wayland option')
-    data['separate_wayland'] = separate_wayland(data['upstream_sha'], requested=='true')
+    generation = wayland_generation(data['upstream_sha'])
+    data['wayland_generation'] = generation
+    data['separate_wayland'] = generation == 'LEGACY' and requested=='true'
     data['wayland_policy_sha256'] = wayland_policy_hash(data['separate_wayland'])
     Path('.work/nightly-discovery.json').write_text(json.dumps(data, indent=2) + '\n')
     if os.environ.get('GITHUB_OUTPUT'):
@@ -606,8 +644,9 @@ def aggregate(root, discovery):
     if any(data.get(k) != v for k, v in required.items()):
         raise ValueError('Nightly discovery identity mismatch')
     require_nightly_build_profile(data)
-    from scripts.platform.unified_drm import enabled
-    if enabled(data['upstream_sha']) and (data.get('separate_wayland') is not False
+    generation = require_reviewed_wayland_generation(data['upstream_sha'])
+    if generation == 'UNIFIED' and (data.get('wayland_generation') != generation
+            or data.get('separate_wayland') is not False
             or os.environ.get('INCLUDE_WAYLAND') != 'false'
             or data.get('wayland_policy_sha256') != ''):
         raise ValueError('Unified Linux source cannot aggregate separate Wayland assets')

@@ -30,6 +30,10 @@ def synthetic_reviewed_profile(test):
 class NightlyTests(unittest.TestCase):
     def setUp(self):
         synthetic_reviewed_profile(self)
+        # Older contracts use synthetic commits, not real upstream history.
+        generation = patch.object(nightly, 'wayland_generation', return_value='LEGACY')
+        generation.start()
+        self.addCleanup(generation.stop)
 
     def run_fixture(self):
         return dict(status='completed', conclusion='success', head_branch='master', event='schedule',
