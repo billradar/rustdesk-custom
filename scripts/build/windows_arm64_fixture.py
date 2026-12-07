@@ -168,6 +168,28 @@ def locked_flutter_command(command):
     return command
 
 
+# These are the three native stages of the exact pinned upstream build.py.
+# In particular the virtual-display crate has its own Cargo command and cwd.
+NATIVE_STAGES = (
+    ('libs/virtual_display/dylib','cargo build --locked --release','virtual display Cargo'),
+    ('.','cargo build --locked --features hwcodec,flutter --lib --release','main Cargo'),
+    ('flutter','flutter build windows --release','Flutter'),
+)
+
+
+def checked_native_command(tree, expected, seen, command, original):
+    if not command.startswith(('cargo build ', 'flutter build ')):
+        return original(command)
+    require(len(seen)<len(NATIVE_STAGES), 'extra native build command: '+command)
+    relative, wanted, stage=NATIVE_STAGES[len(seen)]
+    require(command==wanted and Path.cwd().resolve()==(Path(tree)/relative).resolve(),
+            'unexpected '+stage+' command or directory: '+command)
+    verify_after(tree,expected,'before '+stage)
+    original(locked_flutter_command(command))
+    verify_after(tree,expected,'after '+stage)
+    seen.append(stage)
+
+
 def build(tree):
     """Run the reviewed upstream build without a second dependency resolution."""
     tree=Path(tree).resolve()
@@ -191,23 +213,11 @@ def build(tree):
         spec.loader.exec_module(module)
         original=module.system2
         def checked(command):
-            if command.startswith('cargo build '):
-                require(command=='cargo build --locked --features hwcodec,flutter --lib --release',
-                        'unexpected upstream Cargo command')
-                original(command)
-                verify_after(tree,expected,'after Cargo')
-            elif command.startswith('flutter build '):
-                require(command=='flutter build windows --release' and not seen,
-                        'unexpected upstream Flutter command')
-                verify_after(tree,expected,'before Flutter')
-                seen.append(command)
-                original(locked_flutter_command(command))
-                verify_after(tree,expected,'after Flutter')
-            else:
-                original(command)
+            return checked_native_command(tree,expected,seen,command,original)
         module.system2=checked
         module.main()
-        require(len(seen)==1,'expected exactly one locked Flutter build')
+        require(seen==[stage for _,_,stage in NATIVE_STAGES],
+                'incomplete reviewed Windows native build sequence')
     finally:
         os.chdir(cwd)
         sys.argv=argv

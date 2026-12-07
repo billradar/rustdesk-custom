@@ -80,6 +80,44 @@ class WindowsArm64InventoryContract(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'after Flutter source drift: pubspec.lock'):
                 fixture.verify_after(tree,expected,'after Flutter')
 
+    def test_exact_upstream_three_stage_windows_build(self):
+        from scripts.build import windows_arm64_fixture as fixture
+        from pathlib import Path
+        import tempfile
+        import os
+        with tempfile.TemporaryDirectory() as td:
+            tree=Path(td).resolve()
+            (tree/'libs/virtual_display/dylib').mkdir(parents=True)
+            (tree/'flutter').mkdir()
+            (tree/'flutter/pubspec.lock').write_bytes(b'locked')
+            expected={'flutter/pubspec.lock':fixture.sha(tree/'flutter/pubspec.lock')}
+            original_cwd=Path.cwd()
+            calls=[]
+            seen=[]
+            try:
+                os.chdir(tree)
+                with self.assertRaisesRegex(ValueError,'unexpected virtual display Cargo'):
+                    fixture.checked_native_command(tree,expected,seen,
+                        'cargo build --locked --release',calls.append)
+                os.chdir(tree/'libs/virtual_display/dylib')
+                fixture.checked_native_command(tree,expected,seen,
+                    'cargo build --locked --release',calls.append)
+                os.chdir(tree)
+                fixture.checked_native_command(tree,expected,seen,
+                    'cargo build --locked --features hwcodec,flutter --lib --release',calls.append)
+                os.chdir(tree/'flutter')
+                fixture.checked_native_command(tree,expected,seen,
+                    'flutter build windows --release',calls.append)
+                self.assertEqual(seen,['virtual display Cargo','main Cargo','Flutter'])
+                self.assertEqual(calls,['cargo build --locked --release',
+                    'cargo build --locked --features hwcodec,flutter --lib --release',
+                    'flutter build windows --release --no-pub'])
+                with self.assertRaisesRegex(ValueError,'extra native build command'):
+                    fixture.checked_native_command(tree,expected,seen,
+                        'flutter build windows --release',calls.append)
+            finally:
+                os.chdir(original_cwd)
+
     def test_legacy_inventory_is_not_silently_expanded(self):
         sha = 'f'*40
         self.assertEqual(arm.transform_inputs(sha), arm.TRANSFORMS)
