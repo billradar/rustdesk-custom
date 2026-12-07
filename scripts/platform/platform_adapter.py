@@ -220,8 +220,14 @@ def guard_stock_linux_drm_recipe(tree, recipe):
 def linux_scripts(tree, arch, out, channel=None):
     p, job = check(tree, 'linux', arch, channel=channel)
     step = next(s for s in job['steps'] if s.get('name') == 'Build rustdesk' and 'with' in s)
-    run = adapt_stock_linux_recipe(tree, render(step['with']['run'], p))
-    guard_stock_linux_drm_recipe(tree, run)
+    from scripts.platform import unified_drm
+    raw = render(step['with']['run'], p)
+    if unified_drm.enabled(unified_drm.source(tree)):
+        unified_drm.validate_recipe(tree, p, job)
+        run = unified_drm.adapt(raw)
+    else:
+        run = adapt_stock_linux_recipe(tree, raw)
+        guard_stock_linux_drm_recipe(tree, run)
     out.mkdir(parents=True, exist_ok=True)
     (out / 'install.sh').write_text('set -euo pipefail\n' + render(step['with']['install'], p))
     (out / 'build.sh').write_text('set -euo pipefail\ncd /workspace\n' + run + '\n')

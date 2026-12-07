@@ -71,6 +71,9 @@ def aggregate(reports,receipts):
         if platform=='linux':
             require(report.get('schema')=='linux-v4-ci-package-smoke-v1' and report.get('result')=='PASS'
                     and report.get('arch')==arch and report.get('package_count')==3,'Linux result mismatch: '+target)
+            from scripts.platform import unified_drm
+            if unified_drm.enabled(marker['upstream_sha']):
+                unified_drm.verify_report(report)
             extensions=['.deb','.rpm','.rpm']
         else:
             require(report.get('kind')=='CI_FIXTURE_PACKAGE_SMOKE' and report.get('platform')==platform
@@ -98,6 +101,8 @@ def aggregate(reports,receipts):
             from scripts.build import macos_arm64
             macos_arm64.receipt_checks(receipt,manifest,manifest_sha,formal_validation=True)
         result[target]={'report_sha256':digest(path),'source_manifest_sha256':manifest_sha,'packages':packages}
+        if platform=='linux' and 'drm' in report:
+            result[target]['drm']=report['drm']
     require(set(variants)=={'standard','sos'} and variants['standard']!=variants['sos'],
             'two distinct formal variant manifests required')
     return {'schema':'formal-v4-dry-run-v1','result':'PASS','release_eligible':False,

@@ -62,3 +62,7 @@ Read-only audit [47784220716](https://github.com/billradar/rustdesk-custom/actio
 ### Supplemental Windows ARM64 native CI
 
 Two isolated same-repository development PR workers use the same formal Standard/SOS source archive and exact Flutter 3.44.9 Bridge as the baseline fixture. They exercise native ARM64 Python/Dart/Rust/engine, pinned helper, shared build and EXE/MSI packager, PE machine/MSI template/configuration checks, fixture-specific transform receipt and two-target report aggregate. Only metadata is uploaded; installable binaries are removed. The existing thirteen-target aggregate remains independent. No production allowlist change. New native targets remain pending hosted CI evidence.
+
+### Product direction change — unified Linux DRM (2026-12-07)
+
+Owner decision: follow upstream 1.5.4 and combine ordinary Linux and unattended Wayland in the same Standard/SOS binaries. Do not introduce four more independent Wayland builds. Target matrix remains 13 base + 2 Windows ARM64 supplemental = 15. Exact 7c980dfa Linux workers must rebuild with drm/drm-wake, pinned libdrmtap 0.6.1, ABI and nonzero DRM tests, and native DEB/Fedora/SUSE payload checks. Previous stock/no-DRM reports are not evidence for this configuration. Historical Stable and older exact-source policies remain unchanged. Do not admit production until current reports, release routing, legacy DEB migration and runtime limitations are reviewed. Dedicated release routing is still historical and needs a separate source-aware retirement change before production admission.

@@ -99,6 +99,11 @@ if [[ "$configuration" == CI_TEST ]]; then
   echo 'BUILD_COMPAT: Linux CI candidate native probe PASS (no package or publication)'
   exit 0
 fi
+# Exact reviewed unified Linux source only; do not add a separate Wayland build.
+if [[ "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
+  sudo apt-get install -y meson ninja-build pkg-config libdrm-dev libegl1-mesa-dev libgles2-mesa-dev
+  python3 -m scripts.platform.unified_drm "$source"
+fi
 # No runtime source/config in an image layer. Only official build dependencies are cached here.
 case "$PLATFORM_ARCH" in
  x86_64) image=amd64/ubuntu:18.04 ;;

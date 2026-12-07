@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 from scripts.platform.platform_package import architecture, validate_stock_linux_payload
+from scripts.platform import unified_drm
 
 PINNED_UPSTREAM = '51f94394ce61e1f3d26229565c326b2862cbdd1f'
 DEB_ARCH = {'x86_64': 'amd64', 'aarch64': 'arm64'}
@@ -27,8 +28,9 @@ def checksum(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def assert_native(root, arch):
-    validate_stock_linux_payload(root)
+def assert_native(root, arch, *, unified=False):
+    if not unified:
+        validate_stock_linux_payload(root)
     libraries = list(root.rglob('librustdesk.so'))
     if len(libraries) != 1 or libraries[0].is_symlink():
         raise ValueError('PACKAGE: exactly one regular RustDesk ELF is required')
@@ -74,6 +76,8 @@ def validate(tree, arch, variant):
     if len(debs) != 1 or len(rpms) != 2:
         raise ValueError('PACKAGE: expected one DEB plus Fedora/SUSE RPM pair, got '
                          + str(len(debs)) + ' DEB and ' + str(len(rpms)) + ' RPM')
+    unified=unified_drm.enabled(upstream_sha)
+    drm=unified_drm.test_evidence(tree) if unified else None
     info = []
     for fmt, packages in (('deb', debs), ('rpm', rpms)):
         for package in packages:
@@ -112,7 +116,10 @@ def validate(tree, arch, variant):
                             reader.wait()
                 if metadata_name != 'rustdesk':
                     raise ValueError('PACKAGE: unexpected package identity')
-                packaged_elf_digest = assert_native(unpacked, arch)
+                packaged_elf_digest = assert_native(unpacked, arch, unified=unified)
+                capture = unified_drm.payload(unpacked,arch) if unified else None
+                if unified and fmt=='deb':
+                    unified_drm.deb_identity(package)
             info.append({
                 'format': fmt,
                 'name': package.name,
@@ -120,8 +127,9 @@ def validate(tree, arch, variant):
                 'sha256': checksum(package),
                 'bytes': package.stat().st_size,
                 'packaged_elf_sha256': packaged_elf_digest,
+                **({'libdrmtap_sha256':capture} if unified else {}),
             })
-    return {
+    result = {
         'schema': 'linux-v4-ci-package-smoke-v1',
         'result': 'PASS',
         'release_eligible': False,
@@ -132,7 +140,11 @@ def validate(tree, arch, variant):
         'package_count': len(info),
         'packages': info,
         **({'formal_source_evidence':formal} if formal is not None else {}),
+        **({'drm':drm} if unified else {}),
     }
+    if unified:
+        unified_drm.verify_report(result)
+    return result
 
 
 def main():
@@ -145,7 +157,7 @@ def main():
     result = validate(a.tree.resolve(), a.arch, a.variant)
     a.output.parent.mkdir(parents=True, exist_ok=True)
     a.output.write_text(json.dumps(result, sort_keys=True, indent=2) + '\n')
-    print('CI package smoke PASS: 1 DEB + 2 RPM, ELF/architecture/no-DRM '
+    print('CI package smoke PASS: 1 DEB + 2 RPM, ELF/architecture/DRM policy '
           'verified; not release eligible')
 
 
