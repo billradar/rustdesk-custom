@@ -17,7 +17,9 @@ ENV=dict(GITHUB_ACTIONS='true',GITHUB_REPOSITORY='billradar/rustdesk-custom',
          PATCHSET='v4',UPSTREAM_EXPECTED_SHA=SHA,CLIENT_RELEASE_IDENTITY='false',
          CLIENT_PATCH_REVISION='',BUILD_FLAVOR='',GITHUB_SHA='b'*40,GITHUB_RUN_ID='123')
 
-class FormalSourceContract(unittest.TestCase):
+from scripts.build.recipe_admission_contract import HistoricalRecipeFixture
+
+class FormalSourceContract(HistoricalRecipeFixture):
     def test_marker_binds_source_and_epoch(self):
         with patch.dict(os.environ,ENV,clear=True):
             marker=formal.context(SHA)

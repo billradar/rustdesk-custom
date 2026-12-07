@@ -13,7 +13,9 @@ from scripts.platform import platform_adapter as adapter
 
 ROOT=Path(__file__).resolve().parents[2]
 
-class FormalWorkerContract(unittest.TestCase):
+from scripts.build.recipe_admission_contract import HistoricalRecipeFixture
+
+class FormalWorkerContract(HistoricalRecipeFixture):
     def test_worker_identity_rejects_cross_run_variant_and_wrong_context(self):
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ,dict(ENV,FORMAL_VALIDATION='true',VARIANT='standard'),clear=True):
             old=Path.cwd()

@@ -21,6 +21,44 @@ Content revisions are independent of RustDesk versions. Legacy release allocatio
 
 ## Revision history
 
+### v4.2 — content-change
+
+Scope: common
+
+Reason: Nightly 1.5.4 candidate preflight reported two conflicts in the shared diagnostic patch. Preserve typed diagnostics and upstream connection semantics; allocate a new content revision, not new release approval.
+
+#### Added
+
+
+#### Changed
+
+
+#### Fixed
+
+- Rebase client close and first-frame diagnostic hunks without removing upstream WebRTC drain, clipboard cleanup, transfer-job synchronization or first-frame logging.
+- Instrument the sole server Connection::start caller rather than replacing the upstream connection implementation; preserve the admission lifetime and transport drain.
+
+#### Removed
+
+
+#### Security
+
+
+#### Compatibility
+
+- Keep exact old-side contexts for the touched files applicable to the historical 97245124, 51f94394, ae717917 and current 7c980dfa source snapshots.
+
+References: https://github.com/billradar/rustdesk-custom/pull/287, 7c980dfa24fedfc700df196adfe2d6db1912a7d8
+
+Upstream compatibility: Exact-context hunk checks on the three touched files passed at four upstream SHAs. Current target: RustDesk 1.5.4 7c980dfa24fedfc700df196adfe2d6db1912a7d8, hbb_common 4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae.
+
+Known limitations: Hosted full patch application, native build, packaging, runtime sessions and signing remain unverified. v4.1 fixture and recipe approvals remain historical evidence and must not qualify v4.2.
+
+Allocation base: `305eb108f4214c7483206c344416232ca874137e`
+
+- common: `c430596825e4902a1b1a36dac5330aca9a88cbc552fabed01a109b5a9b495835` → `7cd6ac399f1c3e5b68bedd730c7b0dd541d5bfa10b0fe549cf0ae95b6fd81eea`
+- sos: `076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813` → `076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813`
+
 ### v4.1 — migration-baseline
 
 Scope: common, sos

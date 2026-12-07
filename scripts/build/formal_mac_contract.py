@@ -9,7 +9,9 @@ from unittest.mock import patch
 from scripts.build import macos_arm64 as mac, macos_arm64_ci as candidate, recipe_admission, formal_validation as formal
 from scripts.source.formal_source_contract import ENV
 
-class FormalMacContract(unittest.TestCase):
+from scripts.build.recipe_admission_contract import HistoricalRecipeFixture
+
+class FormalMacContract(HistoricalRecipeFixture):
     def test_formal_receipt_inventory_and_release_denial(self):
         self.check_receipt(recipe_admission.BASE)
 

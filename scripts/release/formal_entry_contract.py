@@ -14,7 +14,9 @@ from scripts.source.formal_source_contract import ENV
 
 ROOT=Path(__file__).resolve().parents[2]
 
-class EntryContract(unittest.TestCase):
+from scripts.build.recipe_admission_contract import HistoricalRecipeFixture
+
+class EntryContract(HistoricalRecipeFixture):
     def test_gate_only_accepts_manual_non_release_exact_source(self):
         for channel,file in entry.FILES.items():
             ref='refs/heads/feature/source-aware-patch-profiles-v4'
@@ -73,6 +75,16 @@ class EntryContract(unittest.TestCase):
         self.assertIn('historical-patch-applicability',ci['jobs']['historical-hbb-compile']['needs'])
         self.assertFalse(list((ROOT/'.github/workflows').glob('staging-v4-*.yml')))
         self.assertFalse((ROOT/'.github/workflows/staging-upstream-51f94394-build-audit.yml').exists())
+
+    def test_candidate_aggregate_never_reuses_historical_production_approval(self):
+        sha=formal.CANDIDATE
+        env=dict(ENV,UPSTREAM_EXPECTED_SHA=sha,GITHUB_HEAD_REF='validation/v4-nightly-7c980dfa')
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ,env,clear=True), \
+                patch.object(recipe_admission,'validate',side_effect=AssertionError('historical production evidence forbidden')):
+            root=Path(td)/'reports';root.mkdir()
+            receipts=Path(td)/'receipts';receipts.mkdir()
+            with self.assertRaisesRegex(ValueError,'target report directory'):
+                entry.aggregate(root,receipts)
 
     def test_aggregate_rejects_missing_and_cross_variant_reports(self):
         with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,ENV,clear=True):
