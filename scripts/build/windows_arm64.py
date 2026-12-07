@@ -55,8 +55,8 @@ def receipt_inventory(receipt, upstream_sha):
     return names
 
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-def inspect(tree):
-    tree = Path(tree); p = baseline(tree)
+def inspect(tree, *, channel='stable'):
+    tree = Path(tree); p = baseline(tree, channel=channel)
     workflow = yaml.safe_load((tree/'.github/workflows/flutter-build.yml').read_text())
     row = next(r for r in workflow['jobs']['build-for-windows-flutter']['strategy']['matrix']['job'] if r['arch']=='aarch64')
     bridge = yaml.safe_load((tree/'.github/workflows/bridge.yml').read_text())

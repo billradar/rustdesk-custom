@@ -218,8 +218,11 @@ elif command == 'package':
         from scripts.build.build_adapter import check
         if 'formal_validation' in manifest:
             from scripts.build.formal_validation import build_profile, worker_identity
-            if configuration!='TEST ONLY' or WINDOWS_ARCH!='x86_64':
-                raise ValueError('Formal source cannot enter production or experimental Windows packaging')
+            if configuration!='TEST ONLY' or os.environ.get('BUILD_CHANNEL')!='ci':
+                raise ValueError('Formal source cannot enter production Windows packaging')
+            if WINDOWS_ARCH=='aarch64':
+                from scripts.build.windows_arm64_fixture import context
+                context(tree, variant)
             info['formal_source_evidence']=worker_identity(tree,variant)
             profile=build_profile(tree,sha)
             if profile['signature']!=manifest['build_adapter_signature']:
@@ -227,9 +230,14 @@ elif command == 'package':
         else:
             profile = check(tree)
         if WINDOWS_ARCH=='aarch64':
-            from scripts.build.windows_arm64 import verify_transform
-            profile=verify_transform(tree)
-            shutil.copy2(tree/'windows-arm64-transform.json',folder/'windows-arm64-transform.json')
+            if 'formal_validation' in manifest:
+                from scripts.build.windows_arm64_fixture import verify, RECEIPT
+                profile=verify(tree)
+                shutil.copy2(tree/RECEIPT,folder/RECEIPT)
+            else:
+                from scripts.build.windows_arm64 import verify_transform
+                profile=verify_transform(tree)
+                shutil.copy2(tree/'windows-arm64-transform.json',folder/'windows-arm64-transform.json')
         engine = os.environ.get('ENGINE_LIBRARY_SHA256' if WINDOWS_ARCH=='aarch64' else 'ENGINE_ARCHIVE_SHA256', '')
         if not re.fullmatch('[0-9a-f]{64}', engine):
             raise SystemExit('Official engine download identity missing')

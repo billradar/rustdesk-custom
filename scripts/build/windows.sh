@@ -7,8 +7,14 @@ ref=${2:?Upstream ref required}
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 configuration=${BUILD_CONFIGURATION:-PRODUCTION}
 if [[ "${BUILD_CHANNEL:-stable}" == ci ]]; then
-    [[ "$configuration" == "TEST ONLY" && "${PLATFORM:-}" == windows && "${PLATFORM_ARCH:-}" == x86_64 && "$variant" == "${VARIANT:-}" ]] || exit 1
-    source "$root/scripts/build/platform_ci_guard.sh"
+    [[ "$configuration" == "TEST ONLY" && "${PLATFORM:-}" == windows && "$variant" == "${VARIANT:-}" ]] || exit 1
+    if [[ "${PLATFORM_ARCH:-}" == aarch64 ]]; then
+        source "$root/scripts/validation/test_config.sh"
+        python3 -m scripts.build.windows_arm64_fixture profile "$PREPARED_SOURCE_DIR"
+    else
+        [[ "${PLATFORM_ARCH:-}" == x86_64 ]] || exit 1
+        source "$root/scripts/build/platform_ci_guard.sh"
+    fi
 else
     [[ "$configuration" != "TEST ONLY" || "${BUILD_CHANNEL:-stable}" != ci ]] || exit 1
 fi
@@ -54,7 +60,13 @@ if [[ -z "${PREPARED_SOURCE_DIR:-}" ]]; then
 fi
 # The corresponding official build.py owns Rust/Cargo and Flutter compilation.
 if [[ "${WINDOWS_ARCH:-x86_64}" == aarch64 ]]; then
-    python3 -m scripts.build.windows_arm64 transform "$workspace" --bridge "${RUSTDESK_ARM64_BRIDGE_DIR:?Dedicated ARM64 bridge required}"
+    if [[ "${BUILD_CHANNEL:-stable}" == ci ]]; then
+        python3 -m scripts.build.windows_arm64_fixture transform "$workspace" --bridge "${RUSTDESK_ARM64_BRIDGE_DIR:?Dedicated ARM64 bridge required}"
+        (cd "$workspace/flutter" && flutter pub get --enforce-lockfile)
+        python3 -m scripts.build.windows_arm64_fixture verify "$workspace"
+    else
+        python3 -m scripts.build.windows_arm64 transform "$workspace" --bridge "${RUSTDESK_ARM64_BRIDGE_DIR:?Dedicated ARM64 bridge required}"
+    fi
 fi
 pushd "$workspace" >/dev/null
 flags=(--portable --flutter --skip-portable-pack --hwcodec)

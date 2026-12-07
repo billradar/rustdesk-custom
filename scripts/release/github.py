@@ -51,7 +51,7 @@ def validate(folder):
         if 'formal_validation' in manifest:
             from scripts.build.formal_validation import verify_manifest
             if (info.get('configuration')!='TEST ONLY' or info.get('channel')!='ci' or
-                    os.environ.get('FORMAL_VALIDATION')!='true' or arch!='x86_64'):
+                    os.environ.get('FORMAL_VALIDATION')!='true'):
                 raise ValueError('Formal Windows package cannot acquire release authority')
             marker=verify_manifest(manifest)
             evidence=info.get('formal_source_evidence',{})
@@ -114,8 +114,12 @@ def validate(folder):
             if data[:8] != bytes.fromhex('D0CF11E0A1B11AE1'):
                 raise ValueError('Installer MSI is not an OLE compound package: ' + file.name)
     if arch=='aarch64':
-        from scripts.build.windows_arm64 import validate_receipt
-        validate_receipt(folder, info)
+        if 'formal_source_evidence' in info:
+            from scripts.build.windows_arm64_fixture import validate_package
+            validate_package(folder, info)
+        else:
+            from scripts.build.windows_arm64 import validate_receipt
+            validate_receipt(folder, info)
     print(f'{info["variant"]}: metadata, checksums, Windows {arch}, MSI/EXE installers: PASS')
     return info
 
