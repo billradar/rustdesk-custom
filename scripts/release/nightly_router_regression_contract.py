@@ -60,6 +60,7 @@ class NightlyRouterRegression(unittest.TestCase):
                      UPSTREAM_EXPECTED_SHA='95cca3f661f635b3cc85c04935fe8d96d8f432ef',
                      GITHUB_OUTPUT=str(output))
             with patch.dict(os.environ,env), \
+                 patch.object(nightly,'wayland_generation',return_value='LEGACY'), \
                  patch.object(nightly,'api',side_effect=AssertionError('Dry-run history queried')) as history:
                 nightly.dedup()
             history.assert_not_called()
@@ -77,6 +78,7 @@ class NightlyRouterRegression(unittest.TestCase):
         data = dict(upstream_sha='95cca3f661f635b3cc85c04935fe8d96d8f432ef', official_run_id='123', upstream_version='1.5.3', patchset='v3',
                     common_patch_hash='b'*64, sos_patch_hash='c'*64)
         with patch.dict(os.environ, env), \
+             patch.object(nightly,'wayland_generation',return_value='LEGACY'), \
              patch.object(nightly,'api',return_value={'workflow_runs':[]}), \
              patch.object(nightly,'decide',return_value='RETRY') as decision, \
              patch.object(nightly.subprocess,'run') as dispatch:

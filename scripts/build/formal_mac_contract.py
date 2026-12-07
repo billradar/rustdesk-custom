@@ -29,7 +29,10 @@ class FormalMacContract(HistoricalRecipeFixture):
             signature = '4d5e2bbd778390f6a81b66083c193e44b811eab887c5b21424815f1d68150bfc' if locked else candidate.PLATFORM_SIGNATURE
             bridge_signature = formal.candidate_signature(sha) if locked else candidate.BRIDGE_SIGNATURE
             approval = dict(ci_candidate_only=True, release_eligible=False) if locked else recipe_admission.annotations(sha)
-            transforms = list(candidate.TRANSFORMS) + (['flutter/pubspec.lock', 'flutter/lib/desktop/pages/connection_page.dart'] if locked else [])
+            # Independently assert the ordered reviewed inventory; the lockfile
+            # is the fifth transform, not the fourth. Historical order is unchanged.
+            transforms = list(candidate.TRANSFORMS) + (['flutter/lib/desktop/pages/connection_page.dart', 'flutter/pubspec.lock'] if locked else [])
+            self.assertEqual(mac.formal_transform_inputs(sha), transforms)
             inputs = transforms + list(candidate.BRIDGE_FILES)
             p=dict(candidate.TOOLS,**tools,platform='macos',architecture='aarch64',
                    signature=signature,bridge_signature=bridge_signature,
@@ -54,9 +57,10 @@ class FormalMacContract(HistoricalRecipeFixture):
             self.assertEqual(mac.receipt_checks(r,manifest,'f'*64,formal_validation=True),p)
             with self.assertRaisesRegex(ValueError,'formal validation receipt'):
                 mac.receipt_checks(r,manifest,'f'*64)
-            for change in ('transform','approval','variant','bridge'):
+            for change in ('transform','order','approval','variant','bridge'):
                 bad=copy.deepcopy(r)
                 if change=='transform':bad['after'].pop(transforms[-1])
+                elif change=='order':bad['profile']['reviewed_transform_inputs']=list(reversed(transforms))
                 elif change=='approval':bad['release_eligible']=True
                 elif change=='variant':bad['variant']='sos'
                 else:bad['bridge']['workflow_run']='124'
