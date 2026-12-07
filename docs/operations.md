@@ -70,10 +70,11 @@ Stable router（`.github/workflows/upstream-stable.yml`）每小时发现官方�
 
 ### Nightly
 
-1. 自动同步由 **Upstream Nightly Router**（`.github/workflows/upstream-nightly.yml`）每日 UTC 02:23（香港时间 10:23）启动，避开整点；不保证这是低峰时段或能准点执行。路由检查最新成功的官方 Nightly 并派发构建，不等待当天尚未成功的运行；GitHub schedule 可能延迟。
+1. 自动同步由 **Upstream Nightly Router**（`.github/workflows/upstream-nightly.yml`）每日 UTC 02:23（香港时间 10:23）启动，避开整点；不保证这是低峰时段或能准点执行。路由检查最新获准的官方 Nightly 并派发构建，不等待当天尚未完成或未获准的运行；GitHub schedule 可能延迟。
+   - 上游整体失败仅在已审查的 Windows 最终签名步骤为唯一失败、前置编译与必要任务完整时放行；其余失败保守阻断。我们的构建矩阵和签名门禁保持不变。
 2. Nightly 自动 Router 的构建标题展示官方版本、上游 SHA 前 8 位、Patchset 名称与组合 SHA-256 前 8 位、Coordinator Lite Build Identity 前 8 位。它们只用于显示；去重始终使用完整身份。手动直接运行 `nightly.yml` 时 `display_label` 留空，保留 `Nightly latest / 定制仓库 SHA` 形式；若 Router 传来的展示标签与实际解析结果不符，构建会在解析阶段停止。
 
-2. 手动构建时运行 **Nightly Build Pipeline**（`.github/workflows/nightly.yml`），选择 `main` 分支。手动和自动均选择启动时最新成功的官方 `flutter-nightly.yml` 运行，不再提供 `official_run_id`、`expected_sha` 输入。解析阶段记录运行 ID 并锁定完整源码 SHA，后续各阶段共用该 SHA。
+2. 手动构建时运行 **Nightly Build Pipeline**（`.github/workflows/nightly.yml`），选择 `main` 分支。手动和自动均选择启动时最新获准的官方 `flutter-nightly.yml` 运行，不再提供 `official_run_id`、`expected_sha` 输入。解析阶段记录运行 ID 并锁定完整源码 SHA，后续各阶段共用该 SHA。
 3. `release_mode` 选 `dry-run` 做无发布验证，`draft` 创建私有 prerelease Draft；Nightly 的公开发布已屏蔽。生产模式要求所有平台与 Android 生产签名门禁通过。`include_wayland` 默认开启。
 4. development 分支只允许 `dry-run`，用于开发验证；不得把 development 的构建结果当作 main 的发布资格。
 5. 上游 SHA、按上游版本选择的 patchset 及 Common/SOS 补丁哈希、模式、Wayland 策略和签名模式都相同时，重复 Nightly 会跳过；自定义提交 SHA 和官方运行 ID 只作来源记录。自动失败最多尝试三次；达到上限后先读日志并定位首个失败步骤，再决定是否修复后重跑。不要为了强制重建而更改历史记录或伪造 SHA。
