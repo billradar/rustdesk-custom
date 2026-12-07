@@ -229,3 +229,7 @@ macOS ARM64 的候选接口另行校验 Flutter 3.44.9 Bridge、转换脚本和�
 候选资格不允许 Stable、Nightly 生产 Draft 或 Wayland 发布。
 
 此草稿分支仅用于独立托管验收，不合并。原 #284 及其验证快照保持不变。
+
+### Disposable 1.5.4 exact-source validation fixture (do not merge)
+
+This test branch replaces only the prior ae717917 fixture selection with exact upstream `7c980dfa24fedfc700df196adfe2d6db1912a7d8` (1.5.4); the previous PR remains intact. The observed common adapter signature is unchanged (`f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4`), from Router run 47745393550 artifact 16027781433. All four platform digests were recomputed from the verified ae717917 prepared-source artifact (15858430475), pristine HEAD recipe blobs, and exact version/workflow changes verified against new Git blob identities; the old signatures were reproduced before computing new ones. RISC-V apt changes are outside the fixture. The new Flutter 3.44 source helper changes connection_page.dart in addition to the previously inventoried files, and this formal candidate receipt explicitly binds that input. Both patch variants and all 13 native package reports remain pending hosted validation. All candidate entries deny Stable/Nightly release eligibility; no publication or signing is authorized.

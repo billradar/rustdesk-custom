@@ -38,7 +38,7 @@
       "patchset": "v4",
       "stable_allowed": false
     },
-    "rd-1.5.3-ae717917-candidate": {
+    "rd-1.5.4-7c980dfa-candidate": {
       "patchset": "v4",
       "stable_allowed": false
     }
@@ -74,9 +74,9 @@
       "version": "1.5.3",
       "profile": "rd-1.5.3-45e34a69-candidate"
     },
-    "ae717917e2116b1d8a921ca0cdc68e0c32eaa408": {
-      "version": "1.5.3",
-      "profile": "rd-1.5.3-ae717917-candidate"
+    "7c980dfa24fedfc700df196adfe2d6db1912a7d8": {
+      "version": "1.5.4",
+      "profile": "rd-1.5.4-7c980dfa-candidate"
     }
   }
 }

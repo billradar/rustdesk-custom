@@ -21,7 +21,7 @@ from scripts.platform import platform_adapter as adapter
 SOURCE = '51f94394ce61e1f3d26229565c326b2862cbdd1f'
 # a0c0963c changes PR files; 45e34a69 changes Italian translation only.
 # The exact build recipe blobs are unchanged; fixture workers remain pinned.
-LOCKED_RECIPE_SOURCE = 'ae717917e2116b1d8a921ca0cdc68e0c32eaa408'
+LOCKED_RECIPE_SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
 REVIEWED_SOURCES = frozenset((SOURCE, 'a0c0963c483fc8f1aeed4547787d1673adcb583c', '45e34a69239c2c2467fd02af8ee97263ff26ef23', LOCKED_RECIPE_SOURCE))
 PLATFORM_SIGNATURE = '4ce88d3e563be3c68b19dd2286cc053304774d6aab74b4373ad56fa4056ec433'
 BRIDGE_SIGNATURE = '1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741'
@@ -32,9 +32,9 @@ PINNED_BLOBS = {
     stable.bridge_recipe.PATCH: 'ab82b4ee40e49cd7e81d527150ce72f495388160',
 }
 LOCKED_RECIPE_BLOBS = {
-    '.github/workflows/flutter-build.yml': '4fbe6b848b30f3b5bd6173092114c7f12d4b101b',
+    '.github/workflows/flutter-build.yml': '33f31d09270e51e2cdd1bb25cb766e4e1de275d9',
     '.github/workflows/bridge.yml': 'ceb1508b58f933ff5bb1b3361b9de88cd8c06a68',
-    stable.bridge_recipe.PATCH: '4e6d69771642e2bdf1455bc085ec9fddd3628a0b',
+    stable.bridge_recipe.PATCH: '7152b77bcc503c635cdab88a94ca1c212bbad4cf',
     '.github/patches/flutter_3.44_pubspec.lock.diff': 'd6dd9f3d8c2ea1207619fad27cde992135dd08be',
 }
 TRANSFORMS = tuple(stable.TRANSFORMS) + ('flutter/lib/common/widgets/dialog.dart',)
@@ -93,7 +93,7 @@ def check_profile(tree, p, *, original_tree=None):
     tree=Path(tree); recipe=Path(original_tree) if original_tree is not None else tree
     actual=source_sha(tree)
     uses_locked_recipe = actual == LOCKED_RECIPE_SOURCE
-    platform_signature = ('94dd1780b5955a47fefc0bb5271263c574f1aac17ca6ecebdeab417e39285c8d'
+    platform_signature = ('4d5e2bbd778390f6a81b66083c193e44b811eab887c5b21424815f1d68150bfc'
                           if uses_locked_recipe else PLATFORM_SIGNATURE)
     bridge_signature = ('f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4'
                         if uses_locked_recipe else BRIDGE_SIGNATURE)

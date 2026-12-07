@@ -53,10 +53,10 @@ class FormalWorkerContract(unittest.TestCase):
         observed = dict(platform='linux', architecture='x86_64', signature=row['signature'],
                         runner=row['runners']['x86_64'], official_disabled=False)
         env = dict(ENV, FORMAL_VALIDATION='true', UPSTREAM_EXPECTED_SHA=sha,
-                   GITHUB_EVENT_NAME='pull_request', GITHUB_HEAD_REF='validation/v4-nightly-ae717917')
+                   GITHUB_EVENT_NAME='pull_request', GITHUB_HEAD_REF='validation/v4-nightly-7c980dfa')
         with tempfile.TemporaryDirectory() as td:
             tree = Path(td)
-            (tree/'Cargo.toml').write_text('version = "1.5.3"\n')
+            (tree/'Cargo.toml').write_text('version = "1.5.4"\n')
             with patch.dict(os.environ, env, clear=True), patch.object(formal, 'worker_identity') as worker, \
                     patch.object(adapter, 'inspect', return_value=(observed, {})), \
                     patch.object(adapter.subprocess, 'check_output', return_value=sha):

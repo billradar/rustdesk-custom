@@ -20,14 +20,14 @@ class FormalMacContract(unittest.TestCase):
         locked = sha == formal.CANDIDATE
         env = dict(ENV, UPSTREAM_EXPECTED_SHA=sha)
         if locked:
-            env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_HEAD_REF='validation/v4-nightly-ae717917')
+            env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_HEAD_REF='validation/v4-nightly-7c980dfa')
         with patch.dict(os.environ,env,clear=True):
             marker=formal.context(sha)
             tools = dict(candidate.BRIDGE_TOOLS, bridge_flutter='3.44.9') if locked else candidate.BRIDGE_TOOLS
-            signature = '94dd1780b5955a47fefc0bb5271263c574f1aac17ca6ecebdeab417e39285c8d' if locked else candidate.PLATFORM_SIGNATURE
+            signature = '4d5e2bbd778390f6a81b66083c193e44b811eab887c5b21424815f1d68150bfc' if locked else candidate.PLATFORM_SIGNATURE
             bridge_signature = formal.candidate_signature(sha) if locked else candidate.BRIDGE_SIGNATURE
             approval = dict(ci_candidate_only=True, release_eligible=False) if locked else recipe_admission.annotations(sha)
-            transforms = list(candidate.TRANSFORMS) + (['flutter/pubspec.lock'] if locked else [])
+            transforms = list(candidate.TRANSFORMS) + (['flutter/pubspec.lock', 'flutter/lib/desktop/pages/connection_page.dart'] if locked else [])
             inputs = transforms + list(candidate.BRIDGE_FILES)
             p=dict(candidate.TOOLS,**tools,platform='macos',architecture='aarch64',
                    signature=signature,bridge_signature=bridge_signature,

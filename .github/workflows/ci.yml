@@ -32,12 +32,12 @@ concurrency:
 jobs:
   nightly-v4-candidate:
     name: Nightly v4 candidate compatibility (no publication)
-    if: github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-ae717917' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.head_ref == 'validation/v4-nightly-7c980dfa' && github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
-      upstream_ref: ae717917e2116b1d8a921ca0cdc68e0c32eaa408
-      upstream_sha: ae717917e2116b1d8a921ca0cdc68e0c32eaa408
+      upstream_ref: 7c980dfa24fedfc700df196adfe2d6db1912a7d8
+      upstream_sha: 7c980dfa24fedfc700df196adfe2d6db1912a7d8
       channel: ci
       isolate_artifacts: true
   classify:

@@ -18,7 +18,7 @@ def admission_digest():
     return hashlib.sha256(recipe_admission.POLICY.read_bytes().replace(b'\r\n',b'\n')).hexdigest()
 
 
-CANDIDATE = 'ae717917e2116b1d8a921ca0cdc68e0c32eaa408'
+CANDIDATE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
 
 
 def candidate_signature(sha):
@@ -26,7 +26,7 @@ def candidate_signature(sha):
     from scripts.upstream.patchsets import profile_for_version
     registry = json.loads((ROOT / 'metadata/build/adapter-ci-candidates.json').read_text())
     rows = [row for row in registry['candidates'] if row['source_sha'] == sha]
-    selection = profile_for_version('1.5.3', 'ci', source_sha=sha)
+    selection = profile_for_version('1.5.4', 'ci', source_sha=sha)
     require(len(rows) == 1 and rows[0]['ci_only'] is True and rows[0]['stable_allowed'] is False
             and selection['selected'] == 'v4' and selection['source_match']
             and selection['compatibility_test_only'], 'exact v4 CI candidate required')
@@ -79,7 +79,7 @@ def context(sha):
             'isolated CI-only dry-run context required')
     if sha == CANDIDATE:
         require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request'
-                and os.environ.get('GITHUB_HEAD_REF') == 'validation/v4-nightly-ae717917',
+                and os.environ.get('GITHUB_HEAD_REF') == 'validation/v4-nightly-7c980dfa',
                 'candidate fixture requires a pull request')
         candidate_signature(sha)
     else:
