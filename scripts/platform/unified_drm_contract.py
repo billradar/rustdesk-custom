@@ -1,0 +1,49 @@
+"""Exact-source unified Linux build and package gate contracts."""
+import tempfile
+import unittest
+from pathlib import Path
+from scripts.platform import unified_drm as drm
+
+
+class UnifiedDrmContract(unittest.TestCase):
+    def test_exact_source_only(self):
+        self.assertTrue(drm.enabled(drm.SOURCE))
+        self.assertFalse(drm.enabled('51f94394ce61e1f3d26229565c326b2862cbdd1f'))
+        self.assertFalse(drm.enabled('a'*40))
+
+    def test_both_rpm_recipes_and_deb_remain_with_drm_tests(self):
+        raw='\n'.join([
+            'export DRMTAP_PREBUILT_DIR=/workspace/third_party/libdrmtap/build-pkg',
+            drm.NATIVE,drm.PACKAGING,'# rpm package','check_rpm_drm "$name"',
+            '# rpm suse package','check_rpm_drm "$name"'])
+        result=drm.adapt(raw)
+        self.assertIn('cargo build --locked --lib $JOBS --features "$FEATURES" --release',result)
+        self.assertIn(drm.PACKAGING+' --hwcodec --unix-file-copy-paste',result)
+        self.assertNotIn('--no-drm',result)
+        self.assertEqual(result.count('check_rpm_drm "$name"'),2)
+        self.assertEqual(result.count('run_drm_tests cargo test'),12)
+        for drift in (raw.replace(drm.NATIVE,'cargo build'),
+                      raw.replace('# rpm suse package','# changed'),
+                      raw.replace('check_rpm_drm "$name"','true',1)):
+            with self.assertRaisesRegex(ValueError,'recipe drift'):
+                drm.adapt(drift)
+
+    def test_report_requires_new_drm_evidence(self):
+        report={'drm':{'mode':'UNIFIED_DRM','libdrmtap_sha':drm.PIN,
+                       'libdrmtap_version':drm.VERSION,'test_groups':12,'test_count':12},
+                'packages':[{'libdrmtap_sha256':c*64} for c in 'abc']}
+        drm.verify_report(report)
+        for invalid in ({},dict(report,drm=dict(report['drm'],test_count=0)),
+                        dict(report,drm=dict(report['drm'],libdrmtap_sha='x')),
+                        dict(report,packages=report['packages'][:2])):
+            with self.assertRaises(ValueError):
+                drm.verify_report(invalid)
+
+    def test_missing_native_payload_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaisesRegex(ValueError,'ambiguous native library'):
+                drm.payload(Path(td),'x86_64')
+
+
+if __name__=='__main__':
+    unittest.main()

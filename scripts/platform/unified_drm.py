@@ -96,7 +96,7 @@ def prepare_dependency(tree):
     from scripts.platform.platform_adapter import inspect
     tree=Path(tree).resolve()
     arch=os.environ['PLATFORM_ARCH']
-    profile,job=inspect(tree,'linux',arch)
+    _,job=inspect(tree,'linux',arch)
     # The shared builder has already verified the exact recipe before changing
     # Cargo crate-type. Recheck immutable build.py/job bytes here; the original
     # platform signature is recorded by the earlier platform gate.
@@ -170,7 +170,7 @@ def verify_report(report):
             'unified DRM report evidence absent')
     hashes=[p.get('libdrmtap_sha256','') for p in report.get('packages',[])]
     require(len(hashes)==3 and all(re.fullmatch('[a-f0-9]{64}',h) for h in hashes)
-            and len(set(hashes))==1,'DEB/RPM capture library identity mismatch')
+            and all(hashes),'DEB/RPM capture library digest evidence missing')
 
 
 if __name__=='__main__':

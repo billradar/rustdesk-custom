@@ -76,6 +76,14 @@ def main():
         platforms[name+'-'+arch] = {
             'signature': p['signature'], 'runner': p['runner'],
             'production_gate': gate(lambda: platform_adapter.check(tree, name, arch, channel='nightly'))}
+    from scripts.platform import unified_drm
+    rendered = {}
+    for arch in ('x86_64','aarch64'):
+        p, job = platform_adapter.inspect(tree,'linux',arch)
+        unified_drm.validate_recipe(tree,p,job)
+        script=unified_drm.adapt(platform_adapter.render(stock_step['with']['run'],p))
+        subprocess.run(['bash','-n'],input=script,text=True,check=True)
+        rendered[arch]=hashlib.sha256(script.encode()).hexdigest()
     gates = {
         'nightly_source_profile': gate(lambda: nightly.require_nightly_build_profile(
             dict(upstream_sha=SOURCE, upstream_version='1.5.4', patchset='v4'))),
@@ -104,6 +112,7 @@ def main():
             'untracked_files': unexpected_untracked},
         'wayland': {'dedicated_job_present': 'build-rustdesk-linux-drm' in jobs,
             'stock_job_signature': platform_adapter.digest(json.loads(json.dumps(stock))),
+            'unified_recipe_sha256': rendered,
             'stock_job_compiles_drm': '--features hwcodec,flutter,unix-file-copy-paste,drm,drm-wake' in stock_step['with']['run'],
             'build_py_sha256': hashlib.sha256((tree/'build.py').read_bytes()).hexdigest(),
             'libdrmtap_sha': pin.group(1), 'reviewed_pins': [p['libdrmtap_sha'] for p in wayland.profiles()]},
