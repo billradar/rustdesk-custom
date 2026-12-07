@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Follow successful official Nightly runs; never infer source from its moving tag."""
+"""Follow admitted official Nightly runs; never infer source from its moving tag."""
 import argparse
 import base64
 from datetime import datetime, timezone
@@ -43,25 +43,138 @@ def repository():
     return repo
 
 
+# Narrow exception for official-only Windows final signing. All other failure
+# classes remain fail-closed until their independent-build safety is reviewed.
+_NIGHTLY_PREFIX = 'run-flutter-nightly-build / '
+_FINAL_SIGN = 'Sign rustdesk self-extracted file'
+_SIGNING_JOBS = {'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'}
+_REQUIRED_UPSTREAM_JOBS = _SIGNING_JOBS | {
+    'validate-update-metadata-keys',
+    'generate-bridge / generate_bridge (x86_64-unknown-linux-gnu, ubuntu-22.04, 3.44.9, bridge-artifact-flutter-3.44)',
+    'generate-bridge / generate_bridge (x86_64-unknown-linux-gnu, ubuntu-22.04, 3.22.3, bridge-artifact)',
+    'build-RustDeskTempTopMostWindow (windows-11-arm, ARM64) / build-RustDeskTempTopMostWindow',
+    'build-RustDeskTempTopMostWindow (windows-2022, x64) / build-RustDeskTempTopMostWindow',
+    'x86_64-apple-darwin', 'aarch64-apple-darwin',
+    'build rustdesk linux x86_64-unknown-linux-gnu',
+    'build rustdesk linux aarch64-unknown-linux-gnu',
+    'build rustdesk android apk aarch64-linux-android',
+    'build rustdesk android apk armv7-linux-androideabi',
+    'build rustdesk android apk x86_64-linux-android',
+    'build rustdesk android universal apk',
+}
+_ALLOWED_SKIPS = {'build-rustdesk-web', 'publish_unsigned', 'publish-signed-update-metadata'}
+
+
+def trusted_official_run(run, branch):
+    return (run.get('status') == 'completed'
+            and run.get('conclusion') in ('success', 'failure')
+            and run.get('head_branch') == branch
+            and run.get('event') in ('schedule', 'workflow_dispatch')
+            and run.get('path') == '.github/workflows/flutter-nightly.yml'
+            and (run.get('head_repository') or {}).get('full_name') == OFFICIAL
+            and re.fullmatch(r'[0-9a-f]{40}', str(run.get('head_sha', '')))
+            and re.fullmatch(r'[1-9][0-9]*', str(run.get('id', ''))))
+
+
+def official_admission(run):
+    """Return bounded, attempt-specific evidence; never execute upstream logs."""
+    if run['conclusion'] == 'success':
+        return dict(official_admission='SUCCESS')
+    attempt = str(run.get('run_attempt', ''))
+    if not re.fullmatch(r'[1-9][0-9]*', attempt):
+        return None
+    run_id = str(run['id'])
+    jobs = []
+    for page in range(1, 11):
+        packet = api(f'repos/{OFFICIAL}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100&page={page}')
+        rows = packet.get('jobs')
+        total = packet.get('total_count')
+        if not isinstance(rows, list) or type(total) is not int or total <= 0:
+            return None
+        jobs.extend(rows)
+        if len(jobs) >= total:
+            if len(jobs) != total:
+                return None
+            break
+        if len(rows) != 100:
+            return None
+    else:
+        return None
+    names, ids, failed = set(), set(), []
+    for job in jobs:
+        name = job.get('name', '')
+        job_id = str(job.get('id', ''))
+        if (not isinstance(name, str) or not name.startswith(_NIGHTLY_PREFIX)
+                or not re.fullmatch(r'[1-9][0-9]*', job_id) or job_id in ids
+                or str(job.get('run_id')) != run_id
+                or str(job.get('run_attempt', attempt)) != attempt
+                or job.get('head_sha', run['head_sha']) != run['head_sha']
+                or job.get('status') != 'completed'):
+            return None
+        name = name[len(_NIGHTLY_PREFIX):]
+        if name in names:
+            return None
+        names.add(name)
+        ids.add(job_id)
+        conclusion = job.get('conclusion')
+        if conclusion == 'success':
+            continue
+        if conclusion == 'skipped' and name in _ALLOWED_SKIPS:
+            continue
+        if conclusion != 'failure' or name not in _SIGNING_JOBS:
+            return None
+        steps = job.get('steps')
+        if not isinstance(steps, list) or not steps:
+            return None
+        if any(s.get('status', 'completed') != 'completed'
+               or s.get('conclusion') not in ('success', 'skipped', 'failure') for s in steps):
+            return None
+        bad = [s for s in steps if s.get('conclusion') == 'failure']
+        if len(bad) != 1 or bad[0].get('name') != _FINAL_SIGN:
+            return None
+        sign_index = steps.index(bad[0])
+        required = ('Build rustdesk', 'Sign rustdesk files',
+                    'Build self-extracted executable', 'Build msi')
+        for step in required:
+            matches = [s for s in steps[:sign_index] if s.get('name') == step]
+            if len(matches) != 1 or matches[0].get('conclusion') != 'success':
+                return None
+        failed.append(job_id)
+    if not failed or not _REQUIRED_UPSTREAM_JOBS <= names:
+        return None
+    # Bind evidence to the latest attempt, not a stale successful/failed snapshot.
+    current = api(f'repos/{OFFICIAL}/actions/runs/{run_id}')
+    if any(current.get(k) != run.get(k) for k in
+           ('id', 'run_attempt', 'status', 'conclusion', 'head_sha', 'head_branch', 'event', 'path', 'head_repository')):
+        return None
+    return dict(official_admission='WINDOWS_FINAL_SIGN_ONLY',
+                official_run_attempt=attempt, official_failed_job_ids=','.join(sorted(failed)))
+
+
 def discover(run_id='', allow_retired_skip=False):
     branch = api(f'repos/{OFFICIAL}')['default_branch']
     if run_id:
         if not re.fullmatch(r'[1-9][0-9]*', str(run_id)):
             raise ValueError('Invalid official run ID')
         run = api(f'repos/{OFFICIAL}/actions/runs/{run_id}')
+        if str(run.get('id')) != str(run_id) or not trusted_official_run(run, branch):
+            raise ValueError('Untrusted or incomplete official Nightly run')
+        admission = official_admission(run)
+        if not admission:
+            raise ValueError('Official Nightly failure is not admitted')
     else:
-        rows = api(f'repos/{OFFICIAL}/actions/workflows/flutter-nightly.yml/runs?status=success&per_page=30')['workflow_runs']
-        run = next((r for r in rows if r['head_branch'] == branch and r['event'] in ('schedule', 'workflow_dispatch')), None)
+        rows = api(f'repos/{OFFICIAL}/actions/workflows/flutter-nightly.yml/runs?status=completed&per_page=30')['workflow_runs']
+        run, admission = None, None
+        for candidate in rows:
+            if trusted_official_run(candidate, branch):
+                evidence = official_admission(candidate)
+                if evidence:
+                    run, admission = candidate, evidence
+                    break
+                print('Official Nightly run ' + str(candidate['id']) + ' blocked: unreviewed failure')
         if run is None:
-            raise ValueError('No successful official Nightly run')
-    if (run['status'] != 'completed' or run['conclusion'] != 'success'
-            or run['head_branch'] != branch or run['event'] not in ('schedule', 'workflow_dispatch')
-            or run['path'] != '.github/workflows/flutter-nightly.yml'
-            or run['head_repository']['full_name'] != OFFICIAL):
-        raise ValueError('Untrusted or incomplete official Nightly run')
+            raise ValueError('No admitted official Nightly run')
     sha = run['head_sha']
-    if not re.fullmatch(r'[0-9a-f]{40}', sha):
-        raise ValueError('Invalid official source SHA')
     cargo = api(f'repos/{OFFICIAL}/contents/Cargo.toml?ref={sha}')
     version = tomllib.loads(base64.b64decode(cargo['content']).decode())['package']['version']
     try:
@@ -75,12 +188,12 @@ def discover(run_id='', allow_retired_skip=False):
         return dict(channel='nightly', upstream_repository=OFFICIAL,
                     upstream_sha=sha, upstream_ref=sha, upstream_tag='',
                     upstream_version=version, official_run_id=str(run['id']),
-                    official_run_url=run['html_url'], dedup_state='RETIRED_PROFILE',
+                    official_run_url=run['html_url'], **admission, dedup_state='RETIRED_PROFILE',
                     skip_reason=str(error), build_needed=False)
     return dict(channel='nightly', upstream_repository=OFFICIAL, upstream_sha=sha,
                 upstream_ref=sha, upstream_tag='', upstream_version=version,
                 patchset=selection['selected'], **selection,
-                official_run_id=str(run['id']), official_run_url=run['html_url'],
+                official_run_id=str(run['id']), official_run_url=run['html_url'], **admission,
                 common_patch_hash=patch_hash('common', selection['selected']),
                 sos_patch_hash=patch_hash('sos', selection['selected']))
 
@@ -134,7 +247,7 @@ def verify_display_label(data, supplied):
 def require_router_source_authority(run_id):
     """Only accept caller-pinned upstream identities from the Actions router.
 
-    A human workflow_dispatch may still request the latest successful source,
+    A human workflow_dispatch may still request the latest admitted source,
     but must not be able to choose an older official run and refresh the
     shared Nightly draft with it. The router dispatches with GITHUB_TOKEN,
     whose workflow_dispatch actor is github-actions[bot].
