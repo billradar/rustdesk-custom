@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nightly must follow exact official success and never open production signing."""
+"""Nightly must follow exact admitted official runs and never open production signing."""
 import base64
 import copy
 import json
@@ -73,6 +73,97 @@ class NightlyTests(unittest.TestCase):
                     ('head_repository',{'full_name':'attacker/fork'}),('head_sha','nightly')]:
             r=self.run_fixture();r[k]=v
             with self.assertRaises(ValueError):self.discover(r)
+
+    def signing_fixture(self):
+        run = dict(self.run_fixture(), conclusion='failure', run_attempt=1)
+        jobs = []
+        for name in sorted(nightly._REQUIRED_UPSTREAM_JOBS | nightly._ALLOWED_SKIPS):
+            jobs.append(dict(id=len(jobs)+100, run_id=17, run_attempt=1,
+                             head_sha=run['head_sha'], status='completed',
+                             name=nightly._NIGHTLY_PREFIX+name,
+                             conclusion='skipped' if name in nightly._ALLOWED_SKIPS else 'success'))
+        failed = next(j for j in jobs if j['name'].endswith('/ x86_64-pc-windows-msvc'))
+        failed['conclusion'] = 'failure'
+        failed['steps'] = [dict(name=n, status='completed', conclusion='success') for n in
+                           ('Build rustdesk', 'Sign rustdesk files',
+                            'Build self-extracted executable', 'Build msi')]
+        failed['steps'].append(dict(name=nightly._FINAL_SIGN, status='completed', conclusion='failure'))
+        return run, jobs, failed
+
+    def signing_api(self, run, jobs, fallback=None):
+        def api(path):
+            if path == 'repos/'+nightly.OFFICIAL:
+                return {'default_branch':'master'}
+            if '/attempts/1/jobs?' in path:
+                return {'jobs':jobs, 'total_count':len(jobs)}
+            if '/contents/' in path:
+                return {'content':base64.b64encode(b'[package]\\nversion="1.5.3"\\n').decode()}
+            if '/workflows/' in path:
+                self.assertIn('status=completed', path)
+                return {'workflow_runs':[run]+([fallback] if fallback else [])}
+            if path.endswith('/runs/17'):
+                return run
+            raise AssertionError(path)
+        return api
+
+    def test_official_final_signing_failure_admitted_by_router_and_resolve(self):
+        run, jobs, failed = self.signing_fixture()
+        with patch.object(nightly, 'api', side_effect=self.signing_api(run, jobs)):
+            for pinned in ('', '17'):
+                d = nightly.discover(pinned)
+                self.assertEqual(d['upstream_sha'], run['head_sha'])
+                self.assertEqual(d['official_admission'], 'WINDOWS_FINAL_SIGN_ONLY')
+                self.assertEqual(d['official_run_attempt'], '1')
+                self.assertEqual(d['official_failed_job_ids'], str(failed['id']))
+                self.assertFalse(d['compatibility_test_only'])
+
+    def test_unreviewed_failures_missing_jobs_and_wrong_identity_fail_closed(self):
+        for scenario in ('compile', 'missing-build', 'missing-bridge', 'other-failure',
+                         'cancelled', 'wrong-run', 'duplicate', 'unexpected-skip', 'no-failure'):
+            run, jobs, failed = self.signing_fixture()
+            if scenario == 'compile':
+                failed['steps'][0]['conclusion'] = 'failure'
+            elif scenario == 'missing-build':
+                failed['steps'].pop(0)
+            elif scenario == 'missing-bridge':
+                jobs.remove(next(j for j in jobs if '/ generate-bridge /' in j['name']))
+            elif scenario == 'other-failure':
+                next(j for j in jobs if j['name'].endswith('/ aarch64-apple-darwin'))['conclusion'] = 'failure'
+            elif scenario == 'cancelled':
+                failed['conclusion'] = 'cancelled'
+            elif scenario == 'wrong-run':
+                failed['run_id'] = 18
+            elif scenario == 'duplicate':
+                jobs.append(dict(failed))
+            elif scenario == 'unexpected-skip':
+                next(j for j in jobs if j['name'].endswith('/ aarch64-apple-darwin'))['conclusion'] = 'skipped'
+            elif scenario == 'no-failure':
+                failed['conclusion'] = 'success'
+            with self.subTest(scenario=scenario), patch.object(nightly, 'api', side_effect=self.signing_api(run, jobs)):
+                with self.assertRaises(ValueError):
+                    nightly.discover('17')
+
+    def test_router_falls_back_to_success_when_newer_failure_unreviewed(self):
+        run, jobs, failed = self.signing_fixture()
+        failed['steps'][0]['conclusion'] = 'failure'
+        fallback = dict(self.run_fixture(), id=16, html_url='https://github.com/rustdesk/rustdesk/actions/runs/16')
+        with patch.object(nightly, 'api', side_effect=self.signing_api(run, jobs, fallback)):
+            d = nightly.discover()
+            self.assertEqual(d['official_run_id'], '16')
+            self.assertEqual(d['official_admission'], 'SUCCESS')
+
+    def test_signing_admission_rejects_incomplete_job_inventory_and_changed_attempt(self):
+        run, jobs, failed = self.signing_fixture()
+        original = self.signing_api(run, jobs)
+        for scenario in ('incomplete', 'changed-attempt'):
+            def api(path):
+                if scenario == 'incomplete' and '/attempts/1/jobs?' in path:
+                    return {'jobs':jobs, 'total_count':len(jobs)+1}
+                if scenario == 'changed-attempt' and path.endswith('/runs/17'):
+                    return dict(run, run_attempt=2)
+                return original(path)
+            with self.subTest(scenario=scenario), patch.object(nightly, 'api', side_effect=api):
+                self.assertIsNone(nightly.official_admission(run))
 
     def test_dedup_and_bounded_retries(self):
         data=dict(upstream_sha='b'*40,patchset='v3',common_patch_hash='c'*64,
