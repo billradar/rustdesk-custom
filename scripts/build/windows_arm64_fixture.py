@@ -124,9 +124,13 @@ def transform(tree, bridge):
     names = arm.transform_inputs(SOURCE)+arm.BRIDGE_FILES
     before = {n:sha(tree/n) for n in names}
     require(all(before[n]==manifest['files'].get(n) for n in names), 'prepared source drift')
-    protected = {n:sha(tree/n) for n in manifest['files'] if n not in names}
+    from scripts.source.prepared_source import inventory
+    protected = {n:h for n,h in manifest['files'].items() if n not in names}
     arm.apply(tree)
-    require(all(sha(tree/n)==h for n,h in protected.items()), 'helper modified protected prepared source')
+    actual = inventory(tree)
+    actual.pop('source-manifest.json', None)
+    require({n:h for n,h in actual.items() if n not in names} == protected,
+            'helper modified protected prepared source')
     for n in arm.BRIDGE_FILES:
         shutil.copy2(bridge/n,tree/n)
     r = dict(schema='windows-arm64-fixture-v1',release_eligible=False,
