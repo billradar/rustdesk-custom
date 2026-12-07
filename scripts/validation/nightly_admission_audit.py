@@ -1,0 +1,123 @@
+"""Exact-source Nightly gate audit. Diagnostic only; never grants admission."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import yaml
+
+from scripts.build import build_adapter, macos_arm64, windows_arm64
+from scripts.platform import platform_adapter, wayland
+from scripts.release import nightly
+from scripts.upstream import patchsets
+
+SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def git(tree, *args):
+    return subprocess.check_output(['git', '-C', str(tree), *args], text=True).strip()
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def gate(fn):
+    try:
+        fn()
+    except ValueError as exc:
+        return {'result': 'BLOCKED', 'reason': str(exc)}
+    return {'result': 'PASS'}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('tree', type=Path)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    tree = args.tree.resolve()
+    require(git(tree, 'rev-parse', 'HEAD') == SOURCE, 'wrong official source')
+    require(not git(tree, 'status', '--porcelain', '--untracked-files=all'), 'clean source required')
+    meta = patchsets.verify('v4')
+    require(meta['revision'] == 2 and meta['hashes']['common'] ==
+            '7cd6ac399f1c3e5b68bedd730c7b0dd541d5bfa10b0fe549cf0ae95b6fd81eea',
+            'different patch revision; review required')
+    common, _ = build_adapter.inspect(tree)
+    require(common['upstream_version'] == '1.5.4', 'wrong official version')
+    # CI candidate identity is checked independently of production gate outcomes.
+    build_adapter._ci_candidate(tree, common)
+    workflow = yaml.safe_load((tree / '.github/workflows/flutter-build.yml').read_text())
+    bridge = yaml.safe_load((tree / '.github/workflows/bridge.yml').read_text())
+    w = next(row for row in workflow['jobs']['build-for-windows-flutter']['strategy']['matrix']['job']
+             if row['arch'] == 'aarch64')
+    b = next(row for row in bridge['jobs']['generate_bridge']['strategy']['matrix']['job']
+             if row['artifact-name'] == 'bridge-artifact-flutter-3.44')
+    win = dict(signature=common['signature'], runner=w.get('os') or w.get('on') or w.get(True),
+               target=w['target'], triplet=w['vcpkg-triplet'],
+               flutter=str(workflow['env']['FLUTTER_WINDOWS_ARM_VERSION']),
+               bridge_flutter=str(b['flutter-version']), patch_sha256=windows_arm64.sha(tree / windows_arm64.PATCH))
+    win_policy = json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
+    jobs = workflow['jobs']
+    stock = jobs['build-rustdesk-linux']
+    stock_step = next(s for s in stock['steps'] if s.get('name') == 'Build rustdesk' and 'with' in s)
+    build_text = (tree/'build.py').read_text()
+    import re
+    pin = re.search(r"^LIBDRMTAP_SHA_PINNED = '([0-9a-f]{40})'$", build_text, re.M)
+    require(pin is not None, 'missing reviewed-format libdrmtap pin')
+    platforms = {}
+    for name, arch in [('windows','x86_64'),('windows','aarch64'),('linux','x86_64'),
+                       ('linux','aarch64'),('macos','x86_64'),('macos','aarch64'),
+                       ('android','aarch64'),('android','armv7'),('android','x86_64')]:
+        p, _ = platform_adapter.inspect(tree, name, arch)
+        platforms[name+'-'+arch] = {
+            'signature': p['signature'], 'runner': p['runner'],
+            'production_gate': gate(lambda: platform_adapter.check(tree, name, arch, channel='nightly'))}
+    gates = {
+        'nightly_source_profile': gate(lambda: nightly.require_nightly_build_profile(
+            dict(upstream_sha=SOURCE, upstream_version='1.5.4', patchset='v4'))),
+        'stable_source_profile': gate(lambda: patchsets.profile_for_version('1.5.4','stable',source_sha=SOURCE)),
+        'common_production_adapter': gate(lambda: build_adapter.check(tree)),
+        'windows_arm64': gate(lambda: windows_arm64.check(tree)),
+        'wayland_drm_policy': gate(lambda: wayland.policy_for_tree(tree)),
+    }
+    # Run the pinned upstream helper only on the isolated official checkout.
+    # No build dependencies, production settings, secrets, signing, or packages.
+    windows_arm64.apply(tree)
+    changed = set(git(tree,'diff','--name-only','HEAD').splitlines())
+    unexpected_untracked = git(tree,'ls-files','--others','--exclude-standard').splitlines()
+    expected = set(macos_arm64.formal_transform_inputs(SOURCE))
+    report = {
+        'schema': 'nightly-admission-audit-v1', 'result': 'REVIEW_REQUIRED',
+        'release_eligible': False, 'native_builds_executed': False,
+        'upstream_sha': SOURCE, 'custom_sha': os.environ.get('GITHUB_SHA'),
+        'run_id': os.environ.get('GITHUB_RUN_ID'), 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
+        'patchset': 'v4.2', 'patch_hashes': meta['hashes'], 'gates': gates,
+        'platforms': platforms,
+        'windows_arm64': {'observed_recipe': win, 'recipe_policy_match': win in win_policy,
+            'actual_transform_files': sorted(changed), 'expected_candidate_transform_files': sorted(expected),
+            'missing_from_production_receipt': sorted(changed - set(windows_arm64.TRANSFORMS)),
+            'untracked_files': unexpected_untracked},
+        'wayland': {'dedicated_job_present': 'build-rustdesk-linux-drm' in jobs,
+            'stock_job_signature': platform_adapter.digest(stock),
+            'stock_job_compiles_drm': '--features hwcodec,flutter,unix-file-copy-paste,drm,drm-wake' in stock_step['with']['run'],
+            'build_py_sha256': hashlib.sha256((tree/'build.py').read_bytes()).hexdigest(),
+            'libdrmtap_sha': pin.group(1), 'reviewed_pins': [p['libdrmtap_sha'] for p in wayland.profiles()]},
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2, sort_keys=True)+'\n')
+    print(json.dumps(report, indent=2, sort_keys=True))
+    # Success of the diagnostic is not success of any blocked production gate.
+    require(all(row['result']=='BLOCKED' for row in gates.values()),
+            'production admission changed; review the report before proceeding')
+    require(changed == expected and not unexpected_untracked, 'unexpected Flutter transform inventory')
+    require(report['wayland']['stock_job_compiles_drm'] and not report['wayland']['dedicated_job_present'],
+            'DRM job structure changed; review required')
+    print('Audit collected; production admission remains blocked (no native builds).')
+
+
+if __name__ == '__main__':
+    main()

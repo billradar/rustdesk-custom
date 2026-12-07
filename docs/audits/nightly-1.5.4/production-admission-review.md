@@ -22,7 +22,7 @@ The previous v4.1 recipe decision remains immutable historical evidence and must
 
 | Gate | Status |
 | --- | --- |
-| Current-base PR CI and fresh 13-target aggregate | PENDING |
+| Current-base PR CI and fresh 13-target aggregate | PASS on `455e9b6` (5/5 workflows, 13/13 targets) |
 | Common/SOS patch semantics, provenance and exact source/recipe digests | Candidate tested; integration recheck pending |
 | Production configuration and prepared-source receipt path | NOT TESTED |
 | Windows ARM64 Standard/SOS (experimental default-build targets) | NOT TESTED |
@@ -41,3 +41,16 @@ Keep all existing required/default-build target gates. Do not turn an experiment
 4. Obtain explicit merge authorization, then verify the actual guarded Nightly dry-run before restoring the automated Draft path. Do not modify Upstream Main compatibility until Nightly is restored.
 
 Related: #200, #286, #287.
+
+
+## P0d gate audit — 2026-12-07
+
+Integration baseline `455e9b62656dae571177a4f4e56fa348982eae5f`: [run 47770000476](https://github.com/billradar/rustdesk-custom/actions/runs/47770000476) attempt 1, aggregate job 146505306576, report archive 16043701512, SHA-256 `6e7523916a19e16f2c307c4c841503366165fb158d1f6b7b2ae685bc2606af3e`. All five workflows succeeded. Archive metadata checked, archive bytes not independently downloaded.
+
+Observed exact upstream recipe differences:
+
+- Windows ARM64: Flutter 3.44.9 dedicated bridge replaces 3.44.8, official helper blob `7152b77bcc503c635cdab88a94ca1c212bbad4cf`. Existing production Windows transform receipt only covers common.dart and pubspec.yaml plus Bridge files; official helper also transforms dialog.dart, connection_page.dart and pubspec.lock. Candidate Mac validation already covers the five-file transform. Windows-specific native/PE/MSI/engine gates and production receipt validation still need an exact-source adaptation and real two-variant build.
+- Wayland: official flutter-build.yml blob `33f31d09270e51e2cdd1bb25cb766e4e1de275d9` no longer contains build-rustdesk-linux-drm. Ordinary Linux job now compiles drm/drm-wake and supplies a prebuilt libdrmtap. Official build.py blob `96132345204824482d527e579cdecadfa8b5bcdd` pins libdrmtap `12600215d37ae66417a8dcef1e56c01ccf2933ac`, not either reviewed policy pin. Do not restore the removed job or blindly reuse the existing policy. Audit new dependency ABI, upstream license/build flags/test filters and package identity; adapt dedicated Wayland recipe separately. The already-tested stock Linux opt-out must remain intact.
+- Common and native adapter approvals still deny this exact source in the normal production path. Do not set stable_allowed or append broad signature approvals to make the audit green.
+
+New PR-only diagnostic workflow records actual production gate outcomes, target signatures/runners, DRM job structure and pin, and the actual changed-file inventory when the pinned Flutter helper runs in a scratch official checkout. It has contents:read only and produces no native packages, signing or release credentials. Its success means the audit ran, not that production admission passed. The next implementation must address the reviewed gaps and actually build Windows ARM64 and dedicated Wayland targets. No production admission or Upstream Main changes.
