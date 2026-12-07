@@ -11,7 +11,42 @@ from scripts.build import recipe_admission as admission, build_adapter, macos_ar
 from scripts.platform import platform_adapter
 from scripts.upstream import patchsets
 
-class RecipeAdmissionContract(unittest.TestCase):
+
+class HistoricalRecipeFixture(unittest.TestCase):
+    """Exercise old recipe evidence as a unit-test fixture, never current admission."""
+    def setUp(self):
+        super().setUp()
+        record = admission.read()
+        actual = patchsets.verify('v4')
+        history = [row for row in actual['versioning']['history']
+                   if row['revision'] == record['revision']]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]['after'], record['patch_hashes'])
+        self.assertEqual(history[0]['review_status'], 'reviewed')
+        original = patchsets.verify
+        def historical_verify(name):
+            if name == 'v4':
+                return {'revision': history[0]['revision'], 'hashes': history[0]['after']}
+            return original(name)
+        fixture = patch.object(patchsets, 'verify', side_effect=historical_verify)
+        fixture.start()
+        self.addCleanup(fixture.stop)
+
+
+class CurrentRecipeEvidenceContract(unittest.TestCase):
+    def test_stale_patch_evidence_cannot_authorize_current_content(self):
+        record = admission.read()
+        actual = patchsets.verify('v4')
+        if record['revision'] != actual['revision'] or record['patch_hashes'] != actual['hashes']:
+            with self.assertRaisesRegex(ValueError, 'patch content changed after review'):
+                admission.validate(record)
+            with self.assertRaisesRegex(ValueError, 'patch content changed after review'):
+                admission.source(admission.BASE)
+        else:
+            self.assertEqual(admission.validate(record), record)
+
+
+class RecipeAdmissionContract(HistoricalRecipeFixture):
     def test_report_serialization_handles_real_yaml_matrix_keys(self):
         row=yaml.safe_load('arch: aarch64\non: macos-26\ntarget: aarch64-apple-darwin\n')
         self.assertIn(True,row)

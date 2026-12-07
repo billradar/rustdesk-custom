@@ -13,7 +13,9 @@ from scripts.platform import platform_adapter as adapter
 
 ROOT=Path(__file__).resolve().parents[2]
 
-class FormalWorkerContract(unittest.TestCase):
+from scripts.build.recipe_admission_contract import HistoricalRecipeFixture
+
+class FormalWorkerContract(HistoricalRecipeFixture):
     def test_worker_identity_rejects_cross_run_variant_and_wrong_context(self):
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ,dict(ENV,FORMAL_VALIDATION='true',VARIANT='standard'),clear=True):
             old=Path.cwd()
@@ -45,6 +47,28 @@ class FormalWorkerContract(unittest.TestCase):
                         adapter.check(tree,'macos','aarch64',channel='ci')
             finally:
                 os.chdir(old)
+
+    def test_candidate_worker_uses_ci_policy_and_cannot_enter_release_channels(self):
+        sha = formal.CANDIDATE
+        rows = json.loads((ROOT/'metadata/platform/ci-candidates.json').read_text())['candidates']
+        row = next(row for row in rows if row['source_sha'] == sha and row['platform'] == 'linux')
+        observed = dict(platform='linux', architecture='x86_64', signature=row['signature'],
+                        runner=row['runners']['x86_64'], official_disabled=False)
+        env = dict(ENV, FORMAL_VALIDATION='true', UPSTREAM_EXPECTED_SHA=sha,
+                   GITHUB_EVENT_NAME='pull_request', GITHUB_HEAD_REF='development')
+        with tempfile.TemporaryDirectory() as td:
+            tree = Path(td)
+            (tree/'Cargo.toml').write_text('version = "1.5.4"\n')
+            with patch.dict(os.environ, env, clear=True), patch.object(formal, 'worker_identity') as worker, \
+                    patch.object(adapter, 'inspect', return_value=(observed, {})), \
+                    patch.object(adapter.subprocess, 'check_output', return_value=sha):
+                profile, _ = adapter.check(tree, 'linux', 'x86_64', channel='ci')
+                worker.assert_called_once_with(tree)
+                self.assertFalse(profile['release_eligible'])
+                self.assertNotIn('production_recipe_approved', profile)
+                for channel in ('stable', 'nightly'):
+                    with self.subTest(channel=channel), self.assertRaisesRegex(ValueError, 'unreviewed official'):
+                        adapter.check(tree, 'linux', 'x86_64', channel=channel)
 
     def test_all_supported_package_targets_unpack_formal_source(self):
         for filename,job in [('build-validation.yml','package'),('build-validation-linux.yml','native')]:

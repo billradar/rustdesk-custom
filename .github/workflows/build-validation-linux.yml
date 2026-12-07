@@ -2,6 +2,9 @@ name: Linux package validation (no publication)
 'on':
   workflow_call:
     inputs:
+      upstream_sha:
+        type: string
+        default: 51f94394ce61e1f3d26229565c326b2862cbdd1f
       reuse_prepared:
         type: boolean
         default: false
@@ -23,8 +26,8 @@ jobs:
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
-      upstream_ref: 51f94394ce61e1f3d26229565c326b2862cbdd1f
-      upstream_sha: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      upstream_ref: ${{ inputs.upstream_sha }}
+      upstream_sha: ${{ inputs.upstream_sha }}
       channel: ci
   formal-prepare:
     if: '!inputs.reuse_prepared'
@@ -32,8 +35,8 @@ jobs:
     uses: ./.github/workflows/prepare-source.yml
     with:
       formal_validation: true
-      upstream_ref: 51f94394ce61e1f3d26229565c326b2862cbdd1f
-      upstream_sha: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      upstream_ref: ${{ inputs.upstream_sha }}
+      upstream_sha: ${{ inputs.upstream_sha }}
       patchset: v4
       channel: ci
   native:
@@ -73,7 +76,7 @@ jobs:
       FORMAL_VALIDATION: 'true'
       PLATFORM: linux
       VARIANT: ${{ matrix.variant }}
-      UPSTREAM_EXPECTED_SHA: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      UPSTREAM_EXPECTED_SHA: ${{ inputs.upstream_sha }}
       CARGO_INCREMENTAL: '0'
       CARGO_BUILD_JOBS: '2'
       RUST_BACKTRACE: '1'
@@ -152,7 +155,8 @@ jobs:
           assert p['runner']==os.environ['EXPECTED_RUNNER']
           assert p['ci_candidate_only'] is True and p['stable_allowed'] is False
           assert p['platform_review_status']=='CI_CANDIDATE_NOT_RELEASE_APPROVED'
-          assert p['production_recipe_approved'] is True and p['release_eligible'] is False
+          assert p['candidate_source_sha']==os.environ['UPSTREAM_EXPECTED_SHA']
+          assert p['release_eligible'] is False
           recipe=Path('.work/native/recipe/build.sh').read_text()
           assert 'hwcodec,flutter,unix-file-copy-paste --release' in recipe
           assert 'hwcodec,flutter,unix-file-copy-paste,drm' not in recipe

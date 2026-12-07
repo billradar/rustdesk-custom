@@ -49,9 +49,16 @@ def hex_digest(value):
 
 def aggregate(reports,receipts):
     reports,receipts=Path(reports),Path(receipts)
-    marker=formal.context(recipe_admission.BASE)
-    record=recipe_admission.validate(recipe_admission.read())
-    expected=record['targets']
+    marker=formal.context(os.environ['UPSTREAM_EXPECTED_SHA'])
+    if marker['upstream_sha']==formal.CANDIDATE:
+        # The current CI-only fixture has no production recipe admission. Use
+        # the independent test target contract, not stale v4.1 qualification.
+        from scripts.release import candidate_evidence
+        expected={target: {'report_artifact_name': candidate_evidence.expected_name(target)}
+                  for target in candidate_evidence.TARGETS}
+    else:
+        record=recipe_admission.validate(recipe_admission.read())
+        expected=record['targets']
     require({p.name for p in reports.iterdir()}=={t['report_artifact_name'] for t in expected.values()},
             'missing, extra or duplicate target report directory')
     result={};variants={}

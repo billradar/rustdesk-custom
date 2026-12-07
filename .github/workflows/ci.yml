@@ -30,6 +30,16 @@ concurrency:
   cancel-in-progress: ${{ inputs.automation_source != 'upstream-stable-router' }}
 
 jobs:
+  nightly-v4-candidate:
+    name: Nightly v4 candidate compatibility (no publication)
+    if: github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/compat-check.yml
+    with:
+      upstream_repository: rustdesk/rustdesk
+      upstream_ref: 7c980dfa24fedfc700df196adfe2d6db1912a7d8
+      upstream_sha: 7c980dfa24fedfc700df196adfe2d6db1912a7d8
+      channel: ci
+      isolate_artifacts: true
   classify:
     name: Classify repository change
     runs-on: ubuntu-22.04

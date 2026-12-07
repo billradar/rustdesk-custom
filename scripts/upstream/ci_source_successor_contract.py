@@ -9,7 +9,9 @@ BASE='51f94394ce61e1f3d26229565c326b2862cbdd1f'
 NEW='a0c0963c483fc8f1aeed4547787d1673adcb583c'
 TRANSLATION='45e34a69239c2c2467fd02af8ee97263ff26ef23'
 
-class SourceSuccessorContract(unittest.TestCase):
+from scripts.build.recipe_admission_contract import HistoricalRecipeFixture
+
+class SourceSuccessorContract(HistoricalRecipeFixture):
     def test_review_scope_and_registries(self):
         report=json.loads((ROOT/'metadata/build/a0c0963c-ci-source-review.json').read_text())
         self.assertEqual((report['base_source_sha'],report['candidate_source_sha']),(BASE,NEW))

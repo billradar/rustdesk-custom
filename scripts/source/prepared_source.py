@@ -57,7 +57,8 @@ def verify_tree(tree,variant,sha,patchset,custom_sha,run_id,*,formal_validation=
     from scripts.source.update_identity import verify_about_identity
     verify_about_identity(tree)
     contracts(tree,variant,patchset)
-    profile=check(tree,recipe_review=True) if formal_validation else check(tree)
+    from scripts.build.formal_validation import build_profile
+    profile=build_profile(tree,sha) if formal_validation else check(tree)
     if formal_validation and profile['signature']!=manifest['build_adapter_signature']:
         raise ValueError('Formal prepared source build signature mismatch')
     return manifest
@@ -99,7 +100,8 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False):
         from scripts.build.formal_validation import context
         formal_marker=context(sha)
         if name!='v4':raise ValueError('Formal validation requires v4')
-    profile=check(base,recipe_review=True) if formal_validation else check(base)
+    from scripts.build.formal_validation import build_profile
+    profile=build_profile(base,sha) if formal_validation else check(base)
     from scripts.upstream.patchsets import require_selection
     require_selection(profile['upstream_version'], name, os.environ['BUILD_CHANNEL'], source_sha=sha)
     os.environ['PATCHSET']=name

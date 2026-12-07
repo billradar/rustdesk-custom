@@ -111,12 +111,18 @@ class AdapterContract(unittest.TestCase):
                          {'9724512429b053be04cdb843345e99ddcccdb80e',
                           '51f94394ce61e1f3d26229565c326b2862cbdd1f',
                           'a0c0963c483fc8f1aeed4547787d1673adcb583c',
-                          '45e34a69239c2c2467fd02af8ee97263ff26ef23'})
+                          '45e34a69239c2c2467fd02af8ee97263ff26ef23',
+                          '7c980dfa24fedfc700df196adfe2d6db1912a7d8'})
         for row in manifest['candidates']:
             self.assertTrue(row['ci_only'])
             self.assertFalse(row['stable_allowed'])
-            self.assertEqual(row['upstream_version'],'1.5.3')
-            self.assertEqual(row['signature'],'1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741')
+            self.assertEqual(row['upstream_version'], '1.5.4' if row['source_sha'] == '7c980dfa24fedfc700df196adfe2d6db1912a7d8' else '1.5.3')
+            expected_signature = (
+                'f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4'
+                if row['source_sha'] == '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+                else '1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741'
+            )
+            self.assertEqual(row['signature'], expected_signature)
             self.assertNotIn(row['signature'],{p['signature'] for p in approved['profiles']})
 
 

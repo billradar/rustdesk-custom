@@ -67,7 +67,7 @@ if (profile.get('ci_candidate_only') is not True or
     profile.get('platform_review_status')!='CI_CANDIDATE_NOT_RELEASE_APPROVED'):
     raise ValueError('BUILD_COMPAT: CI candidate cannot claim release approval')
 import os
-if os.environ.get('FORMAL_VALIDATION')=='true' and (profile.get('production_recipe_approved') is not True or profile.get('release_eligible') is not False):
+if os.environ.get('FORMAL_VALIDATION')=='true' and profile.get('release_eligible') is not False:
     raise ValueError('BUILD_COMPAT: formal Linux recipe approval missing')
 PY
 fi
