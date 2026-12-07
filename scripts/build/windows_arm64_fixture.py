@@ -1,6 +1,8 @@
 """Isolated Windows ARM64 native package validation; never a release receipt."""
 import argparse
 import hashlib
+import importlib.util
+import sys
 import json
 import os
 from pathlib import Path
@@ -149,8 +151,67 @@ def verify(tree):
     manifest = read(tree/'source-manifest.json')
     r = read(tree/RECEIPT)
     receipt_checks(r,manifest,sha(tree/'source-manifest.json'))
-    require(all(sha(tree/n)==h for n,h in r['after'].items()), 'post-transform source drift')
+    verify_after(tree,r['after'],'post-transform')
     return p
+
+
+def verify_after(tree, expected, stage):
+    changed=[n for n,h in expected.items() if sha(Path(tree)/n)!=h]
+    require(not changed, stage+' source drift: '+', '.join(changed))
+
+
+def locked_flutter_command(command):
+    # The dedicated worker already ran pub get --enforce-lockfile.
+    # Do not let the official build's implicit second pub get rewrite inputs.
+    if command == 'flutter build windows --release':
+        return command+' --no-pub'
+    return command
+
+
+def build(tree):
+    """Run the reviewed upstream build without a second dependency resolution."""
+    tree=Path(tree).resolve()
+    verify(tree)
+    manifest=read(tree/'source-manifest.json')
+    receipt=read(tree/RECEIPT)
+    expected=receipt['after']
+    from scripts.platform.unified_drm import BUILD_SHA256
+    raw=(tree/'build.py').read_bytes()
+    require(sha(tree/'build.py')==manifest['files'].get('build.py')
+            and hashlib.sha256(raw.replace(b'\r\n',b'\n')).hexdigest()==BUILD_SHA256,
+            'unreviewed upstream build script')
+    cwd=Path.cwd()
+    argv=sys.argv[:]
+    seen=[]
+    try:
+        os.chdir(tree)
+        spec=importlib.util.spec_from_file_location('upstream_windows_build',tree/'build.py')
+        module=importlib.util.module_from_spec(spec)
+        sys.argv=['build.py','--portable','--flutter','--skip-portable-pack','--hwcodec']
+        spec.loader.exec_module(module)
+        original=module.system2
+        def checked(command):
+            if command.startswith('cargo build '):
+                require(command=='cargo build --locked --features hwcodec,flutter --lib --release',
+                        'unexpected upstream Cargo command')
+                original(command)
+                verify_after(tree,expected,'after Cargo')
+            elif command.startswith('flutter build '):
+                require(command=='flutter build windows --release' and not seen,
+                        'unexpected upstream Flutter command')
+                verify_after(tree,expected,'before Flutter')
+                seen.append(command)
+                original(locked_flutter_command(command))
+                verify_after(tree,expected,'after Flutter')
+            else:
+                original(command)
+        module.system2=checked
+        module.main()
+        require(len(seen)==1,'expected exactly one locked Flutter build')
+    finally:
+        os.chdir(cwd)
+        sys.argv=argv
+    verify(tree)
 
 
 def validate_package(folder, info):
@@ -227,7 +288,7 @@ def aggregate(root, output):
 
 def main():
     a=argparse.ArgumentParser()
-    a.add_argument('mode',choices=['profile','transform','verify','report','aggregate'])
+    a.add_argument('mode',choices=['profile','transform','verify','build','report','aggregate'])
     a.add_argument('tree',type=Path)
     a.add_argument('--bridge',type=Path)
     a.add_argument('--output',type=Path)
@@ -236,6 +297,8 @@ def main():
         transform(args.tree,args.bridge)
     elif args.mode=='verify':
         verify(args.tree)
+    elif args.mode=='build':
+        build(args.tree)
     elif args.mode=='report':
         report(args.tree)
     elif args.mode=='aggregate':

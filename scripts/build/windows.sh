@@ -71,6 +71,12 @@ fi
 pushd "$workspace" >/dev/null
 flags=(--portable --flutter --skip-portable-pack --hwcodec)
 [[ "${WINDOWS_ARCH:-x86_64}" == aarch64 ]] || flags+=(--vram)
-python3 build.py "${flags[@]}"
-popd >/dev/null
+if [[ "${BUILD_CHANNEL:-stable}" == ci && "${WINDOWS_ARCH:-x86_64}" == aarch64 ]]; then
+    # Return to the repository root for isolated fixture context checks.
+    popd >/dev/null
+    python3 -m scripts.build.windows_arm64_fixture build "$workspace"
+else
+    python3 build.py "${flags[@]}"
+    popd >/dev/null
+fi
 python3 "$root/scripts/release/package.py" package "$workspace" "$variant" "$ref" "$root/artifacts" "$root"

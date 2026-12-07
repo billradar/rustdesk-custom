@@ -91,6 +91,13 @@ class UnifiedDrmContract(unittest.TestCase):
         with patch.object(nightly,'api',side_effect=OSError('unavailable')),self.assertRaises(OSError):
             nightly.separate_wayland(successor,False)
 
+    def test_host_dependency_precedes_crate_type_mutation(self):
+        builder=(Path(drm.__file__).resolve().parents[2]/'scripts/build/linux.sh').read_text()
+        self.assertLess(builder.index('python3 -m scripts.platform.unified_drm'),
+                        builder.index('p.write_text(s.replace(old'))
+        self.assertIn("reviewed['signature']==current['signature']==PLATFORM_SIGNATURE",
+                      Path(drm.__file__).read_text())
+
     def test_missing_native_payload_fails(self):
         with tempfile.TemporaryDirectory() as td:
             with self.assertRaisesRegex(ValueError,'ambiguous native library'):

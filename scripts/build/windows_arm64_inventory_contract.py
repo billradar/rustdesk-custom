@@ -64,6 +64,22 @@ class WindowsArm64InventoryContract(unittest.TestCase):
                 self.assertRaisesRegex(ValueError,'production forbidden'):
             fixture.job_context()
 
+    def test_locked_flutter_build_and_precise_drift_diagnostics(self):
+        from scripts.build import windows_arm64_fixture as fixture
+        from pathlib import Path
+        import tempfile
+        self.assertEqual(fixture.locked_flutter_command('flutter build windows --release'),
+                         'flutter build windows --release --no-pub')
+        self.assertEqual(fixture.locked_flutter_command('cargo build --locked'),'cargo build --locked')
+        with tempfile.TemporaryDirectory() as td:
+            tree=Path(td)
+            (tree/'pubspec.lock').write_bytes(b'locked')
+            expected={'pubspec.lock':fixture.sha(tree/'pubspec.lock')}
+            fixture.verify_after(tree,expected,'before Flutter')
+            (tree/'pubspec.lock').write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError,'after Flutter source drift: pubspec.lock'):
+                fixture.verify_after(tree,expected,'after Flutter')
+
     def test_legacy_inventory_is_not_silently_expanded(self):
         sha = 'f'*40
         self.assertEqual(arm.transform_inputs(sha), arm.TRANSFORMS)

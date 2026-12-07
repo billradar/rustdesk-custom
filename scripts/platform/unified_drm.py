@@ -110,13 +110,12 @@ def prepare_dependency(tree):
     from scripts.platform.platform_adapter import inspect
     tree=Path(tree).resolve()
     arch=os.environ['PLATFORM_ARCH']
-    _,job=inspect(tree,'linux',arch)
-    # The shared builder has already verified the exact recipe before changing
-    # Cargo crate-type. Recheck immutable build.py/job bytes here; the original
-    # platform signature is recorded by the earlier platform gate.
+    current,job=inspect(tree,'linux',arch)
+    # Dependency preparation must precede the official crate-type adjustment.
     reviewed=json.loads(Path('.work/platform-profile.json').read_text())
-    require(reviewed['architecture']==arch and reviewed['signature']==PLATFORM_SIGNATURE,
-            'missing verified platform profile')
+    require(reviewed['architecture']==arch and
+            reviewed['signature']==current['signature']==PLATFORM_SIGNATURE,
+            'missing or changed verified platform profile')
     validate_recipe(tree,reviewed,job)
     spec=importlib.util.spec_from_file_location('upstream_build',tree/'build.py')
     module=importlib.util.module_from_spec(spec)

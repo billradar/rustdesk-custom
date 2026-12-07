@@ -72,6 +72,13 @@ if os.environ.get('FORMAL_VALIDATION')=='true' and profile.get('release_eligible
 PY
 fi
 triplet=$(python3 -c 'import json;print(json.load(open(".work/platform-profile.json"))["triplet"])')
+# Prepare the pinned host dependency while the reviewed Cargo manifest is still intact.
+# The CI_TEST probe does not build or package DRM.
+if [[ "$configuration" != CI_TEST && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
+  sudo apt-get update -y
+  sudo apt-get install -y meson ninja-build pkg-config libdrm-dev libegl1-mesa-dev libgles2-mesa-dev
+  python3 -m scripts.platform.unified_drm "$source"
+fi
 # Same small crate-type adjustment as the official Linux job, after input verification.
 python3 - "$source/Cargo.toml" <<'PY'
 import sys
@@ -98,11 +105,6 @@ if [[ "$configuration" == CI_TEST ]]; then
   )
   echo 'BUILD_COMPAT: Linux CI candidate native probe PASS (no package or publication)'
   exit 0
-fi
-# Exact reviewed unified Linux source only; do not add a separate Wayland build.
-if [[ "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
-  sudo apt-get install -y meson ninja-build pkg-config libdrm-dev libegl1-mesa-dev libgles2-mesa-dev
-  python3 -m scripts.platform.unified_drm "$source"
 fi
 # No runtime source/config in an image layer. Only official build dependencies are cached here.
 case "$PLATFORM_ARCH" in
