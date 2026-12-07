@@ -144,8 +144,9 @@ def official_admission(run):
         return None
     # Bind evidence to the latest attempt, not a stale successful/failed snapshot.
     current = api(f'repos/{OFFICIAL}/actions/runs/{run_id}')
-    if any(current.get(k) != run.get(k) for k in
-           ('id', 'run_attempt', 'status', 'conclusion', 'head_sha', 'head_branch', 'event', 'path', 'head_repository')):
+    if (not trusted_official_run(current, run['head_branch'])
+            or any(current.get(k) != run.get(k) for k in
+                   ('id', 'run_attempt', 'status', 'conclusion', 'head_sha', 'head_branch', 'event', 'path'))):
         return None
     return dict(official_admission='WINDOWS_FINAL_SIGN_ONLY',
                 official_run_attempt=attempt, official_failed_job_ids=','.join(sorted(failed)))
