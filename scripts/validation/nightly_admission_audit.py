@@ -102,7 +102,7 @@ def main():
             'missing_from_production_receipt': sorted(changed - set(windows_arm64.TRANSFORMS)),
             'untracked_files': unexpected_untracked},
         'wayland': {'dedicated_job_present': 'build-rustdesk-linux-drm' in jobs,
-            'stock_job_signature': platform_adapter.digest(stock),
+            'stock_job_signature': platform_adapter.digest(json.loads(json.dumps(stock))),
             'stock_job_compiles_drm': '--features hwcodec,flutter,unix-file-copy-paste,drm,drm-wake' in stock_step['with']['run'],
             'build_py_sha256': hashlib.sha256((tree/'build.py').read_bytes()).hexdigest(),
             'libdrmtap_sha': pin.group(1), 'reviewed_pins': [p['libdrmtap_sha'] for p in wayland.profiles()]},
