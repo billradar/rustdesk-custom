@@ -97,7 +97,7 @@ class NightlyTests(unittest.TestCase):
             if '/attempts/1/jobs?' in path:
                 return {'jobs':jobs, 'total_count':len(jobs)}
             if '/contents/' in path:
-                return {'content':base64.b64encode(b'[package]\\nversion="1.5.3"\\n').decode()}
+                return {'content':base64.b64encode(b'[package]\nversion="1.5.3"\n').decode()}
             if '/workflows/' in path:
                 self.assertIn('status=completed', path)
                 return {'workflow_runs':[run]+([fallback] if fallback else [])}
