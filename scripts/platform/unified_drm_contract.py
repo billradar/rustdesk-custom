@@ -23,6 +23,12 @@ class UnifiedDrmContract(unittest.TestCase):
         self.assertNotIn('--no-drm',result)
         self.assertEqual(result.count('check_rpm_drm "$name"'),2)
         self.assertEqual(result.count('run_drm_tests cargo test'),12)
+        drm.verify_rendered_recipe(result)
+        for stale in (raw,result+' --no-drm',
+                      result.replace('drm,drm-wake','drm',1),
+                      result.replace('run_drm_tests cargo test','true # skipped',1)):
+            with self.assertRaisesRegex(ValueError,'rendered unified DRM worker recipe mismatch'):
+                drm.verify_rendered_recipe(stale)
         for drift in (raw.replace(drm.NATIVE,'cargo build'),
                       raw.replace('# rpm suse package','# changed'),
                       raw.replace('check_rpm_drm "$name"','true',1)):

@@ -88,8 +88,22 @@ run_drm_tests() {
     test_script += 'run_drm_tests cargo test --locked -p clipboard --features unix-file-copy-paste\n'
     test_script += '''printf '{"groups":%s,"tests":%s}\\n' "$DRM_TEST_GROUPS" "$DRM_TEST_TOTAL" > /workspace/unified-drm-tests.json
 cargo build --locked --lib $JOBS --features "$FEATURES" --release'''
-    return script.replace(NATIVE,test_script).replace(PACKAGING,
+    result = script.replace(NATIVE,test_script).replace(PACKAGING,
            PACKAGING+' --hwcodec --unix-file-copy-paste')
+    verify_rendered_recipe(result)
+    return result
+
+
+def verify_rendered_recipe(recipe):
+    """Enforce the unified worker contract before installing native dependencies."""
+    require('--no-drm' not in recipe
+            and "test \"$FEATURES\" = '"+FEATURES+"'" in recipe
+            and 'cargo build --locked --lib $JOBS --features "$FEATURES" --release' in recipe
+            and PACKAGING+' --hwcodec --unix-file-copy-paste' in recipe
+            and 'export DRMTAP_PREBUILT_DIR=/workspace/third_party/libdrmtap/build-pkg' in recipe
+            and recipe.count('check_rpm_drm "$name"')==2
+            and recipe.count('run_drm_tests cargo test')==len(TEST_GROUPS)+1,
+            'rendered unified DRM worker recipe mismatch')
 
 
 def prepare_dependency(tree):

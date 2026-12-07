@@ -158,9 +158,13 @@ jobs:
           assert p['candidate_source_sha']==os.environ['UPSTREAM_EXPECTED_SHA']
           assert p['release_eligible'] is False
           recipe=Path('.work/native/recipe/build.sh').read_text()
-          assert 'hwcodec,flutter,unix-file-copy-paste --release' in recipe
-          assert 'hwcodec,flutter,unix-file-copy-paste,drm' not in recipe
-          assert '--no-drm' in recipe
+          from scripts.platform import unified_drm
+          if unified_drm.enabled(p['candidate_source_sha']):
+              unified_drm.verify_rendered_recipe(recipe)
+          else:
+              assert 'hwcodec,flutter,unix-file-copy-paste --release' in recipe
+              assert 'hwcodec,flutter,unix-file-copy-paste,drm' not in recipe
+              assert '--no-drm' in recipe
           PY
           bash -n .work/native/recipe/build.sh
       # Stable build-platform.yml and the official flutter-build.yml use this
