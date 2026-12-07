@@ -5,6 +5,9 @@ name: Nightly 1.5.4 admission audit (read only)
     paths:
       - '.github/workflows/nightly-admission-audit.yml'
       - 'scripts/validation/nightly_admission_audit.py'
+      - 'scripts/build/windows_arm64*.py'
+      - 'scripts/build/macos_arm64.py'
+      - '.github/workflows/build-stable-windows.yml'
       - 'docs/audits/nightly-1.5.4/**'
 permissions:
   contents: read
@@ -21,6 +24,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m pip install -r requirements.txt
+      - name: Verify Windows and Mac ARM transform inventory contracts
+        run: python3 -m scripts.build.windows_arm64_inventory_contract
       - name: Prepare exact isolated source
         run: bash scripts/source/prepare.sh "$UPSTREAM_EXPECTED_SHA" .work/nightly-admission-audit/source
       - name: Observe production gate denials and Flutter transform inventory

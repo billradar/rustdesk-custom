@@ -95,7 +95,7 @@ def check_profile(tree, profile):
 
 def formal_transform_inputs(sha):
     from scripts.build import formal_validation as formal, macos_arm64_ci as candidate
-    return list(candidate.TRANSFORMS) + (['flutter/pubspec.lock', 'flutter/lib/desktop/pages/connection_page.dart'] if sha == formal.CANDIDATE else [])
+    return bridge_recipe.transform_inputs(sha) if sha == formal.CANDIDATE else list(candidate.TRANSFORMS)
 
 
 def review_profile(tree, profile):

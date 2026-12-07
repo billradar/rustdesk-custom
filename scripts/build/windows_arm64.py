@@ -9,7 +9,51 @@ PATCH = '.github/patches/apply_flutter_3.44_source_patches.sh'
 BRIDGE_FILES = ['src/bridge_generated.rs', 'src/bridge_generated.io.rs',
  'flutter/lib/generated_bridge.dart', 'flutter/lib/generated_bridge.freezed.dart',
  'flutter/macos/Runner/bridge_generated.h', 'flutter/ios/Runner/bridge_generated.h']
+# Historical receipt schema remains valid for previously reviewed recipes.
 TRANSFORMS = ['flutter/lib/common.dart', 'flutter/pubspec.yaml']
+LOCKED_SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+LOCKED_HELPER_SHA256 = 'eac264ffd703f656c80e2aeddf3311c6fce6c4a553f63e3e77f98e3283bc32ee'
+LOCKED_DIFF = '.github/patches/flutter_3.44_pubspec.lock.diff'
+LOCKED_DIFF_BLOB = 'd6dd9f3d8c2ea1207619fad27cde992135dd08be'
+LOCKED_TRANSFORMS = TRANSFORMS + [
+    'flutter/lib/common/widgets/dialog.dart',
+    'flutter/lib/desktop/pages/connection_page.dart',
+    'flutter/pubspec.lock',
+]
+
+
+def transform_inputs(source_sha):
+    """Exact-source inventory, independent of production recipe approval."""
+    return list(LOCKED_TRANSFORMS if source_sha == LOCKED_SOURCE else TRANSFORMS)
+
+
+def source_sha(tree):
+    return subprocess.check_output(
+        ['git', '-C', str(tree), 'rev-parse', 'HEAD'], text=True).strip()
+
+
+def locked_inputs(tree, upstream_sha):
+    """Validate both the helper and lock diff before running a new recipe."""
+    if upstream_sha != LOCKED_SOURCE:
+        return
+    if source_sha(tree) != upstream_sha or sha(Path(tree)/PATCH) != LOCKED_HELPER_SHA256:
+        raise ValueError('ARM64 exact source/helper mismatch')
+    raw = (Path(tree)/LOCKED_DIFF).read_bytes()
+    blob = hashlib.sha1(b'blob ' + str(len(raw)).encode() + b'\0' + raw).hexdigest()
+    if blob != LOCKED_DIFF_BLOB:
+        raise ValueError('ARM64 lock diff mismatch')
+
+
+def receipt_inventory(receipt, upstream_sha):
+    names = set(transform_inputs(upstream_sha) + BRIDGE_FILES)
+    if set(receipt['before']) != names or set(receipt['after']) != names:
+        raise ValueError('ARM transform inventory mismatch')
+    if upstream_sha == LOCKED_SOURCE:
+        if any(receipt['before'][name] == receipt['after'][name]
+               for name in LOCKED_TRANSFORMS):
+            raise ValueError('ARM64 incomplete locked transformation')
+    return names
+
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def inspect(tree):
     tree = Path(tree); p = baseline(tree)
@@ -29,6 +73,7 @@ def check(tree):
     if identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
     if p['runner']!='windows-11-arm' or p['target']!='aarch64-pc-windows-msvc' or p['triplet']!='arm64-windows-static':
         raise ValueError('Native Windows ARM64 recipe required')
+    locked_inputs(tree, source_sha(tree))
     return p
 
 def pe(path, arch='aarch64'):
@@ -77,7 +122,10 @@ def transform(tree,bridge):
                 'workflow_run':os.environ['GITHUB_RUN_ID'],'flutter':p['bridge_flutter'],'patch_sha256':p['patch_sha256']}.items():
         if info.get(k)!=v: raise ValueError('ARM bridge identity mismatch: '+k)
     if set(info['files'])!=set(BRIDGE_FILES): raise ValueError('Incomplete ARM bridge inventory')
-    before={n:sha(tree/n) for n in TRANSFORMS+BRIDGE_FILES}
+    if 'formal_validation' in manifest or manifest['upstream_sha'] != source_sha(tree):
+        raise ValueError('ARM production source manifest mismatch')
+    names = transform_inputs(manifest['upstream_sha']) + BRIDGE_FILES
+    before={n:sha(tree/n) for n in names}
     if any(before[n]!=manifest['files'][n] for n in before): raise ValueError('ARM transformation input drift')
     apply(tree)
     for n in BRIDGE_FILES:
@@ -85,6 +133,7 @@ def transform(tree,bridge):
         shutil.copy2(bridge/n,tree/n)
     receipt={'profile':p,'upstream_sha':manifest['upstream_sha'],'source_manifest_sha256':sha(tree/'source-manifest.json'),
              'bridge':info,'before':before,'after':{n:sha(tree/n) for n in before}}
+    receipt_inventory(receipt, manifest['upstream_sha'])
     (tree/'windows-arm64-transform.json').write_text(json.dumps(receipt,indent=2)+'\n')
 
 def verify_transform(tree):
@@ -92,8 +141,9 @@ def verify_transform(tree):
     manifest=json.loads((tree/'source-manifest.json').read_text())
     if r['profile']!=p or r['source_manifest_sha256']!=sha(tree/'source-manifest.json') or r['upstream_sha']!=manifest['upstream_sha']:
         raise ValueError('ARM source transformation provenance mismatch')
-    names=set(TRANSFORMS+BRIDGE_FILES)
-    if set(r['before'])!=names or set(r['after'])!=names: raise ValueError('ARM transform inventory mismatch')
+    if 'formal_validation' in manifest or manifest['upstream_sha'] != source_sha(tree):
+        raise ValueError('ARM production source manifest mismatch')
+    names=receipt_inventory(r, manifest['upstream_sha'])
     for n in names:
         if r['before'][n]!=manifest['files'][n] or r['after'][n]!=sha(tree/n): raise ValueError('ARM transformed source drift: '+n)
     for n in BRIDGE_FILES:
@@ -113,8 +163,9 @@ def validate_receipt(folder, info):
                 'workflow_run':str(info['workflow_run']),'flutter':r['profile']['bridge_flutter'],
                 'patch_sha256':r['profile']['patch_sha256']}.items():
         if r['bridge'].get(k)!=v: raise ValueError('ARM package bridge provenance mismatch: '+k)
-    if set(r['before'])!=set(TRANSFORMS+BRIDGE_FILES) or set(r['after'])!=set(r['before']):
-        raise ValueError('ARM package transformation inventory mismatch')
+    if 'formal_validation' in m or m['upstream_sha'] != info['upstream_sha']:
+        raise ValueError('ARM packaged production source manifest mismatch')
+    receipt_inventory(r, info['upstream_sha'])
     for n in r['before']:
         if r['before'][n]!=m['files'][n]: raise ValueError('ARM package transformation source mismatch')
     for n in BRIDGE_FILES:

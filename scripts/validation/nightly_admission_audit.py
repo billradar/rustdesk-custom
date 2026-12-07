@@ -86,6 +86,7 @@ def main():
     }
     # Run the pinned upstream helper only on the isolated official checkout.
     # No build dependencies, production settings, secrets, signing, or packages.
+    windows_arm64.locked_inputs(tree, SOURCE)
     windows_arm64.apply(tree)
     changed = set(git(tree,'diff','--name-only','HEAD').splitlines())
     unexpected_untracked = git(tree,'ls-files','--others','--exclude-standard').splitlines()
@@ -99,7 +100,7 @@ def main():
         'platforms': platforms,
         'windows_arm64': {'observed_recipe': win, 'recipe_policy_match': win in win_policy,
             'actual_transform_files': sorted(changed), 'expected_candidate_transform_files': sorted(expected),
-            'missing_from_production_receipt': sorted(changed - set(windows_arm64.TRANSFORMS)),
+            'missing_from_production_receipt': sorted(changed - set(windows_arm64.transform_inputs(SOURCE))),
             'untracked_files': unexpected_untracked},
         'wayland': {'dedicated_job_present': 'build-rustdesk-linux-drm' in jobs,
             'stock_job_signature': platform_adapter.digest(json.loads(json.dumps(stock))),
@@ -113,7 +114,8 @@ def main():
     # Success of the diagnostic is not success of any blocked production gate.
     require(all(row['result']=='BLOCKED' for row in gates.values()),
             'production admission changed; review the report before proceeding')
-    require(changed == expected and not unexpected_untracked, 'unexpected Flutter transform inventory')
+    require(changed == expected == set(windows_arm64.transform_inputs(SOURCE)) and not unexpected_untracked,
+            'unexpected Flutter transform inventory')
     require(report['wayland']['stock_job_compiles_drm'] and not report['wayland']['dedicated_job_present'],
             'DRM job structure changed; review required')
     print('Audit collected; production admission remains blocked (no native builds).')

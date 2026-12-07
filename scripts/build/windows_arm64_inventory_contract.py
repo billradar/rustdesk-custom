@@ -1,0 +1,47 @@
+"""Regression coverage for Windows ARM64 receipt inventory; no production approval."""
+import unittest
+from scripts.build import windows_arm64 as arm
+from scripts.build import macos_arm64 as mac
+
+
+class WindowsArm64InventoryContract(unittest.TestCase):
+    def fixture(self, sha):
+        names = arm.transform_inputs(sha) + arm.BRIDGE_FILES
+        return {'before': {n: 'a'*64 for n in names},
+                'after': {n: 'b'*64 for n in names}}
+
+    def test_new_source_has_complete_shared_inventory(self):
+        self.assertEqual(set(arm.transform_inputs(arm.LOCKED_SOURCE)), {
+            'flutter/lib/common.dart', 'flutter/pubspec.yaml',
+            'flutter/lib/common/widgets/dialog.dart',
+            'flutter/lib/desktop/pages/connection_page.dart', 'flutter/pubspec.lock'})
+        self.assertEqual(set(mac.formal_transform_inputs(arm.LOCKED_SOURCE)),
+                         set(arm.transform_inputs(arm.LOCKED_SOURCE)))
+        self.assertEqual(len(arm.receipt_inventory(self.fixture(arm.LOCKED_SOURCE),
+                                                   arm.LOCKED_SOURCE)), 11)
+
+    def test_missing_extra_or_unchanged_files_are_rejected(self):
+        for n in arm.transform_inputs(arm.LOCKED_SOURCE):
+            r = self.fixture(arm.LOCKED_SOURCE)
+            del r['after'][n]
+            with self.assertRaisesRegex(ValueError, 'inventory mismatch'):
+                arm.receipt_inventory(r, arm.LOCKED_SOURCE)
+            r = self.fixture(arm.LOCKED_SOURCE)
+            r['after'][n] = r['before'][n]
+            with self.assertRaisesRegex(ValueError, 'incomplete locked transformation'):
+                arm.receipt_inventory(r, arm.LOCKED_SOURCE)
+        r = self.fixture(arm.LOCKED_SOURCE)
+        r['before']['unreviewed.dart'] = 'a'*64
+        with self.assertRaisesRegex(ValueError, 'inventory mismatch'):
+            arm.receipt_inventory(r, arm.LOCKED_SOURCE)
+
+    def test_legacy_inventory_is_not_silently_expanded(self):
+        sha = 'f'*40
+        self.assertEqual(arm.transform_inputs(sha), arm.TRANSFORMS)
+        arm.receipt_inventory(self.fixture(sha), sha)
+        with self.assertRaisesRegex(ValueError, 'inventory mismatch'):
+            arm.receipt_inventory(self.fixture(sha), arm.LOCKED_SOURCE)
+
+
+if __name__ == '__main__':
+    unittest.main()
