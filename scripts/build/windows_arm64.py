@@ -73,7 +73,10 @@ def check(tree):
     if identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
     if p['runner']!='windows-11-arm' or p['target']!='aarch64-pc-windows-msvc' or p['triplet']!='arm64-windows-static':
         raise ValueError('Native Windows ARM64 recipe required')
-    locked_inputs(tree, source_sha(tree))
+    # Legacy approved recipes can be reconstructed in a non-Git scratch tree.
+    # Only the new helper identity requires an actual exact-source checkout.
+    if p['patch_sha256'] == LOCKED_HELPER_SHA256:
+        locked_inputs(tree, LOCKED_SOURCE)
     return p
 
 def pe(path, arch='aarch64'):

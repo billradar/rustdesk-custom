@@ -1,5 +1,6 @@
 """Regression coverage for Windows ARM64 receipt inventory; no production approval."""
 import unittest
+from unittest.mock import patch
 from scripts.build import windows_arm64 as arm
 from scripts.build import macos_arm64 as mac
 
@@ -34,6 +35,15 @@ class WindowsArm64InventoryContract(unittest.TestCase):
         r['before']['unreviewed.dart'] = 'a'*64
         with self.assertRaisesRegex(ValueError, 'inventory mismatch'):
             arm.receipt_inventory(r, arm.LOCKED_SOURCE)
+
+    def test_legacy_recipe_inspection_does_not_need_git_checkout(self):
+        import json
+        from pathlib import Path
+        policy = json.loads((arm.ROOT/'metadata/build/windows-arm64-policy.json').read_text())
+        identity = policy['profiles'][0]
+        with patch.object(arm, 'inspect', return_value=(dict(identity), identity)), \
+                patch.object(arm, 'source_sha', side_effect=AssertionError('legacy recipe must not query Git')):
+            self.assertEqual(arm.check(Path('scratch-recipe')), identity)
 
     def test_legacy_inventory_is_not_silently_expanded(self):
         sha = 'f'*40
