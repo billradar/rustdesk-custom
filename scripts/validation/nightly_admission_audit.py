@@ -95,7 +95,7 @@ def main():
     # Observe the exact Mac production inventory without allowing the CI
     # recipe to acquire a production receipt or changing an approval list.
     from scripts.build import macos_arm64_ci
-    mac_profile, _ = macos_arm64_ci.original(tree,reviewed_source=True)
+    mac_profile, _ = macos_arm64.locked_original(tree)
     mac_inventory = macos_arm64.production_transform_inputs(SOURCE)+macos_arm64.BRIDGE_FILES
     require(mac_inventory==macos_arm64.formal_transform_inputs(SOURCE)+macos_arm64.BRIDGE_FILES,
             'Mac production/CI transformation inventory mismatch')
@@ -112,6 +112,11 @@ def main():
     changed = set(git(tree,'diff','--name-only','HEAD').splitlines())
     unexpected_untracked = git(tree,'ls-files','--others','--exclude-standard').splitlines()
     expected = set(macos_arm64.formal_transform_inputs(SOURCE))
+    # The helper intentionally modified pubspec/lock and Dart files; immutable
+    # recipe reconstruction must still return the original reviewed identity.
+    reconstructed,_=macos_arm64.locked_original(tree)
+    require(macos_arm64.normalized_profile(reconstructed)==macos_arm64.normalized_profile(mac_profile),
+            'Mac original recipe reconstruction depends on transformed source')
     report = {
         'schema': 'nightly-admission-audit-v1', 'result': 'REVIEW_REQUIRED',
         'release_eligible': False, 'native_builds_executed': False,

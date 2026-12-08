@@ -83,7 +83,54 @@ def approved(profile):
     return profile
 
 
+LOCKED_PLATFORM_SIGNATURE = '4d5e2bbd778390f6a81b66083c193e44b811eab887c5b21424815f1d68150bfc'
+
+
+def locked_original(tree):
+    """Read immutable Git recipe bytes, even after Flutter/Cargo transformations.
+
+    Candidate recipe verification is reusable; it grants no production authority.
+    """
+    from scripts.build import macos_arm64_ci as candidate
+    from scripts.build import nightly_recipe_review
+    actual=candidate.source_sha(tree)
+    require(actual==bridge_recipe.LOCKED_SOURCE and
+            actual==os.environ.get('UPSTREAM_EXPECTED_SHA'),
+            'locked Mac Git source drift')
+    nightly_recipe_review.source(actual)
+    p,job=candidate.original(tree,reviewed_source=True)
+    require(p.get('candidate_source_sha')==actual and
+            p.get('signature')==LOCKED_PLATFORM_SIGNATURE,
+            'locked Mac original recipe mismatch')
+    return p,job
+
+
+def locked_production_profile(p):
+    # Approval remains a separate policy check. A successful candidate recipe
+    # review, or a CI receipt, must never authorize this production path.
+    require(os.environ.get('BUILD_CHANNEL')=='nightly' and
+            os.environ.get('UPSTREAM_EXPECTED_SHA')==bridge_recipe.LOCKED_SOURCE and
+            p.get('candidate_source_sha')==bridge_recipe.LOCKED_SOURCE and
+            p.get('signature')==LOCKED_PLATFORM_SIGNATURE and
+            p.get('ci_candidate_only') is True and p.get('stable_allowed') is False,
+            'locked Mac recipe requires exact Nightly production context')
+    approved(p)
+    return dict(p,ci_candidate_only=False,
+                platform_review_status='NIGHTLY_PRODUCTION_RECIPE')
+
+
 def check_profile(tree, profile):
+    if profile.get('signature')==LOCKED_PLATFORM_SIGNATURE:
+        from scripts.build import macos_arm64_ci as candidate
+        from scripts.platform.platform_adapter import _ci_platform_candidate
+        # Check both the live pristine recipe and its independently reconstructed
+        # Git identity. The policy gate below remains closed until admission.
+        original_profile,_=locked_original(tree)
+        live=candidate.check_profile(tree,_ci_platform_candidate(
+            tree,dict(profile),'macos','aarch64'))
+        require(all(live.get(k)==original_profile.get(k) for k in POLICY_KEYS),
+                'locked Mac live recipe differs from immutable Git source')
+        return locked_production_profile(original_profile)
     # Reuse the already reviewed official Linux bridge generator policy, never
     # a Windows binary or Windows package transformation receipt.
     bridge=bridge_recipe.check(tree)
@@ -218,6 +265,9 @@ def original(tree):
     tree=Path(tree)
     actual=subprocess.check_output(['git','-C',str(tree),'rev-parse','HEAD'],text=True).strip()
     require(actual==os.environ['UPSTREAM_EXPECTED_SHA'], 'Mac ARM Git source drift')
+    if actual==bridge_recipe.LOCKED_SOURCE:
+        p,job=locked_original(tree)
+        return locked_production_profile(p),job
     paths=set(FILES+CRITICAL_FILES+['.github/workflows/flutter-build.yml',bridge_recipe.PATCH])
     with tempfile.TemporaryDirectory(prefix='macos-arm64-recipe-') as tmp:
         root=Path(tmp)
@@ -245,6 +295,15 @@ def bridge_info(tree, *, formal_validation=False):
         (Path(tree)/BRIDGE_INFO).write_text(json.dumps(info,sort_keys=True,indent=2)+'\n')
         return
     p,_=original(tree)
+    if p.get('candidate_source_sha')==bridge_recipe.LOCKED_SOURCE:
+        # A dedicated Mac Bridge is independently source-bound. Do not require
+        # the Windows package policy or reuse its production receipt.
+        tree=Path(tree)
+        info={'upstream_sha':bridge_recipe.LOCKED_SOURCE,'custom_sha':os.environ['GITHUB_SHA'],
+              'workflow_run':os.environ['GITHUB_RUN_ID'],'flutter':p['bridge_flutter'],
+              'patch_sha256':p['patch_sha256'],'files':{n:sha(tree/n) for n in BRIDGE_FILES}}
+        (tree/BRIDGE_INFO).write_text(json.dumps(info,sort_keys=True,indent=2)+'\n')
+        return
     bridge_recipe.bridge_info(tree)
     src=Path(tree)/'arm64-bridge-info.json';info=read(src)
     require(info['flutter']==p['bridge_flutter'] and info['patch_sha256']==p['patch_sha256'],
@@ -304,6 +363,8 @@ def transform(tree, bridge, *, formal_validation=False):
              'bridge':info,'before':before,'after':{name:sha(tree/name) for name in inputs}}
     if formal_validation:
         receipt.update(schema_version=2,profile=normalized_profile(p),formal_validation=marker,release_eligible=False)
+    if not formal_validation and manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+        receipt['profile']=normalized_profile(p)
     (tree/RECEIPT).write_text(json.dumps(receipt,sort_keys=True,indent=2)+'\n')
     if formal_validation:verified(tree,formal_validation=True)
     else:verified(tree)
@@ -360,6 +421,8 @@ def verified(tree, *, post_build=False, formal_validation=False):
         inputs=p['reviewed_transform_inputs']+BRIDGE_FILES
     else:
         expected,job=original(tree);inputs=production_inputs(p,manifest)
+        if manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+            original_profile=expected;expected=normalized_profile(expected)
     require(p==expected, 'Mac receipt differs from exact official recipe')
     for name in inputs:
         require(receipt['after'][name]==sha(tree/name), 'Mac transformed source drift: '+name)
@@ -373,7 +436,7 @@ def verified(tree, *, post_build=False, formal_validation=False):
         require(digest==manifest['files'].get(name), 'Mac protected recipe input drift: '+name)
     verify_sdk(p)
     # Preserve upstream YAML matrix key types for recipe rendering.
-    return (original_profile if formal_validation else p),job
+    return (original_profile if formal_validation or manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE else p),job
 
 
 def requires_receipt(info, manifest):

@@ -229,6 +229,43 @@ class MacArmContract(unittest.TestCase):
                     mac.receipt_checks(bad,manifest,'f'*64)
         self.assertTrue(mac.requires_receipt({'build_toolchain':{'flutter':'3.24.5'}},manifest))
 
+    def test_locked_mac_original_and_production_boundary(self):
+        from scripts.build import macos_arm64_ci as candidate
+        from scripts.build import nightly_recipe_review
+        sha=mac.bridge_recipe.LOCKED_SOURCE
+        p=dict(self.p,candidate_source_sha=sha,signature=mac.LOCKED_PLATFORM_SIGNATURE,
+               ci_candidate_only=True,stable_allowed=False)
+        with patch.dict(os.environ,BUILD_CHANNEL='nightly',UPSTREAM_EXPECTED_SHA=sha), \
+             patch.object(candidate,'source_sha',return_value=sha), \
+             patch.object(candidate,'original',return_value=(p,{})) as reconstructed, \
+             patch.object(nightly_recipe_review,'source',return_value=sha):
+            self.assertEqual(mac.locked_original(self.tree),(p,{}))
+            reconstructed.assert_called_once_with(self.tree,reviewed_source=True)
+            # Even the exact candidate cannot bypass the separate policy.
+            with self.assertRaises(ValueError):mac.locked_production_profile(p)
+            with patch.object(mac,'approved',return_value=p) as approved:
+                result=mac.locked_production_profile(p)
+                self.assertFalse(result['ci_candidate_only'])
+                approved.assert_called_once_with(p)
+                with patch.dict(os.environ,BUILD_CHANNEL='stable'),self.assertRaises(ValueError):
+                    mac.locked_production_profile(p)
+                for bad in (dict(p,candidate_source_sha='0'*40),dict(p,stable_allowed=True)):
+                    with self.assertRaises(ValueError):mac.locked_production_profile(bad)
+
+    def test_locked_mac_bridge_has_independent_provenance(self):
+        sha=mac.bridge_recipe.LOCKED_SOURCE
+        p=dict(self.p,candidate_source_sha=sha)
+        with patch.object(mac,'original',return_value=(p,{})), \
+             patch.object(mac.bridge_recipe,'bridge_info') as windows:
+            mac.bridge_info(self.tree)
+            windows.assert_not_called()
+        info=json.loads((self.tree/mac.BRIDGE_INFO).read_text())
+        self.assertEqual(info['upstream_sha'],sha)
+        self.assertEqual(info['custom_sha'],os.environ['GITHUB_SHA'])
+        self.assertEqual(info['workflow_run'],os.environ['GITHUB_RUN_ID'])
+        self.assertEqual(info['files'],{n:mac.sha(self.tree/n) for n in mac.BRIDGE_FILES})
+        self.assertFalse((self.tree/'arm64-bridge-info.json').exists())
+
     def test_unknown_recipe_reports_exact_field_differences_and_remains_blocked(self):
         mac.approved(self.p)
         changed=dict(self.p,flutter='3.45.0',runner='macos-27')
@@ -286,6 +323,7 @@ class MacWorkflowContract(unittest.TestCase):
         core=yaml.safe_load((ROOT/'.github/workflows/build-stable-platforms.yml').read_text())
         job=core['jobs']['macos-arm64-bridge'];steps=job['steps']
         self.assertEqual(job['permissions'],{'contents':'read'})
+        self.assertEqual(job['env']['BUILD_CHANNEL'],'${{ inputs.channel }}')
         self.assertNotIn('secrets',job);self.assertNotIn('environment',job)
         self.assertNotIn('YUBIKEY',str(job));self.assertNotIn('RUSTDESK_PASSWORD',str(job))
         checkout=next(i for i,s in enumerate(steps) if s.get('uses','').startswith('actions/checkout@'))
