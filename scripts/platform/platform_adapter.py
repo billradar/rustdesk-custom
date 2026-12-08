@@ -81,6 +81,11 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
  if platform=='macos' and arch=='aarch64' and (Path(tree)/'macos-arm64-transform.json').exists():
   from scripts.build.macos_arm64 import verified
   if formal_worker:return verified(tree,formal_validation=True)
+  receipt=json.loads((Path(tree)/'macos-arm64-transform.json').read_text())
+  from scripts.build import nightly_admission
+  if receipt.get('upstream_sha')==nightly_admission.SOURCE:
+   if channel!='nightly':raise ValueError('BUILD_COMPAT: locked Mac dry-run receipt requires Nightly channel')
+   nightly_admission.require_context(nightly_admission.SOURCE)
   return verified(tree)
  p,j=inspect(tree,platform,arch);known=json.loads((ROOT/'metadata/platform/adapter-profiles.json').read_text())
  if p['official_disabled']:raise ValueError('BUILD_COMPAT: official job is disabled')
@@ -89,7 +94,15 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
   dry_run=channel=='nightly' and not recipe_review and nightly_admission.enabled()
   if channel!='ci' and not recipe_review and not dry_run:
    raise ValueError('BUILD_COMPAT: unreviewed official '+platform+' build interface; observed signature='+p['signature'])
-  p=_ci_platform_candidate(tree,p,platform,arch)
+  if dry_run and (platform,arch)==('windows','aarch64'):
+   # The supplemental native ARM64 target is deliberately excluded from
+   # CI_PLATFORM_RUNNERS. Admit its dedicated reviewed recipe, not a fake
+   # x86 CI candidate or a widened generic registry.
+   from scripts.build import nightly_recipe_review
+   p=nightly_recipe_review.windows_arm(tree)
+   nightly_admission.windows_identity(p['dedicated_bridge'],p['candidate_source_sha'])
+  else:
+   p=_ci_platform_candidate(tree,p,platform,arch)
   if dry_run:
    p=nightly_admission.platform(p,platform,arch)
   elif formal_worker:

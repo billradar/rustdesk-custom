@@ -202,9 +202,10 @@ def discover(run_id='', allow_retired_skip=False):
 def require_nightly_build_profile(data, *, allow_dry_run=False):
     """Re-evaluate the canonical Profile at every Nightly build/release entrypoint.
 
-    Compatibility-only selections are valid for read-only CI checks, never
-    for build, production signing, aggregation or Draft creation. Do not trust
-    a flag supplied in a discovery artifact to grant build admission.
+    Compatibility-only selections normally remain read-only CI. The pinned
+    main dry-run exception is independently bound to the dispatch event;
+    it never authorizes signing, automatic routing, or Draft creation.
+    Do not trust a discovery artifact flag to grant build admission.
     """
     sha = data.get('upstream_sha', '')
     if not re.fullmatch(r'[0-9a-f]{40}', sha):
@@ -626,15 +627,22 @@ def preflight(tree):
     actual = subprocess.check_output(['git', '-C', str(tree), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != os.environ['UPSTREAM_EXPECTED_SHA']:
         raise ValueError('Nightly platform preflight source SHA mismatch')
+    from scripts.build import nightly_admission
+    exact_dry_run = actual==nightly_admission.SOURCE and nightly_admission.enabled()
     checked = set()
     errors = []
     for target in plan('nightly')['selected']:
         pair = (target['platform'], target['arch'])
-        if pair[0] == 'windows' or pair in checked:
-            continue  # Windows uses the separate build_adapter gate directly before this step.
+        if pair in checked or (pair[0]=='windows' and not exact_dry_run):
+            continue  # Historical recipes keep their existing common Windows gate.
+        # The pinned candidate must review all nine architecture recipes
+        # before fetching Bridge/native dependencies.
         checked.add(pair)
         try:
             profile, _ = check(tree, *pair)
+            if exact_dry_run and pair==('windows','aarch64'):
+                from scripts.build import windows_arm64
+                windows_arm64.check(tree)
             if profile['runner'] != target['runner']:
                 raise ValueError('Canonical native runner mismatch')
             print('Nightly platform preflight: ' + '/'.join(pair) + ' PASS')

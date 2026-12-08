@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
+from unittest.mock import patch
 
 import yaml
 
@@ -32,6 +34,64 @@ def gate(fn):
     except ValueError as exc:
         return {'result': 'BLOCKED', 'reason': str(exc)}
     return {'result': 'PASS'}
+
+
+def simulate_dry_run_recipe_path(tree):
+    """Static real-source positive/negative integration, not a real dispatch.
+
+    Use an isolated synthetic event only inside this read-only process.
+    Never upload credentials, production configuration, or package evidence.
+    """
+    from scripts.build import nightly_admission as admission
+    from scripts.build import nightly_recipe_review as review
+    inputs=dict(release_mode='dry-run',expected_sha=SOURCE,official_run_id='123',
+                formal_source_sha='',force_retry='false',include_wayland='false')
+    with tempfile.TemporaryDirectory(prefix='nightly-diagnostic-event-') as td:
+        event=Path(td)/'event.json'
+        event.write_text(json.dumps({'inputs':inputs}))
+        env=dict(GITHUB_REPOSITORY=admission.REPOSITORY,GITHUB_REF='refs/heads/main',
+                 GITHUB_WORKFLOW_REF=admission.REPOSITORY+'/.github/workflows/nightly.yml@refs/heads/main',
+                 GITHUB_EVENT_NAME='workflow_dispatch',GITHUB_SHA='a'*40,GITHUB_RUN_ID='123',
+                 GITHUB_EVENT_PATH=str(event),BUILD_CHANNEL='nightly',RELEASE_MODE='dry-run',
+                 FORMAL_VALIDATION='false',UPSTREAM_EXPECTED_SHA=SOURCE,VARIANT='standard')
+        data=dict(upstream_sha=SOURCE,upstream_version='1.5.4',patchset='v4',official_run_id='123')
+        with patch.dict(os.environ,env):
+            require(admission.enabled(),'synthetic pinned dry-run rejected')
+            nightly.require_nightly_build_profile(data,allow_dry_run=True)
+            require(gate(lambda: nightly.require_nightly_build_profile(data))['result']=='BLOCKED',
+                    'dry-run can enter Draft source gate')
+            common=build_adapter.check(tree,channel='nightly')
+            require(common['nightly_dry_run_admitted'] is True and common['release_eligible'] is False,
+                    'common dry-run boundary drift')
+            recipes={}
+            for name,(_,runners) in review.PLATFORMS.items():
+                for arch,runner in runners.items():
+                    p,_=platform_adapter.check(tree,name,arch,channel='nightly')
+                    require(p.get('nightly_dry_run_admitted') is True and
+                            p.get('release_eligible') is False and p.get('stable_allowed') is False and
+                            p['runner']==runner,'dry-run native recipe boundary drift')
+                    require(gate(lambda: platform_adapter.check(tree,name,arch,channel='stable'))['result']=='BLOCKED',
+                            'Nightly recipe escaped into Stable')
+                    recipes[name+'-'+arch]={'result':'PASS','signature':p['signature'],'runner':runner}
+            win=windows_arm64.check(tree)
+            mac=macos_arm64.profile(tree)
+            require(win.get('nightly_dry_run_admitted') is True and mac.get('nightly_dry_run_admitted') is True,
+                    'dedicated ARM bridge dry-run not admitted')
+            nightly.preflight(tree)
+            require(gate(lambda: build_adapter.check(tree,channel='stable'))['result']=='BLOCKED',
+                    'common Nightly recipe escaped into Stable')
+            # The same actual source is rejected when the dispatch mode changes.
+            event.write_text(json.dumps({'inputs':dict(inputs,release_mode='draft')}))
+            require(not admission.enabled() and
+                    gate(lambda: build_adapter.check(tree,channel='nightly'))['result']=='BLOCKED' and
+                    gate(lambda: windows_arm64.check(tree))['result']=='BLOCKED' and
+                    gate(lambda: macos_arm64.profile(tree))['result']=='BLOCKED',
+                    'Draft context bypassed recipe admission')
+    return dict(result='STATIC_DRY_RUN_RECIPE_PATH_PASS',synthetic_event=True,
+                release_eligible=False,production_configuration='NOT_TESTED',
+                native_builds_executed=False,common_signature=common['signature'],
+                platforms=recipes,windows_arm64_bridge='PASS',macos_arm64_bridge='PASS',
+                draft_gate='BLOCKED',stable_gate='BLOCKED')
 
 
 def main():
@@ -105,6 +165,7 @@ def main():
     reviewed = nightly_recipe_review.inspect_source(tree)
     require(reviewed['result']=='RECIPE_REVIEW_PASS' and not reviewed['nightly_build_admitted'],
             'explicit Nightly recipe review boundary lost')
+    simulated=simulate_dry_run_recipe_path(tree)
     # Run the pinned upstream helper only on the isolated official checkout.
     # No build dependencies, production settings, secrets, signing, or packages.
     windows_arm64.locked_inputs(tree, SOURCE)
@@ -125,6 +186,7 @@ def main():
         'patchset': 'v4.2', 'patch_hashes': meta['hashes'], 'gates': gates,
         'platforms': platforms,
         'nightly_recipe_review': json.loads(json.dumps(reviewed)),
+        'synthetic_dry_run_recipe_path': simulated,
         'macos_arm64': {'observed_recipe': {k:mac_profile[k] for k in macos_arm64.POLICY_KEYS},
             'production_receipt_inputs':mac_inventory,'production_approved':False},
         'windows_arm64': {'observed_recipe': win, 'recipe_policy_match': win in win_policy,

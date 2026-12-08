@@ -42,7 +42,7 @@ jobs:
           python3 -m scripts.build.nightly_admission_contract
       - name: Prepare exact isolated source
         run: bash scripts/source/prepare.sh "$UPSTREAM_EXPECTED_SHA" .work/nightly-admission-audit/source
-      - name: Observe production gate denials and Flutter transform inventory
+      - name: Observe real gate denials and simulate pinned dry-run recipe path
         run: python3 -m scripts.validation.nightly_admission_audit .work/nightly-admission-audit/source --output .work/nightly-admission-audit/report.json
       - name: Preserve diagnostic report, never qualification
         if: always()
