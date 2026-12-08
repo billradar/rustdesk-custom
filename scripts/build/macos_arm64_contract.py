@@ -188,6 +188,47 @@ class MacArmContract(unittest.TestCase):
         self.assertTrue(mac.requires_receipt(dict(downgraded,platform_adapter_signature=self.p['signature']),old))
         self.assertTrue(mac.requires_receipt(dict(downgraded,build_toolchain={'flutter':'3.44.9'}),old))
 
+    def test_locked_production_inventory_is_not_admission(self):
+        from scripts.build import macos_arm64_ci as candidate
+        sha=mac.bridge_recipe.LOCKED_SOURCE
+        self.assertEqual(mac.production_transform_inputs(sha),mac.formal_transform_inputs(sha))
+        self.assertEqual(mac.production_transform_inputs('a'*40),mac.TRANSFORMS)
+        manifest=copy.deepcopy(self.manifest)
+        manifest.update(upstream_sha=sha,client_update_identity={'channel':'nightly'})
+        p=dict(self.p,**candidate.TOOLS)
+        p.update(candidate.BRIDGE_TOOLS)
+        p.update(signature='4d5e2bbd778390f6a81b66083c193e44b811eab887c5b21424815f1d68150bfc',
+                 bridge_signature='f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4',
+                 bridge_flutter='3.44.9',patch_sha256=mac.bridge_recipe.LOCKED_HELPER_SHA256)
+        manifest['files'][mac.bridge_recipe.PATCH]=p['patch_sha256']
+        names=mac.production_transform_inputs(sha)+mac.BRIDGE_FILES
+        for n in names:manifest['files'][n]='a'*64
+        # No new allowlist entry is introduced by inventory support.
+        with self.assertRaises(ValueError):mac.production_inputs(p,manifest)
+        with patch.object(mac,'approved',return_value=p):
+            self.assertEqual(mac.production_inputs(p,manifest),names)
+            for bad in (dict(p,ci_candidate_only=True),dict(p,release_eligible=False),
+                        dict(p,bridge_flutter='3.44.8'),dict(p,signature='0'*64)):
+                with self.assertRaises(ValueError):mac.production_inputs(bad,manifest)
+            for bad in (dict(manifest,formal_validation={}),
+                        dict(manifest,client_update_identity={'channel':'stable'})):
+                with self.assertRaises(ValueError):mac.production_inputs(p,bad)
+            info=dict(self.info,upstream_sha=sha,flutter=p['bridge_flutter'],patch_sha256=p['patch_sha256'])
+            r=dict(schema_version=1,profile=p,upstream_sha=sha,variant=manifest['variant'],
+                   source_manifest_sha256='f'*64,bridge=info,
+                   before={n:manifest['files'][n] for n in names},
+                   after={n:'b'*64 for n in names})
+            r['after'].update(info['files'])
+            self.assertEqual(mac.receipt_checks(r,manifest,'f'*64),p)
+            for name in mac.production_transform_inputs(sha):
+                bad=copy.deepcopy(r);bad['after'].pop(name)
+                with self.assertRaisesRegex(ValueError,'inventory mismatch'):
+                    mac.receipt_checks(bad,manifest,'f'*64)
+                bad=copy.deepcopy(r);bad['after'][name]=bad['before'][name]
+                with self.assertRaisesRegex(ValueError,'Incomplete Mac transformation'):
+                    mac.receipt_checks(bad,manifest,'f'*64)
+        self.assertTrue(mac.requires_receipt({'build_toolchain':{'flutter':'3.24.5'}},manifest))
+
     def test_unknown_recipe_reports_exact_field_differences_and_remains_blocked(self):
         mac.approved(self.p)
         changed=dict(self.p,flutter='3.45.0',runner='macos-27')

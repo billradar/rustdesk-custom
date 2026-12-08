@@ -92,6 +92,15 @@ def main():
         'windows_arm64': gate(lambda: windows_arm64.check(tree)),
         'wayland_drm_policy': gate(lambda: wayland.policy_for_tree(tree)),
     }
+    # Observe the exact Mac production inventory without allowing the CI
+    # recipe to acquire a production receipt or changing an approval list.
+    from scripts.build import macos_arm64_ci
+    mac_profile, _ = macos_arm64_ci.original(tree,reviewed_source=True)
+    mac_inventory = macos_arm64.production_transform_inputs(SOURCE)+macos_arm64.BRIDGE_FILES
+    require(mac_inventory==macos_arm64.formal_transform_inputs(SOURCE)+macos_arm64.BRIDGE_FILES,
+            'Mac production/CI transformation inventory mismatch')
+    gates['macos_arm64_production_recipe'] = gate(lambda: macos_arm64.check_profile(
+        tree,platform_adapter.inspect(tree,'macos','aarch64')[0]))
     # Run the pinned upstream helper only on the isolated official checkout.
     # No build dependencies, production settings, secrets, signing, or packages.
     windows_arm64.locked_inputs(tree, SOURCE)
@@ -106,6 +115,8 @@ def main():
         'run_id': os.environ.get('GITHUB_RUN_ID'), 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
         'patchset': 'v4.2', 'patch_hashes': meta['hashes'], 'gates': gates,
         'platforms': platforms,
+        'macos_arm64': {'observed_recipe': {k:mac_profile[k] for k in macos_arm64.POLICY_KEYS},
+            'production_receipt_inputs':mac_inventory,'production_approved':False},
         'windows_arm64': {'observed_recipe': win, 'recipe_policy_match': win in win_policy,
             'actual_transform_files': sorted(changed), 'expected_candidate_transform_files': sorted(expected),
             'missing_from_production_receipt': sorted(changed - set(windows_arm64.transform_inputs(SOURCE))),
