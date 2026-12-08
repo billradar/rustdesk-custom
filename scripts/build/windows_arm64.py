@@ -71,7 +71,10 @@ def check(tree):
     # Preserve historical Stable approval; Nightly selects its own channel.
     p, identity = inspect(tree,channel='nightly') if os.environ.get('BUILD_CHANNEL')=='nightly' else inspect(tree)
     approved = json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
-    if identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
+    if p.get('nightly_dry_run_admitted'):
+        from scripts.build import nightly_admission
+        nightly_admission.windows_identity(identity,source_sha(tree))
+    elif identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
     if p['runner']!='windows-11-arm' or p['target']!='aarch64-pc-windows-msvc' or p['triplet']!='arm64-windows-static':
         raise ValueError('Native Windows ARM64 recipe required')
     # Legacy approved recipes can be reconstructed in a non-Git scratch tree.
@@ -185,7 +188,13 @@ def validate_receipt(folder, info):
         raise ValueError('ARM package/source receipt mismatch')
     identity={k:r['profile'][k] for k in ('signature','runner','target','triplet','flutter','bridge_flutter','patch_sha256')}
     approved=json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
-    if identity not in approved: raise ValueError('Unreviewed packaged ARM recipe')
+    if info['upstream_sha']==LOCKED_SOURCE:
+        from scripts.build import nightly_admission
+        nightly_admission.validate_manifest(m,info)
+        nightly_admission.windows_identity(identity,info['upstream_sha'])
+        if r['profile'].get('nightly_dry_run_admitted') is not True or r['profile'].get('release_eligible') is not False:
+            raise ValueError('Locked Windows package lacks dry-run admission')
+    elif identity not in approved: raise ValueError('Unreviewed packaged ARM recipe')
     for k,v in {'upstream_sha':info['upstream_sha'],'custom_sha':info['custom_repository_sha'],
                 'workflow_run':str(info['workflow_run']),'flutter':r['profile']['bridge_flutter'],
                 'patch_sha256':r['profile']['patch_sha256']}.items():

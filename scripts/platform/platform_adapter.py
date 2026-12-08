@@ -85,10 +85,14 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
  p,j=inspect(tree,platform,arch);known=json.loads((ROOT/'metadata/platform/adapter-profiles.json').read_text())
  if p['official_disabled']:raise ValueError('BUILD_COMPAT: official job is disabled')
  if p['signature'] not in known['approved'].get(platform,[]):
-  if channel!='ci' and not recipe_review:
+  from scripts.build import nightly_admission
+  dry_run=channel=='nightly' and not recipe_review and nightly_admission.enabled()
+  if channel!='ci' and not recipe_review and not dry_run:
    raise ValueError('BUILD_COMPAT: unreviewed official '+platform+' build interface; observed signature='+p['signature'])
   p=_ci_platform_candidate(tree,p,platform,arch)
-  if formal_worker:
+  if dry_run:
+   p=nightly_admission.platform(p,platform,arch)
+  elif formal_worker:
    from scripts.build.formal_validation import platform_profile
    p=platform_profile(p,platform,arch)
   elif recipe_review:

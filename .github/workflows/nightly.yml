@@ -107,6 +107,7 @@ jobs:
       run: python3 -m scripts.release.nightly_contract
     - id: resolve
       env:
+        RELEASE_MODE: ${{ inputs.release_mode }}
         GH_TOKEN: ${{ github.token }}
         INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
         NIGHTLY_DISPLAY_LABEL: ${{ inputs.display_label || '' }}

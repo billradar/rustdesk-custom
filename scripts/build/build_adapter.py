@@ -96,13 +96,17 @@ def check(tree,channel='stable',*,recipe_review=False):
     known=json.loads((ROOT/'metadata/build/adapter-profiles.json').read_text())
     approved=next((p for p in known['profiles'] if p['signature']==profile['signature']),None)
     if approved is None:
-        if channel!='ci' and not recipe_review:
+        from scripts.build import nightly_admission
+        dry_run=channel=='nightly' and not recipe_review and nightly_admission.enabled()
+        if channel!='ci' and not recipe_review and not dry_run:
             raise ValueError('BUILD_COMPATIBILITY=FAIL: unknown critical official Windows/bridge/build interface; review in staging')
         candidate=_ci_candidate(tree,profile)
         profile.update(reviewed_profile=candidate['id'],ci_candidate_only=True,
                        stable_allowed=False,candidate_source_sha=candidate['source_sha'],
                        adapter_review_status='CI_CANDIDATE_NOT_RELEASE_APPROVED')
-        if recipe_review:
+        if dry_run:
+            profile=nightly_admission.common(candidate,profile)
+        elif recipe_review:
             if channel=='nightly':
                 from scripts.build.nightly_recipe_review import common
                 profile=common(candidate,profile)

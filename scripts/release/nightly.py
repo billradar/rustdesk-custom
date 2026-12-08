@@ -199,7 +199,7 @@ def discover(run_id='', allow_retired_skip=False):
                 sos_patch_hash=patch_hash('sos', selection['selected']))
 
 
-def require_nightly_build_profile(data):
+def require_nightly_build_profile(data, *, allow_dry_run=False):
     """Re-evaluate the canonical Profile at every Nightly build/release entrypoint.
 
     Compatibility-only selections are valid for read-only CI checks, never
@@ -213,7 +213,13 @@ def require_nightly_build_profile(data):
     if data.get('patchset') != selection['selected']:
         raise ValueError('Nightly patchset differs from selected Patch Profile')
     if selection['compatibility_test_only']:
-        raise ValueError('Compatibility-test-only Patch Profile cannot enter a Nightly build or Draft')
+        from scripts.build import nightly_admission
+        if not (allow_dry_run and sha==nightly_admission.SOURCE and
+                selection['source_match'] and nightly_admission.enabled()):
+            raise ValueError('Compatibility-test-only Patch Profile cannot enter a Nightly build or Draft')
+        official=nightly_admission.require_context(sha)
+        if data.get('official_run_id') is not None and str(data['official_run_id'])!=official:
+            raise ValueError('Nightly dry-run official run identity mismatch')
     for key in ('profile', 'fallback', 'source_match', 'compatibility_test_only', 'stable_allowed'):
         if key in data and data[key] != selection[key]:
             raise ValueError('Nightly discovery Patch Profile policy mismatch: ' + key)
@@ -255,6 +261,9 @@ def require_router_source_authority(run_id):
     """
     if not run_id:
         return
+    from scripts.build import nightly_admission
+    if nightly_admission.enabled() and str(run_id)==nightly_admission.require_context(nightly_admission.SOURCE):
+        return  # Exact, pinned main dry-run; never permission to refresh a Draft.
     if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
             or os.environ.get('GITHUB_ACTOR') != 'github-actions[bot]'):
         raise ValueError(
@@ -478,7 +487,7 @@ def dedup():
         raise ValueError('Invalid Nightly dedup configuration')
     require_nightly_build_profile(dict(upstream_version=os.environ['UPSTREAM_VERSION'],
                                       upstream_sha=os.environ.get('UPSTREAM_EXPECTED_SHA', ''),
-                                      patchset=os.environ['PATCHSET']))
+                                      patchset=os.environ['PATCHSET']),allow_dry_run=mode=='dry-run')
     generation = require_reviewed_wayland_generation(os.environ['UPSTREAM_EXPECTED_SHA'])
     if generation == 'UNIFIED' and wayland != 'false':
         raise ValueError('Unified Wayland source cannot schedule a separate lane')
@@ -643,7 +652,8 @@ def aggregate(root, discovery):
                     upstream_repository=OFFICIAL)
     if any(data.get(k) != v for k, v in required.items()):
         raise ValueError('Nightly discovery identity mismatch')
-    require_nightly_build_profile(data)
+    mode = os.environ.get('RELEASE_MODE', 'dry-run')
+    require_nightly_build_profile(data,allow_dry_run=mode=='dry-run')
     generation = require_reviewed_wayland_generation(data['upstream_sha'])
     if generation == 'UNIFIED' and (data.get('wayland_generation') != generation
             or data.get('separate_wayland') is not False
@@ -669,6 +679,9 @@ def aggregate(root, discovery):
             raise ValueError('Nightly artifacts must be from this exact run')
         if info.get('upstream_tag'):
             raise ValueError('Nightly must not claim a Stable tag')
+        from scripts.build import nightly_admission
+        if data['upstream_sha']==nightly_admission.SOURCE:
+            nightly_admission.validate_manifest(json.loads((p.parent/'source-manifest.json').read_text()),info)
     android = [i for i in infos if i.get('platform') == 'android']
     signed = len(android) == 3 and all(i.get('signed_status') == 'PRODUCTION SIGNED / IDENTITY VERIFIED' and i.get('signing_identity_verified') is True and {2, 3}.issubset(set(i.get('signing_schemes', []))) for i in android)
     if mode == 'draft' and signing_required and not signed:
@@ -926,7 +939,7 @@ def main(argv=None):
                 save(data)
                 raise
             try:
-                require_nightly_build_profile(data)
+                require_nightly_build_profile(data,allow_dry_run=os.environ.get('RELEASE_MODE')=='dry-run')
             except ValueError as error:
                 data['dedup_state'] = 'PROFILE_REJECTED'
                 data['skip_reason'] = str(error)

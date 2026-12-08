@@ -57,6 +57,10 @@ def policy():
 
 
 def approved(profile):
+    if profile.get('signature')==LOCKED_PLATFORM_SIGNATURE:
+        from scripts.build import nightly_admission
+        nightly_admission.mac_identity(profile)
+        return profile
     approved_profiles=policy()['profiles']
     identity={key:profile.get(key) for key in POLICY_KEYS}
     if identity not in approved_profiles:
@@ -115,8 +119,8 @@ def locked_production_profile(p):
             p.get('ci_candidate_only') is True and p.get('stable_allowed') is False,
             'locked Mac recipe requires exact Nightly production context')
     approved(p)
-    return dict(p,ci_candidate_only=False,
-                platform_review_status='NIGHTLY_PRODUCTION_RECIPE')
+    return dict(p,ci_candidate_only=False,nightly_dry_run_admitted=True,
+                release_eligible=False,platform_review_status='NIGHTLY_DRY_RUN_RECIPE')
 
 
 def check_profile(tree, profile):
@@ -149,7 +153,9 @@ def production_inputs(profile, manifest):
     approved(profile)
     require('formal_validation' not in manifest and
             not profile.get('ci_candidate_only') and
-            profile.get('release_eligible') is not False,
+            (profile.get('release_eligible') is not False or
+             (profile.get('nightly_dry_run_admitted') is True and
+              manifest.get('upstream_sha')==bridge_recipe.LOCKED_SOURCE)),
             'CI or formal Mac recipe cannot acquire production receipt')
     sha=manifest['upstream_sha']
     if sha == bridge_recipe.LOCKED_SOURCE:
@@ -454,6 +460,11 @@ def requires_receipt(info, manifest):
 def validate_receipt(folder, info):
     folder=Path(folder);manifest=read(folder/'source-manifest.json')
     p=receipt_checks(read(folder/RECEIPT),manifest,sha(folder/'source-manifest.json'))
+    if manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+        from scripts.build import nightly_admission
+        nightly_admission.validate_manifest(manifest,info)
+        require(p.get('nightly_dry_run_admitted') is True and p.get('release_eligible') is False,
+                'Locked Mac package lacks dry-run admission')
     require(info['platform']=='macos' and info['architecture']=='aarch64'
             and info.get('macos_flutter344') is True and info['variant']==manifest['variant']
             and info['upstream_sha']==manifest['upstream_sha']
