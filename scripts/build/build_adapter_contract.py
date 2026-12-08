@@ -86,7 +86,7 @@ class AdapterContract(unittest.TestCase):
                 self.assertEqual(profile['adapter_review_status'],'CI_CANDIDATE_NOT_RELEASE_APPROVED')
                 self.assertTrue(profile['ci_candidate_only'])
                 self.assertFalse(profile['stable_allowed'])
-                for channel in ('stable',None):
+                for channel in ('stable','nightly',None):
                     with self.assertRaisesRegex(ValueError,'unknown critical'):
                         if channel:adapter.check(self.source,channel=channel)
                         else:adapter.check(self.source)
@@ -100,8 +100,16 @@ class AdapterContract(unittest.TestCase):
                 with patch.object(adapter,'_official_sha',return_value='c'*40):
                     with self.assertRaisesRegex(ValueError,'candidate drift'):
                         adapter.check(self.source,channel='ci')
-            with self.assertRaisesRegex(ValueError,'invalid adapter channel'):
+            # Nightly is a recognized channel, not blanket permission for CI candidates.
+            with self.assertRaisesRegex(ValueError,'unknown critical'):
                 adapter.check(self.source,channel='nightly')
+            with self.assertRaisesRegex(ValueError,'invalid adapter channel'):
+                adapter.check(self.source,channel='unknown')
+            candidates.write_text(json.dumps(
+                {'schema':'build-adapter-ci-candidates-v1','candidates':[candidate]}))
+            with patch.object(adapter,'_official_sha',return_value='c'*40):
+                with self.assertRaisesRegex(ValueError,'exact reviewed source required'):
+                    adapter.check(self.source,channel='nightly',recipe_review=True)
 
     def test_real_ci_candidate_manifest_is_not_stable_approved(self):
         manifest=json.loads((adapter.ROOT/'metadata/build/adapter-ci-candidates.json').read_text())
