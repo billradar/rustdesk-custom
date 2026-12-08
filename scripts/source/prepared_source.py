@@ -58,8 +58,13 @@ def verify_tree(tree,variant,sha,patchset,custom_sha,run_id,*,formal_validation=
     verify_about_identity(tree)
     contracts(tree,variant,patchset)
     from scripts.build.formal_validation import build_profile
-    profile=build_profile(tree,sha) if formal_validation else check(tree)
-    if formal_validation and profile['signature']!=manifest['build_adapter_signature']:
+    if not formal_validation and (update_identity['channel']=='nightly' or os.environ.get('BUILD_CHANNEL')=='nightly'):
+        if update_identity['channel']!='nightly' or os.environ.get('BUILD_CHANNEL')!='nightly':
+            raise ValueError('Prepared Nightly worker channel mismatch')
+        profile=check(tree,channel='nightly')
+    else:
+        profile=build_profile(tree,sha) if formal_validation else check(tree)
+    if (formal_validation or update_identity['channel']=='nightly') and profile['signature']!=manifest['build_adapter_signature']:
         raise ValueError('Formal prepared source build signature mismatch')
     return manifest
 
@@ -101,7 +106,8 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False):
         formal_marker=context(sha)
         if name!='v4':raise ValueError('Formal validation requires v4')
     from scripts.build.formal_validation import build_profile
-    profile=build_profile(base,sha) if formal_validation else check(base)
+    profile=(build_profile(base,sha) if formal_validation else
+             check(base,channel='nightly') if os.environ.get('BUILD_CHANNEL')=='nightly' else check(base))
     from scripts.upstream.patchsets import require_selection
     require_selection(profile['upstream_version'], name, os.environ['BUILD_CHANNEL'], source_sha=sha)
     os.environ['PATCHSET']=name

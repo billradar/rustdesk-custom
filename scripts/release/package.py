@@ -228,7 +228,14 @@ elif command == 'package':
             if profile['signature']!=manifest['build_adapter_signature']:
                 raise ValueError('Formal Windows build adapter signature mismatch')
         else:
-            profile = check(tree)
+            if info['channel']=='nightly':
+                if manifest.get('client_update_identity',{}).get('channel')!='nightly':
+                    raise ValueError('Windows Nightly package source channel mismatch')
+                profile=check(tree,channel='nightly')
+                if profile['signature']!=manifest['build_adapter_signature']:
+                    raise ValueError('Windows Nightly build adapter signature mismatch')
+            else:
+                profile=check(tree)
         if WINDOWS_ARCH=='aarch64':
             if 'formal_validation' in manifest:
                 from scripts.build.windows_arm64_fixture import verify, RECEIPT

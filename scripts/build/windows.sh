@@ -66,6 +66,10 @@ if [[ "${WINDOWS_ARCH:-x86_64}" == aarch64 ]]; then
         python3 -m scripts.build.windows_arm64_fixture verify "$workspace"
     else
         python3 -m scripts.build.windows_arm64 transform "$workspace" --bridge "${RUSTDESK_ARM64_BRIDGE_DIR:?Dedicated ARM64 bridge required}"
+        if [[ "${BUILD_CHANNEL:-stable}" == nightly && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
+            (cd "$workspace/flutter" && flutter pub get --enforce-lockfile)
+            python3 -m scripts.build.windows_arm64 verify "$workspace"
+        fi
     fi
 fi
 pushd "$workspace" >/dev/null
@@ -75,6 +79,9 @@ if [[ "${BUILD_CHANNEL:-stable}" == ci && "${WINDOWS_ARCH:-x86_64}" == aarch64 ]
     # Return to the repository root for isolated fixture context checks.
     popd >/dev/null
     python3 -m scripts.build.windows_arm64_fixture build "$workspace"
+elif [[ "${BUILD_CHANNEL:-stable}" == nightly && "${WINDOWS_ARCH:-x86_64}" == aarch64 && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
+    popd >/dev/null
+    python3 -m scripts.build.windows_arm64 build-locked "$workspace"
 else
     python3 build.py "${flags[@]}"
     popd >/dev/null

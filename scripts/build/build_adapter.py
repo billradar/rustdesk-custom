@@ -118,7 +118,7 @@ def check(tree,channel='stable',*,recipe_review=False):
     return profile
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('tree',type=Path);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--channel',choices=('ci','stable','nightly'),default='stable')
+    parser=argparse.ArgumentParser();parser.add_argument('tree',type=Path);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--channel',choices=('ci','stable','nightly'),default='nightly' if os.environ.get('BUILD_CHANNEL')=='nightly' else 'stable')
     parser.add_argument('--recipe-review',action='store_true',help='Explicit formal recipe inspection, not release authorization')
     args=parser.parse_args()
     args.output.parent.mkdir(parents=True,exist_ok=True)

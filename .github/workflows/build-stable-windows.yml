@@ -22,6 +22,8 @@ permissions:
 jobs:
   windows-helper:
     name: Build shared Windows helper
+    env:
+      BUILD_CHANNEL: ${{ inputs.channel }}
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -274,6 +276,7 @@ jobs:
     timeout-minutes: 60
     env:
       UPSTREAM_EXPECTED_SHA: ${{ inputs.upstream_sha }}
+      BUILD_CHANNEL: ${{ inputs.channel }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:

@@ -118,6 +118,42 @@ class WindowsArm64InventoryContract(unittest.TestCase):
             finally:
                 os.chdir(original_cwd)
 
+    def test_production_locked_build_uses_separate_receipt_and_gate(self):
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from scripts.build import windows_arm64_native as native
+        with tempfile.TemporaryDirectory() as tmp:
+            tree=Path(tmp)
+            manifest=dict(upstream_sha=arm.LOCKED_SOURCE,custom_repository_sha='b'*40,
+                          prepare_workflow_run='123',client_update_identity={'channel':'nightly'})
+            (tree/'source-manifest.json').write_text(json.dumps(manifest))
+            (tree/'windows-arm64-transform.json').write_text(json.dumps({'after':{'x':'a'*64}}))
+            env=dict(BUILD_CHANNEL='nightly',BUILD_CONFIGURATION='PRODUCTION',RUNNER_OS='Windows',
+                     RUNNER_ARCH='ARM64',WINDOWS_ARCH='aarch64',UPSTREAM_EXPECTED_SHA=arm.LOCKED_SOURCE,
+                     GITHUB_SHA='b'*40,GITHUB_RUN_ID='123')
+            with patch.dict(os.environ,env,clear=True), \
+                    patch.object(arm,'verify_transform') as gate,patch.object(native,'build') as build:
+                arm.build_locked(tree)
+                self.assertEqual(gate.call_count,2)
+                build.assert_called_once_with(tree.resolve(),manifest,{'x':'a'*64})
+                for key,value in [('BUILD_CHANNEL','stable'),('BUILD_CONFIGURATION','TEST ONLY'),
+                                  ('RUNNER_ARCH','X64'),('GITHUB_RUN_ID','124')]:
+                    with patch.dict(os.environ,{key:value}),self.assertRaises(ValueError):
+                        arm.build_locked(tree)
+                (tree/'source-manifest.json').write_text(json.dumps(dict(manifest,formal_validation={})))
+                with self.assertRaises(ValueError):
+                    arm.build_locked(tree)
+                self.assertEqual(build.call_count,1)
+            (tree/'source-manifest.json').write_text(json.dumps(manifest))
+            with patch.dict(os.environ,env,clear=True), \
+                    patch.object(arm,'verify_transform',side_effect=ValueError('recipe denied')), \
+                    patch.object(native,'build') as build:
+                with self.assertRaisesRegex(ValueError,'recipe denied'):
+                    arm.build_locked(tree)
+                build.assert_not_called()
+
     def test_legacy_inventory_is_not_silently_expanded(self):
         sha = 'f'*40
         self.assertEqual(arm.transform_inputs(sha), arm.TRANSFORMS)

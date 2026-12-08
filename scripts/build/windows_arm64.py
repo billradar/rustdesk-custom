@@ -68,7 +68,8 @@ def inspect(tree, *, channel='stable'):
     return p, identity
 
 def check(tree):
-    p, identity = inspect(tree)
+    # Preserve historical Stable approval; Nightly selects its own channel.
+    p, identity = inspect(tree,channel='nightly') if os.environ.get('BUILD_CHANNEL')=='nightly' else inspect(tree)
     approved = json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
     if identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
     if p['runner']!='windows-11-arm' or p['target']!='aarch64-pc-windows-msvc' or p['triplet']!='arm64-windows-static':
@@ -153,6 +154,29 @@ def verify_transform(tree):
         if r['after'][n]!=r['bridge']['files'][n]: raise ValueError('ARM bridge/source mismatch')
     return p
 
+def build_locked(tree):
+    """Production wrapper for the exact native sequence already exercised by CI."""
+    tree=Path(tree).resolve()
+    manifest=json.loads((tree/'source-manifest.json').read_text())
+    if (os.environ.get('BUILD_CHANNEL')!='nightly'
+            or os.environ.get('BUILD_CONFIGURATION')!='PRODUCTION'
+            or os.environ.get('RUNNER_OS')!='Windows' or os.environ.get('RUNNER_ARCH')!='ARM64'
+            or os.environ.get('WINDOWS_ARCH')!='aarch64'
+            or manifest.get('upstream_sha')!=LOCKED_SOURCE
+            or os.environ.get('UPSTREAM_EXPECTED_SHA')!=LOCKED_SOURCE
+            or manifest.get('custom_repository_sha')!=os.environ.get('GITHUB_SHA')
+            or str(manifest.get('prepare_workflow_run'))!=os.environ.get('GITHUB_RUN_ID')
+            or manifest.get('client_update_identity',{}).get('channel')!='nightly'
+            or 'formal_validation' in manifest):
+        raise ValueError('ARM64 locked production worker context mismatch')
+    # Do not substitute the CI fixture receipt or grant a recipe approval here.
+    verify_transform(tree)
+    receipt=json.loads((tree/'windows-arm64-transform.json').read_text())
+    from scripts.build import windows_arm64_native
+    windows_arm64_native.build(tree,manifest,receipt['after'])
+    verify_transform(tree)
+
+
 def validate_receipt(folder, info):
     """Revalidate the ARM build's immutable transformation evidence at fan-in."""
     r=json.loads((folder/'windows-arm64-transform.json').read_text())
@@ -177,10 +201,11 @@ def validate_receipt(folder, info):
         raise ValueError('ARM native engine checksum mismatch')
 
 if __name__=='__main__':
-    a=argparse.ArgumentParser();a.add_argument('mode',choices=['profile','bridge-info','transform','verify']);a.add_argument('tree',type=Path);a.add_argument('--bridge',type=Path);a=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('mode',choices=['profile','bridge-info','transform','verify','build-locked']);a.add_argument('tree',type=Path);a.add_argument('--bridge',type=Path);a=a.parse_args()
     if a.mode=='bridge-info': bridge_info(a.tree)
     elif a.mode=='transform': transform(a.tree,a.bridge)
     elif a.mode=='verify': verify_transform(a.tree)
+    elif a.mode=='build-locked': build_locked(a.tree)
     else:
         p=check(a.tree)
         if os.environ.get('GITHUB_OUTPUT'):
