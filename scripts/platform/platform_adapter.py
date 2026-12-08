@@ -92,11 +92,20 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
    from scripts.build.formal_validation import platform_profile
    p=platform_profile(p,platform,arch)
   elif recipe_review:
-   from scripts.build.recipe_admission import check_platform
-   p=check_platform(p,platform,arch)
- else:p['ci_candidate_only']=False
+   if channel=='nightly':
+    from scripts.build.nightly_recipe_review import platform as review_platform
+    p=review_platform(p,platform,arch)
+   else:
+    from scripts.build.recipe_admission import check_platform
+    p=check_platform(p,platform,arch)
+ else:
+  if recipe_review and channel=='nightly':raise ValueError('Nightly exact-source review requires the candidate recipe')
+  p['ci_candidate_only']=False
  if platform=='macos' and arch=='aarch64' and p['tools'].get('FLUTTER_MACOS_ARM_VERSION'):
-  if formal_worker or (recipe_review and p.get('production_recipe_approved')):
+  if recipe_review and channel=='nightly':
+   from scripts.build.macos_arm64_ci import check_profile
+   p=check_profile(tree,p)
+  elif formal_worker or (recipe_review and p.get('production_recipe_approved')):
    from scripts.build.macos_arm64 import review_profile
    p=review_profile(tree,p)
   else:

@@ -101,6 +101,10 @@ def main():
             'Mac production/CI transformation inventory mismatch')
     gates['macos_arm64_production_recipe'] = gate(lambda: macos_arm64.check_profile(
         tree,platform_adapter.inspect(tree,'macos','aarch64')[0]))
+    from scripts.build import nightly_recipe_review
+    reviewed = nightly_recipe_review.inspect_source(tree)
+    require(reviewed['result']=='RECIPE_REVIEW_PASS' and not reviewed['nightly_build_admitted'],
+            'explicit Nightly recipe review boundary lost')
     # Run the pinned upstream helper only on the isolated official checkout.
     # No build dependencies, production settings, secrets, signing, or packages.
     windows_arm64.locked_inputs(tree, SOURCE)
@@ -115,6 +119,7 @@ def main():
         'run_id': os.environ.get('GITHUB_RUN_ID'), 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
         'patchset': 'v4.2', 'patch_hashes': meta['hashes'], 'gates': gates,
         'platforms': platforms,
+        'nightly_recipe_review': json.loads(json.dumps(reviewed)),
         'macos_arm64': {'observed_recipe': {k:mac_profile[k] for k in macos_arm64.POLICY_KEYS},
             'production_receipt_inputs':mac_inventory,'production_approved':False},
         'windows_arm64': {'observed_recipe': win, 'recipe_policy_match': win in win_policy,

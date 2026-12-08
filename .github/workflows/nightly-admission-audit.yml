@@ -7,6 +7,9 @@ name: Nightly 1.5.4 admission audit (read only)
       - 'scripts/validation/nightly_admission_audit.py'
       - 'scripts/build/windows_arm64*.py'
       - 'scripts/build/macos_arm64.py'
+      - 'scripts/build/build_adapter.py'
+      - 'scripts/build/nightly_recipe_review*.py'
+      - 'metadata/patch-profiles.json'
       - 'scripts/platform/unified_drm*.py'
       - 'scripts/platform/platform_adapter.py'
       - 'scripts/build/linux*.py'
@@ -32,6 +35,7 @@ jobs:
         run: |
           python3 -m scripts.build.windows_arm64_inventory_contract
           python3 -m scripts.platform.unified_drm_contract
+          python3 -m scripts.build.nightly_recipe_review_contract
       - name: Prepare exact isolated source
         run: bash scripts/source/prepare.sh "$UPSTREAM_EXPECTED_SHA" .work/nightly-admission-audit/source
       - name: Observe production gate denials and Flutter transform inventory
