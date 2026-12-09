@@ -64,7 +64,7 @@ class HandoffContract(unittest.TestCase):
             self.assertEqual(self.validate(self.receipt),self.plan)
             for key, value in [('decision','BLOCKED'),('release_eligible',True),
                                ('dispatch_enabled',True),('nightly_build_admitted',True),
-                               ('workflow_run_attempt','1'),('upstream_sha','f'*40')]:
+                               ('workflow_run_attempt','1'),('upstream_sha','f'*40)]:
                 with self.subTest(key=key), self.assertRaises(ValueError):
                     self.validate(dict(self.receipt, **{key:value}))
             altered=copy.deepcopy(self.receipt)
