@@ -62,6 +62,11 @@ jobs:
         PY
     - name: Fetch exact official release source and submodules
       run: bash scripts/source/prepare.sh 1.5.5 .work/stable-155-probe
+    - name: Install reviewed workflow parser
+      run: python3 -m pip install -r requirements.txt
+    - name: Reuse reviewed 1.5.4 recipe and calculate 1.5.5 interface signatures
+      if: matrix.variant == 'standard'
+      run: python3 -m scripts.validation.stable_155_delta review .work/stable-155-probe .work/stable-155-interface.json
     - name: Check and apply all variant patches sequentially
       run: bash scripts/source/apply_patches.sh .work/stable-155-probe "$VARIANT"
     - name: Record applied source and submodule diff checks
@@ -69,6 +74,17 @@ jobs:
         git -C .work/stable-155-probe diff --check
         git -C .work/stable-155-probe/libs/hbb_common diff --check
         printf '%s\n' 'Stable 1.5.5 patch application only: PASS (no build or release authority)'
+    - name: Exercise reviewed Flutter 3.44 transforms on patched variant
+      run: python3 -m scripts.validation.stable_155_delta transform .work/stable-155-probe .work/stable-155-transform.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: stable-155-delta-${{ matrix.variant }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: |
+          .work/stable-155-interface.json
+          .work/stable-155-transform.json
+        if-no-files-found: warn
+        retention-days: 14
   nightly-v4-candidate:
     name: Nightly v4 candidate compatibility (no publication)
     if: github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository
