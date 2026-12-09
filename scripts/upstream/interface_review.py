@@ -66,6 +66,20 @@ def collect(source, upstream_sha, out, channel='ci'):
     build_known=bool(profile and any(p['signature']==profile['signature'] for p in known))
     if build_known and not platform_unknown:
         output('review_needed','false');return None
+    # A reviewed CI family can avoid repeating static interface reports on
+    # every compatible HEAD. This does not grant native or release admission.
+    if channel == 'ci' and profile and profile.get('upstream_version'):
+        from scripts.build.ci_recipe_family import match
+        try:
+            family = match(source, profile, upstream_sha, ROOT)
+        except ValueError as exc:
+            print('CI interface family not reusable: ' + str(exc))
+            family = None
+        if family is not None:
+            print('Reviewed CI interface family matched: ' + family['id'] +
+                  '; native worker and release admission remain separate')
+            output('review_needed','false')
+            return None
     base=known[-1]
     # Public diagnostics only; the read job never loads production configuration.
     packet={'schema':SCHEMA,'approval':'REQUIRED / NOT APPROVED','upstream_repository':'rustdesk/rustdesk',
