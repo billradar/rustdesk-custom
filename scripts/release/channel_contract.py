@@ -359,7 +359,7 @@ class ChannelPolicyTests(unittest.TestCase):
             self.assertNotIn('other_platforms_only',jobs[name].get('with',{}))
             self.assertNotIn('android_only',jobs[name].get('with',{}))
         self.assertEqual(jobs['draft']['needs'],'aggregate')
-        self.assertEqual(jobs['aggregate']['needs'],['resolve','draft-preflight','windows-build','platforms-build','android-build','android-sign','wayland-build'])
+        self.assertEqual(jobs['aggregate']['needs'],['resolve','draft-preflight','windows-build','platforms-build','android-build','android-sign'])
         self.assertIn('--discovery-only',next(s for s in jobs['resolve']['steps'] if s.get('id')=='resolve')['run'])
         for name in ('windows-build','platforms-build','android-build','android-sign','aggregate','draft'):
             self.assertNotIn('qualification',str(jobs[name].get('needs',[])))
@@ -373,7 +373,7 @@ class ChannelPolicyTests(unittest.TestCase):
         tag=yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())
         self.assertIn('inputs.upstream_ref',tag['concurrency']['group'])
         inputs=tag['on']
-        self.assertEqual(set(inputs['workflow_dispatch']['inputs']), {'upstream_ref', 'release_mode', 'include_wayland', 'force_retry', 'formal_source_sha'})
+        self.assertEqual(set(inputs['workflow_dispatch']['inputs']), {'upstream_ref', 'release_mode', 'force_retry', 'formal_source_sha'})
         formal = inputs['workflow_dispatch']['inputs']['formal_source_sha']
         self.assertEqual(formal['type'], 'string')
         self.assertEqual(formal['default'], '')
@@ -384,7 +384,7 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertNotIn('secrets', tag['jobs']['formal-dry-run'])
         self.assertEqual(inputs['workflow_dispatch']['inputs']['force_retry']['type'], 'boolean')
         self.assertIs(inputs['workflow_dispatch']['inputs']['force_retry']['default'], False)
-        self.assertIn('inputs.include_wayland',tag['concurrency']['group'])
+        self.assertNotIn('inputs.include_wayland',tag['concurrency']['group'])
         self.assertFalse(tag['concurrency']['cancel-in-progress'])
         ci=yaml.safe_load((ROOT/'.github/workflows/ci.yml').read_text())
         concurrency=ci['concurrency']
@@ -416,13 +416,13 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertNotIn('workflow run ci.yml',router)
         self.assertIn("'gh', 'workflow', 'run', WORKFLOW",router)
         self.assertIn("'release_mode=draft'",router)
-        self.assertIn("'include_wayland=true'",router)
+        self.assertNotIn("'include_wayland=true'",router)
         self.assertIn('release_preflight(data)',router)
         self.assertNotIn("row.get('head_sha') == custom_sha",router)
         self.assertNotIn('latest_completed_version()',router)
         self.assertNotIn("version_tuple(data['version']) <= version_tuple(completed_version)",router)
         self.assertIn("lite_identity(data['upstream_sha']",router)
-        self.assertIn('wayland=${{ inputs.include_wayland',tag)
+        self.assertIn('wayland=false',tag)
         self.assertNotIn('compat-check.yml',tag)
         self.assertNotIn('verify_source.py',tag)
         # Verify the actual SHA handoff, not merely the human-facing step name.

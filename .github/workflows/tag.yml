@@ -1,5 +1,5 @@
 name: Stable Release Pipeline
-run-name: Stable ${{ inputs.upstream_ref || 'latest' }} / ${{ inputs.release_mode }} / wayland=${{ inputs.include_wayland && 'true' || 'false' }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
+run-name: Stable ${{ inputs.upstream_ref || 'latest' }} / ${{ inputs.release_mode }} / wayland=false / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
 env:
   PYTHONPATH: .
 'on':
@@ -9,10 +9,6 @@ env:
         type: string
         default: ''
         description: Explicit non-release v4 source SHA; requires dry-run, no Wayland, non-main branch
-      include_wayland:
-        type: boolean
-        default: true
-        description: Build all four experimental Wayland DEBs and include validated packages
       force_retry:
         type: boolean
         default: false
@@ -32,7 +28,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: stable-${{ inputs.upstream_ref || 'latest' }}-${{ inputs.include_wayland && 'wayland' || 'no-wayland' }}-${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
+  group: stable-${{ inputs.upstream_ref || 'latest' }}-${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
   cancel-in-progress: false
 
 jobs:
@@ -46,7 +42,7 @@ jobs:
       FORMAL_ENTRY_CHANNEL: stable
       FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}
       RELEASE_MODE: ${{ inputs.release_mode }}
-      INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+      INCLUDE_WAYLAND: 'false'
       FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
       REQUESTED_REF: ${{ inputs.upstream_ref }}
     steps:
@@ -124,7 +120,7 @@ jobs:
     - id: lock
       name: Automatically freeze Stable build identity
       env:
-        INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+        INCLUDE_WAYLAND: 'false'
         ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
         SELECTED_PATCHSET: ${{ steps.patchset.outputs.patchset }}
       run: python3 -m scripts.release.stable_lock create --discovery .work/channel.json --patchset "$SELECTED_PATCHSET"
@@ -173,7 +169,7 @@ jobs:
     - id: gate
       name: Verify locked identity before release preflight
       env:
-        INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+        INCLUDE_WAYLAND: 'false'
         ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
         GH_TOKEN: ${{ github.token }}
         STABLE_LOCK_PATH: .work/stable-lock/stable-lock.json
@@ -195,28 +191,13 @@ jobs:
     if: needs.draft-preflight.outputs.build_needed == 'true'
     uses: ./.github/workflows/prepare-source.yml
     with:
-      build_wayland: ${{ inputs.include_wayland }}
+      build_wayland: false
       patch_revision: ${{ needs.draft-preflight.outputs.patch_revision }}
       client_release_identity: true
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: stable
       patchset: ${{ needs.resolve.outputs.patchset }}
-  wayland-build:
-    needs: [resolve, prepare]
-    if: inputs.include_wayland && needs.prepare.result == 'success'
-    uses: ./.github/workflows/wayland.yml
-    with:
-      upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
-      upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
-      upstream_version: ${{ needs.resolve.outputs.upstream_version }}
-      patchset: ${{ needs.resolve.outputs.patchset }}
-      channel: stable
-      standard_artifact: ${{ needs.prepare.outputs.standard_artifact }}
-      sos_artifact: ${{ needs.prepare.outputs.sos_artifact }}
-    secrets:
-      RUSTDESK_KEY: ${{ secrets.RUSTDESK_KEY }}
-      RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
   windows-build:
     name: '04A · Build Stable Windows targets'
     needs:
@@ -348,7 +329,7 @@ jobs:
         patchset: ${{ needs.resolve.outputs.patchset }}
   aggregate:
     name: '06 · Aggregate and verify Stable production artifacts'
-    needs: [resolve, draft-preflight, windows-build, platforms-build, android-build, android-sign, wayland-build]
+    needs: [resolve, draft-preflight, windows-build, platforms-build, android-build, android-sign]
     outputs:
       build_needed: ${{ needs.draft-preflight.outputs.build_needed }}
       draft_needed: ${{ needs.draft-preflight.outputs.draft_needed }}
@@ -370,7 +351,6 @@ jobs:
       needs.windows-build.result == 'success' &&
       needs.platforms-build.result == 'success' &&
       needs.android-build.result == 'success' &&
-      (!inputs.include_wayland || needs.wayland-build.result == 'success') &&
       (needs.android-sign.result == 'success' || inputs.release_mode == 'dry-run' || needs.resolve.outputs.signing_enabled != 'true')
     runs-on: ubuntu-22.04
     env:
@@ -378,7 +358,7 @@ jobs:
       STABLE_LOCK_PATH: .work/stable-lock/stable-lock.json
       STABLE_LOCK_SHA256: ${{ needs.resolve.outputs.lock_sha256 }}
       EXPECTED_BUILD_IDENTITY: ${{ needs.resolve.outputs.build_identity }}
-      INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+      INCLUDE_WAYLAND: 'false'
       BUILD_CHANNEL: stable
       UPSTREAM_VERSION: ${{ needs.resolve.outputs.upstream_version }}
       PATCHSET: ${{ needs.resolve.outputs.patchset }}
@@ -417,12 +397,6 @@ jobs:
       with:
         pattern: android-build-input-stable-${{ needs.resolve.outputs.upstream_version }}-${{ needs.resolve.outputs.upstream_sha }}-*
         path: .work/all-targets/unsigned-android
-        merge-multiple: false
-    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
-      if: inputs.include_wayland
-      with:
-        pattern: rustdesk-wayland-*
-        path: .work/wayland-targets
         merge-multiple: false
     - name: Fail-closed expected target and cross-platform provenance gate
       run: python3 scripts/release/qualification.py aggregate --channel stable
@@ -472,7 +446,7 @@ jobs:
       STABLE_LOCK_SHA256: ${{ needs.aggregate.outputs.lock_sha256 }}
       EXPECTED_BUILD_IDENTITY: ${{ needs.aggregate.outputs.build_identity }}
       ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ needs.aggregate.outputs.signing_enabled }}
-      INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+      INCLUDE_WAYLAND: 'false'
       BUILD_CHANNEL: stable
       UPSTREAM_VERSION: ${{ needs.aggregate.outputs.upstream_version }}
       GH_TOKEN: ${{ github.token }}
@@ -501,12 +475,6 @@ jobs:
       with:
         pattern: android-build-input-stable-${{ needs.aggregate.outputs.upstream_version }}-${{ needs.aggregate.outputs.upstream_sha }}-*
         path: .work/collected/unsigned-android
-        merge-multiple: false
-    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
-      if: inputs.include_wayland
-      with:
-        pattern: rustdesk-wayland-*
-        path: .work/wayland-targets
         merge-multiple: false
     - name: Package inspectors for supported aggregate
       run: |

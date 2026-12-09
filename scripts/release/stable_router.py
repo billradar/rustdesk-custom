@@ -47,7 +47,7 @@ def discovery():
 
 def existing_build(data):
     """Use the downstream release gate as the sole authority for reuse."""
-    os.environ['INCLUDE_WAYLAND'] = 'true'
+    os.environ['INCLUDE_WAYLAND'] = 'false'
     return not release_preflight(data)['build_needed']
 
 
@@ -171,7 +171,6 @@ def dispatch(tag, force_retry=False):
         '--ref', 'main',
         '-f', f'upstream_ref={tag}',
         '-f', 'release_mode=draft',
-        '-f', 'include_wayland=true',
         '-f', f'force_retry={str(force_retry).lower()}',
     ], check=True)
 

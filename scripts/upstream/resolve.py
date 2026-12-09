@@ -55,6 +55,8 @@ def choose_stable(ref=''):
         if not rows:
             raise ValueError('Requested ref is not an official non-draft, non-prerelease numeric release')
     selected = rows[0]
+    if tuple(map(int, VERSION.fullmatch(selected['tag_name']).groups())) < (1, 5, 5):
+        raise ValueError('Stable builds require official release 1.5.5 or newer')
     return {'upstream_tag': selected['tag_name'], 'version': selected['tag_name'].lstrip('v'),
             'upstream_sha': resolve_ref(selected['tag_name']), 'official_release_id': selected['id']}
 

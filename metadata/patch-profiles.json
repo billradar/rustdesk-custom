@@ -41,6 +41,10 @@
     "rd-1.5.4-7c980dfa-candidate": {
       "patchset": "v4",
       "stable_allowed": false
+    },
+    "rd-1.5.5-c8fcee54-candidate": {
+      "patchset": "v4",
+      "stable_allowed": false
     }
   },
   "exact_versions": {
@@ -77,6 +81,10 @@
     "7c980dfa24fedfc700df196adfe2d6db1912a7d8": {
       "version": "1.5.4",
       "profile": "rd-1.5.4-7c980dfa-candidate"
+    },
+    "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf": {
+      "version": "1.5.5",
+      "profile": "rd-1.5.5-c8fcee54-candidate"
     }
   }
 }

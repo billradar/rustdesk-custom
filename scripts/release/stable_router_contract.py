@@ -231,7 +231,7 @@ class StableRouterContract(unittest.TestCase):
         self.assertIn('-f', args)
         self.assertIn('upstream_ref=v1.5.1', args)
         self.assertIn('release_mode=draft', args)
-        self.assertIn('include_wayland=true', args)
+        self.assertFalse(any(x.startswith('include_wayland=') for x in args))
         self.assertIn('force_retry=false', args)
         self.assertFalse(any(x.startswith('expected_build_identity=') for x in args))
         self.assertTrue(run.call_args.kwargs['check'])

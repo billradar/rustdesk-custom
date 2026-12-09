@@ -322,7 +322,7 @@ class ParallelGateTests(unittest.TestCase):
         self.assertEqual(tag['draft']['needs'],'aggregate')
         self.assertNotIn('release',tag)
         self.assertNotIn('publish-existing',tag)
-        self.assertEqual(tag['aggregate']['needs'],['resolve','draft-preflight','windows-build','platforms-build','android-build','android-sign','wayland-build'])
+        self.assertEqual(tag['aggregate']['needs'],['resolve','draft-preflight','windows-build','platforms-build','android-build','android-sign'])
         for name in ('draft',):
             self.assertIn("github.ref == 'refs/heads/main'",tag[name]['if'])
         self.assertIn('build_needed',tag['aggregate']['outputs'])

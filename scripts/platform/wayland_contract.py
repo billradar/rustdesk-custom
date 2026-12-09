@@ -60,7 +60,7 @@ class WorkflowContract(unittest.TestCase):
         for job in w['jobs'].values():
             self.assertNotIn('environment',job)
             self.assertNotIn('permissions',job)
-        for file, channel in [('tag.yml','stable'),('nightly.yml','nightly')]:
+        for file, channel in [('nightly.yml','nightly')]:
             parent=yaml.safe_load((ROOT/'.github/workflows'/file).read_text())
             self.assertTrue(parent['on']['workflow_dispatch']['inputs']['include_wayland']['default'])
             call=parent['jobs']['wayland-build']
@@ -72,10 +72,14 @@ class WorkflowContract(unittest.TestCase):
             self.assertIn('wayland-build',parent['jobs']['aggregate']['needs'])
             self.assertIn("needs.wayland-build.result == 'success'",parent['jobs']['aggregate']['if'])
         tag=yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())
+        self.assertNotIn('include_wayland',tag['on']['workflow_dispatch']['inputs'])
+        self.assertNotIn('wayland-build',tag['jobs'])
+        self.assertNotIn('wayland-build',tag['jobs']['aggregate']['needs'])
+        self.assertIs(tag['jobs']['prepare']['with']['build_wayland'],False)
         for name in ['aggregate','draft']:
             job=tag['jobs'][name]
-            self.assertIn('INCLUDE_WAYLAND',job['env'])
-            self.assertTrue(any('wayland-targets' in x.get('with',{}).get('path','') for x in job['steps']))
+            self.assertEqual(job['env']['INCLUDE_WAYLAND'],'false')
+            self.assertFalse(any('wayland-targets' in x.get('with',{}).get('path','') for x in job['steps']))
         for name in ['draft']:
             for key in ['PATCHSET','UPSTREAM_EXPECTED_SHA','UPSTREAM_VERSION','BUILD_CONFIGURATION']:
                 self.assertIn(key,tag['jobs'][name]['env'])
