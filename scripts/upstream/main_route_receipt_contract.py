@@ -58,8 +58,8 @@ class ReceiptTests(unittest.TestCase):
     @patch.object(route.patchsets, 'require_selection', return_value={'selected': 'v4', 'compatibility_test_only': True})
     def test_plan_id_is_deterministic_and_binds_build_inputs(self, select, verify):
         targets = {'selected': [{'id': 'linux-aarch64-standard', 'runner': 'ubuntu-22.04-arm', 'required': True}]}
-        with patch.object(nightly, 'require_reviewed_wayland_generation', return_value='UNIFIED'), \\
-                patch.object(nightly, 'wayland_policy_hash', return_value=''), \\
+        with patch.object(nightly, 'require_reviewed_wayland_generation', return_value='UNIFIED'), \
+                patch.object(nightly, 'wayland_policy_hash', return_value=''), \
                 patch.object(qualification, 'plan', return_value=targets):
             original = route.build_plan(self.plan_env())
             repeated = route.build_plan(self.plan_env(GITHUB_RUN_ID='456', GITHUB_RUN_ATTEMPT='3'))
