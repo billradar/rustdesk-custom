@@ -70,6 +70,11 @@ def receipt(env):
     }
 
 
+def plan_digest(payload):
+    return hashlib.sha256(json.dumps(payload, sort_keys=True,
+                                     separators=(',', ':')).encode()).hexdigest()
+
+
 def build_plan(env):
     """Decide in Main Route, before any build is dispatched.
 
@@ -122,8 +127,7 @@ def build_plan(env):
         }
     except ValueError as exc:
         return dict(data, reason='BUILD_POLICY_REVIEW_REQUIRED', detail=str(exc))
-    plan_id = hashlib.sha256(json.dumps(payload, sort_keys=True,
-                                      separators=(',', ':')).encode()).hexdigest()
+    plan_id = plan_digest(payload)
     return dict(data, decision='DRY_RUN_PLAN_READY', reason='COMPATIBILITY_AND_POLICY_PASS',
                 plan_id=plan_id, build_plan=payload)
 
