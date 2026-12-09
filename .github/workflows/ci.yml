@@ -424,7 +424,9 @@ jobs:
           echo "Exact SHA v4 Candidate source validation: PASS; no build or release permitted"
 
   historical-linux-interface:
-    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL'
+    # The 1.5.5 migration already tests the exact unified recipe in its delta
+    # probe and full native matrix; do not replay the obsolete split DRM audit.
+    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL' && !(github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)
     needs: classify
     name: Inspect official source and Linux DRM policy (no approval)
     runs-on: ubuntu-22.04

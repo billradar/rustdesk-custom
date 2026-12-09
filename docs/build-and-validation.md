@@ -2,6 +2,8 @@
 
 ## 1. 平台矩阵是唯一平台清单
 
+Stable 1.5.5+ 的统一 Linux 配方只保留 Standard / SOS × x86_64 / ARM64 四个目标。DRM 与 DRM Wake 是普通软件包内置能力；不增加独立 Wayland 资产。通用矩阵只接受 Standard/SOS。历史 Nightly 的四个独立目标隔离在 `metadata/platform/legacy-wayland-targets.json`，其旧版兼容与负向安全契约保留，不进入 Stable 聚合。1.5.5 迁移 PR 跳过旧版分离 DRM 源码审计，使用实际 1.5.5 增量审查和统一原生构建验证；生产准入仍未开放。
+
 `metadata/platform/matrix.json` 定义平台、架构、变体、Runner、启用状态、支持状态和是否为必需目标。不要仅凭 README 中的表格判断目标是否会参与构建。
 
 `metadata/platform/adapter-profiles.json` 保存经过审查的上游构建参数/适配器配置。资格验证会检查启用目标与审查配置之间的一致性。
