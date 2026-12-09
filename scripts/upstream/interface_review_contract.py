@@ -267,6 +267,10 @@ class ReviewContract(unittest.TestCase):
         self.assertEqual(w['permissions'],{'contents':'read','actions':'read'})
         self.assertEqual(set(w['jobs']),{'resolve','compatibility','compatibility-receipt','interface-review','propose-interface-review'})
         self.assertEqual(w['jobs']['compatibility']['with']['channel'],'ci')
+        decision=w['jobs']['compatibility-receipt']
+        self.assertEqual(set(decision['needs']),{'resolve','compatibility','interface-review'})
+        self.assertEqual(decision['permissions'],{'contents':'read','actions':'read'})
+        self.assertNotIn('secrets.',json.dumps(decision))
         nightly=yaml.safe_load((review.ROOT/'.github/workflows/nightly.yml').read_text())
         self.assertNotIn('interface_review.py',json.dumps(nightly))
         self.assertNotIn('interface-review',nightly['jobs'])

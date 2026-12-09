@@ -79,12 +79,13 @@ jobs:
       channel: ci
 
   compatibility-receipt:
-    name: Record Main Route compatibility evidence (no release authority)
-    needs: [resolve, compatibility]
-    if: needs.resolve.result == 'success' && needs.compatibility.result == 'success'
+    name: Decide Main Route dry-run build plan (dispatch disabled)
+    needs: [resolve, compatibility, interface-review]
+    if: always() && !cancelled() && needs.resolve.result == 'success'
     runs-on: ubuntu-22.04
     permissions:
       contents: read
+      actions: read
     env:
       PYTHONPATH: .
       UPSTREAM_BRANCH: ${{ needs.resolve.outputs.upstream_branch }}
@@ -93,13 +94,17 @@ jobs:
       SELECTED_PATCHSET: ${{ needs.compatibility.outputs.patchset }}
       BUILD_SIGNATURE: ${{ needs.compatibility.outputs.signature }}
       COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
+      INTERFACE_REVIEW_RESULT: ${{ needs.interface-review.result }}
+      REVIEW_NEEDED: ${{ needs.interface-review.outputs.review_needed }}
+      GH_TOKEN: ${{ github.token }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
     - name: Test Main Route receipt contract
       run: python3 -m unittest scripts.upstream.main_route_receipt_contract
-    - name: Bind compatibility evidence to immutable source and patch bytes
+    - name: Decide admission plan and bind immutable build inputs
       run: python3 -m scripts.upstream.main_route_receipt
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
