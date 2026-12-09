@@ -151,7 +151,7 @@ jobs:
       run: |
         args=()
         if [[ "$FORMAL_VALIDATION" == true ]]; then
-          if [[ "$UPSTREAM_EXPECTED_SHA" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
+          if [[ "$UPSTREAM_EXPECTED_SHA" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 || "$UPSTREAM_EXPECTED_SHA" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ]]; then
             args+=(--channel ci)
           else
             args+=(--recipe-review)
@@ -189,7 +189,7 @@ jobs:
         cargo install cargo-expand --version "$CARGO_EXPAND" --locked
         cargo install flutter_rust_bridge_codegen --version "$FRB" --features uuid --locked
         sed -i 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
-        if [[ "$UPSTREAM_EXPECTED_SHA" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
+        if [[ "$UPSTREAM_EXPECTED_SHA" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 || ( "$FORMAL_VALIDATION" == true && "$UPSTREAM_EXPECTED_SHA" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ) ]]; then
           lock_patch=.github/patches/flutter_3.22_bridge_pubspec.lock.diff
           printf '%s  %s\n' 16a9b85e521ddb056312342aba8b43bbcb7c9ab3042763f7a1454b7e2a4eda53 "$lock_patch" | sha256sum --check
           git apply --check "$lock_patch"

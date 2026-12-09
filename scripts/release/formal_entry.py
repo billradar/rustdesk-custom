@@ -50,7 +50,7 @@ def hex_digest(value):
 def aggregate(reports,receipts):
     reports,receipts=Path(reports),Path(receipts)
     marker=formal.context(os.environ['UPSTREAM_EXPECTED_SHA'])
-    if marker['upstream_sha']==formal.CANDIDATE:
+    if marker['upstream_sha'] in formal.CANDIDATE_VERSIONS:
         # The current CI-only fixture has no production recipe admission. Use
         # the independent test target contract, not stale v4.1 qualification.
         from scripts.release import candidate_evidence

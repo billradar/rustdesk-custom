@@ -178,7 +178,7 @@ def production_inputs(profile, manifest):
 
 def formal_transform_inputs(sha):
     from scripts.build import formal_validation as formal, macos_arm64_ci as candidate
-    return bridge_recipe.transform_inputs(sha) if sha == formal.CANDIDATE else list(candidate.TRANSFORMS)
+    return bridge_recipe.transform_inputs(sha) if sha in formal.CANDIDATE_VERSIONS else list(candidate.TRANSFORMS)
 
 
 def review_profile(tree, profile):
@@ -189,7 +189,7 @@ def review_profile(tree, profile):
     """
     from scripts.build import formal_validation as formal, macos_arm64_ci as candidate, recipe_admission
     actual=candidate.source_sha(tree)
-    if actual == formal.CANDIDATE:
+    if actual in formal.CANDIDATE_VERSIONS:
         profile = formal.platform_profile(profile, 'macos', 'aarch64')
     else:
         require(profile.get('production_recipe_approved') is True and profile.get('release_eligible') is False,
@@ -215,7 +215,7 @@ def formal_approved(p,manifest):
     from scripts.build import formal_validation as formal, macos_arm64_ci as candidate
     marker=formal.verify_manifest(manifest)
     sha=manifest['upstream_sha']
-    if sha == formal.CANDIDATE:
+    if sha in formal.CANDIDATE_VERSIONS:
         require('production_recipe_approved' not in p and p.get('ci_candidate_only') is True,
                 'Mac CI fixture cannot claim production approval')
         tools=dict(candidate.BRIDGE_TOOLS,bridge_flutter='3.44.9')
@@ -252,7 +252,7 @@ def profile(tree, *, formal_validation=False):
         from scripts.build import formal_validation as formal, macos_arm64_ci as candidate
         sha = candidate.source_sha(tree)
         formal.context(sha)
-        if sha == formal.CANDIDATE:
+        if sha in formal.CANDIDATE_VERSIONS:
             from scripts.platform.platform_adapter import inspect, _ci_platform_candidate
             p, _ = inspect(tree, 'macos', 'aarch64')
             return review_profile(tree, _ci_platform_candidate(tree, p, 'macos', 'aarch64'))
@@ -434,9 +434,9 @@ def verified(tree, *, post_build=False, formal_validation=False):
         require(receipt['after'][name]==sha(tree/name), 'Mac transformed source drift: '+name)
     from scripts.platform.platform_adapter import FILES
     protected = set(FILES+['.github/workflows/flutter-build.yml',bridge_recipe.PATCH])-set(inputs)
-    if manifest['upstream_sha'] == bridge_recipe.LOCKED_SOURCE:
+    if manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
         from scripts.build import macos_arm64_ci as candidate
-        protected.update(candidate.LOCKED_RECIPE_BLOBS)
+        protected.update(candidate.recipe_blobs(manifest['upstream_sha']))
     for name in protected:
         digest=protected_digest(tree,name,post_build=post_build)
         require(digest==manifest['files'].get(name), 'Mac protected recipe input drift: '+name)

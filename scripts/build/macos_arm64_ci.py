@@ -22,7 +22,9 @@ SOURCE = '51f94394ce61e1f3d26229565c326b2862cbdd1f'
 # a0c0963c changes PR files; 45e34a69 changes Italian translation only.
 # The exact build recipe blobs are unchanged; fixture workers remain pinned.
 LOCKED_RECIPE_SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
-REVIEWED_SOURCES = frozenset((SOURCE, 'a0c0963c483fc8f1aeed4547787d1673adcb583c', '45e34a69239c2c2467fd02af8ee97263ff26ef23', LOCKED_RECIPE_SOURCE))
+STABLE_RECIPE_SOURCE = 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf'
+LOCKED_RECIPE_SOURCES = (LOCKED_RECIPE_SOURCE, STABLE_RECIPE_SOURCE)
+REVIEWED_SOURCES = frozenset((SOURCE, 'a0c0963c483fc8f1aeed4547787d1673adcb583c', '45e34a69239c2c2467fd02af8ee97263ff26ef23', *LOCKED_RECIPE_SOURCES))
 PLATFORM_SIGNATURE = '4ce88d3e563be3c68b19dd2286cc053304774d6aab74b4373ad56fa4056ec433'
 BRIDGE_SIGNATURE = '1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741'
 # Git object identities observed directly at the frozen official commit.
@@ -37,6 +39,17 @@ LOCKED_RECIPE_BLOBS = {
     stable.bridge_recipe.PATCH: '7152b77bcc503c635cdab88a94ca1c212bbad4cf',
     '.github/patches/flutter_3.44_pubspec.lock.diff': 'd6dd9f3d8c2ea1207619fad27cde992135dd08be',
 }
+STABLE_RECIPE_BLOBS = dict(LOCKED_RECIPE_BLOBS, **{
+    '.github/workflows/flutter-build.yml': '2f1aa09beaa1a19de8759f6749d035ee75f11577',
+})
+
+
+def recipe_blobs(sha):
+    if sha == STABLE_RECIPE_SOURCE:
+        return STABLE_RECIPE_BLOBS
+    return LOCKED_RECIPE_BLOBS if sha == LOCKED_RECIPE_SOURCE else PINNED_BLOBS
+
+
 TRANSFORMS = tuple(stable.TRANSFORMS) + ('flutter/lib/common/widgets/dialog.dart',)
 BRIDGE_FILES = tuple(stable.BRIDGE_FILES)
 INPUTS = TRANSFORMS + BRIDGE_FILES
@@ -72,7 +85,7 @@ def context(tree, *, worker=False):
             os.environ.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch') and
             not os.environ.get('BUILD_FLAVOR') and
             os.environ.get('UPSTREAM_EXPECTED_SHA')==source_sha(tree) and
-            source_sha(tree) in ((SOURCE,) if worker else (SOURCE, LOCKED_RECIPE_SOURCE)),
+            source_sha(tree) in ((SOURCE,) if worker else (SOURCE, *LOCKED_RECIPE_SOURCES)),
             'fixture context or source mismatch')
     if worker:
         require(Path(tree).resolve()==Path('.work/native/source').resolve() and
@@ -82,9 +95,9 @@ def context(tree, *, worker=False):
                 os.environ.get('RUSTDESK_ID_SERVER')=='test.invalid',
                 'isolated native worker required')
     else:
-        if source_sha(tree) == LOCKED_RECIPE_SOURCE:
+        if source_sha(tree) in LOCKED_RECIPE_SOURCES:
             from scripts.build.formal_validation import context as formal_context
-            formal_context(LOCKED_RECIPE_SOURCE)
+            formal_context(source_sha(tree))
         require(Path(tree).resolve()==Path('.work/mac-arm-ci-bridge').resolve(),
                 'isolated bridge generator required')
 
@@ -92,12 +105,14 @@ def check_profile(tree, p, *, original_tree=None):
     """Check both existing candidate registries and the exact dedicated recipe."""
     tree=Path(tree); recipe=Path(original_tree) if original_tree is not None else tree
     actual=source_sha(tree)
-    uses_locked_recipe = actual == LOCKED_RECIPE_SOURCE
+    uses_locked_recipe = actual in LOCKED_RECIPE_SOURCES
     platform_signature = ('4d5e2bbd778390f6a81b66083c193e44b811eab887c5b21424815f1d68150bfc'
                           if uses_locked_recipe else PLATFORM_SIGNATURE)
     bridge_signature = ('f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4'
                         if uses_locked_recipe else BRIDGE_SIGNATURE)
-    pinned_blobs = LOCKED_RECIPE_BLOBS if uses_locked_recipe else PINNED_BLOBS
+    if actual == STABLE_RECIPE_SOURCE:
+        platform_signature = '0b56823564f7e75506fe9db8aa406e6e111dd363731c4eb08a2a5f5348b0f4d5'
+    pinned_blobs = recipe_blobs(actual)
     bridge_tools = dict(BRIDGE_TOOLS, bridge_flutter='3.44.9') if uses_locked_recipe else BRIDGE_TOOLS
     require(actual in REVIEWED_SOURCES and p.get('candidate_source_sha')==actual and
             p.get('ci_candidate_only') is True and p.get('stable_allowed') is False and
@@ -132,7 +147,7 @@ def original(tree, *, reviewed_source=False):
     tree=Path(tree)
     actual=source_sha(tree)
     require(actual in REVIEWED_SOURCES if reviewed_source else actual==SOURCE,'source HEAD changed')
-    pinned_blobs = LOCKED_RECIPE_BLOBS if actual == LOCKED_RECIPE_SOURCE else PINNED_BLOBS
+    pinned_blobs = recipe_blobs(actual)
     names=set(adapter.FILES+build_adapter.CRITICAL_FILES)|set(pinned_blobs)
     with tempfile.TemporaryDirectory(prefix='mac-arm-ci-recipe-') as tmp:
         root=Path(tmp)

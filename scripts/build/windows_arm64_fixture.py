@@ -27,8 +27,20 @@ def require(ok, message):
         raise ValueError('WINDOWS_ARM64_FIXTURE: '+message)
 
 
+def fixture_source():
+    # Preserve historical constant for Nightly review; only formal.context
+    # may authorize the new exact CI source.
+    source = os.environ.get('UPSTREAM_EXPECTED_SHA', SOURCE)
+    require(source in (SOURCE, formal.STABLE_CANDIDATE), 'unknown fixture source')
+    return source
+
+
+def fixture_signature():
+    return '7a835f1b6d13ac7027ebe0c06196be9f6e0cbdc6a3e582c6aba6430a580dd0f0' if fixture_source() == formal.STABLE_CANDIDATE else SIGNATURE
+
+
 def job_context():
-    marker = formal.context(SOURCE)
+    marker = formal.context(fixture_source())
     require(os.environ.get('FORMAL_VALIDATION') == 'true'
             and os.environ.get('GITHUB_JOB') == 'windows-arm64-fixture'
             and os.environ.get('PLATFORM') == 'windows'
@@ -64,14 +76,14 @@ def read(path):
 def profile(tree, *, pristine=True):
     tree = Path(tree)
     context(tree)
-    arm.locked_inputs(tree, SOURCE)
+    arm.locked_inputs(tree, fixture_source())
     p, identity = arm.inspect(tree, channel='ci')
-    require(identity == IDENTITY and p.get('candidate_source_sha') == SOURCE
+    require(identity == IDENTITY and p.get('candidate_source_sha') == fixture_source()
             and p.get('ci_candidate_only') is True and p.get('stable_allowed') is False,
             'unreviewed ARM64 candidate recipe')
     if pristine:
         native, _ = adapter.inspect(tree, 'windows', 'aarch64')
-        require(native['signature'] == SIGNATURE and native['runner'] == IDENTITY['runner']
+        require(native['signature'] == fixture_signature() and native['runner'] == IDENTITY['runner']
                 and not native['official_disabled'], 'native recipe signature drift')
     return p
 
@@ -80,7 +92,7 @@ def bridge_checks(info, manifest):
     require(set(info)=={'upstream_sha','custom_sha','workflow_run','flutter','patch_sha256','files'},
             'unknown dedicated bridge schema')
     require(all(info.get(k)==v for k,v in {
-        'upstream_sha':SOURCE,'custom_sha':manifest['custom_repository_sha'],
+        'upstream_sha':fixture_source(),'custom_sha':manifest['custom_repository_sha'],
         'workflow_run':str(manifest['prepare_workflow_run']),
         'flutter':IDENTITY['bridge_flutter'],'patch_sha256':IDENTITY['patch_sha256']}.items()),
         'bridge provenance mismatch')
@@ -94,11 +106,11 @@ def receipt_checks(r, manifest, manifest_sha):
     require(set(r)=={'schema','release_eligible','formal_validation','variant','upstream_sha',
                     'source_manifest_sha256','identity','platform_signature','bridge','before','after'}
             and r['schema']=='windows-arm64-fixture-v1' and r['release_eligible'] is False
-            and r['formal_validation']==marker and r['upstream_sha']==SOURCE
+            and r['formal_validation']==marker and r['upstream_sha']==fixture_source()
             and r['variant']==manifest['variant'] and r['source_manifest_sha256']==manifest_sha
-            and r['identity']==IDENTITY and r['platform_signature']==SIGNATURE,
+            and r['identity']==IDENTITY and r['platform_signature']==fixture_signature(),
             'fixture receipt identity mismatch')
-    names = arm.receipt_inventory(r, SOURCE)
+    names = arm.receipt_inventory(r, fixture_source())
     require(all(r['before'][n]==manifest['files'].get(n)
                 and re.fullmatch('[0-9a-f]{64}',r['after'][n]) for n in names),
             'transformation inventory drift')
@@ -122,7 +134,7 @@ def transform(tree, bridge):
     bridge_checks(info,manifest)
     require(all(sha(bridge/n)==info['files'][n] for n in arm.BRIDGE_FILES),
             'bridge content drift')
-    names = arm.transform_inputs(SOURCE)+arm.BRIDGE_FILES
+    names = arm.transform_inputs(fixture_source())+arm.BRIDGE_FILES
     before = {n:sha(tree/n) for n in names}
     require(all(before[n]==manifest['files'].get(n) for n in names), 'prepared source drift')
     from scripts.source.prepared_source import inventory
@@ -136,8 +148,8 @@ def transform(tree, bridge):
         shutil.copy2(bridge/n,tree/n)
     r = dict(schema='windows-arm64-fixture-v1',release_eligible=False,
              formal_validation=evidence['formal_validation'],variant=manifest['variant'],
-             upstream_sha=SOURCE,source_manifest_sha256=evidence['source_manifest_sha256'],
-             identity=IDENTITY,platform_signature=SIGNATURE,bridge=info,before=before,
+             upstream_sha=fixture_source(),source_manifest_sha256=evidence['source_manifest_sha256'],
+             identity=IDENTITY,platform_signature=fixture_signature(),bridge=info,before=before,
              after={n:sha(tree/n) for n in names})
     receipt_checks(r,manifest,sha(tree/'source-manifest.json'))
     (tree/RECEIPT).write_text(json.dumps(r,indent=2,sort_keys=True)+'\n')
@@ -176,7 +188,7 @@ def validate_package(folder, info):
     job_context()
     folder=Path(folder)
     require(info.get('configuration')=='TEST ONLY' and info.get('channel')=='ci'
-            and info.get('architecture')=='aarch64' and info.get('upstream_sha')==SOURCE
+            and info.get('architecture')=='aarch64' and info.get('upstream_sha')==fixture_source()
             and info.get('variant')==os.environ['VARIANT']
             and info.get('formal_source_evidence',{}).get('release_eligible') is False
             and not (folder/'windows-arm64-transform.json').exists(), 'package purpose mismatch')
@@ -203,7 +215,7 @@ def report(tree):
         shutil.copy2(folder/name,output/name)
     (output/'report.json').write_text(json.dumps(dict(
         schema='windows-arm64-fixture-package-v1',result='PASS',release_eligible=False,
-        upstream_sha=SOURCE,variant=variant,architecture='aarch64',
+        upstream_sha=fixture_source(),variant=variant,architecture='aarch64',
         source_evidence=info['formal_source_evidence'],receipt_sha256=sha(folder/RECEIPT),
         packages=[dict(name=p.name,size=p.stat().st_size,sha256=sha(p)) for p in packages],
         native_architecture='PASS',msi_template='Arm64',configuration='TEST ONLY'),
@@ -211,7 +223,7 @@ def report(tree):
 
 
 def aggregate(root, output):
-    marker=formal.context(SOURCE)
+    marker=formal.context(fixture_source())
     root=Path(root)
     names={'supplemental-windows-arm64-'+v+'-report' for v in ('standard','sos')}
     require({p.name for p in root.iterdir()}==names,'incomplete or extra supplemental reports')
@@ -223,7 +235,7 @@ def aggregate(root, output):
         receipt_checks(read(folder/RECEIPT),m,sha(folder/'source-manifest.json'))
         require(r['schema']=='windows-arm64-fixture-package-v1' and r['result']=='PASS'
                 and r['release_eligible'] is False and r['architecture']=='aarch64'
-                and r['variant']==m['variant']==v and r['upstream_sha']==SOURCE
+                and r['variant']==m['variant']==v and r['upstream_sha']==fixture_source()
                 and r['source_evidence']==dict(formal_validation=marker,
                     source_manifest_sha256=sha(folder/'source-manifest.json'),
                     variant=v,release_eligible=False)
