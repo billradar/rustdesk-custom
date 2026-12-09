@@ -77,3 +77,33 @@ jobs:
       upstream_ref: ${{ needs.resolve.outputs.upstream_branch }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: ci
+
+  compatibility-receipt:
+    name: Record Main Route compatibility evidence (no release authority)
+    needs: [resolve, compatibility]
+    if: needs.resolve.result == 'success' && needs.compatibility.result == 'success'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    env:
+      PYTHONPATH: .
+      UPSTREAM_BRANCH: ${{ needs.resolve.outputs.upstream_branch }}
+      UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
+      UPSTREAM_VERSION: ${{ needs.compatibility.outputs.upstream_version }}
+      SELECTED_PATCHSET: ${{ needs.compatibility.outputs.patchset }}
+      BUILD_SIGNATURE: ${{ needs.compatibility.outputs.signature }}
+      COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - name: Test Main Route receipt contract
+      run: python3 -m unittest scripts.upstream.main_route_receipt_contract
+    - name: Bind compatibility evidence to immutable source and patch bytes
+      run: python3 -m scripts.upstream.main_route_receipt
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: main-route-compatibility-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/main-route-compatibility.json
+        if-no-files-found: error
+        retention-days: 14
