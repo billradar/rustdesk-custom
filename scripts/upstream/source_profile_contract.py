@@ -26,6 +26,7 @@ def main():
                 "rd-1.5.3": {"patchset": "v3", "stable_allowed": True},
                 "rd-1.5.3-sha-candidate": {"patchset": "v4", "stable_allowed": False}
             },
+            "ci_version_profiles": {"1.5.5": "rd-1.5.3-sha-candidate"},
             "exact_versions": {"1.5.3": "rd-1.5.3"},
             "exact_sources": {
                 SHA: {"version": "1.5.3", "profile": "rd-1.5.3-sha-candidate"},
@@ -45,6 +46,15 @@ def main():
             assert old["selected"] == "v3" and not old["source_match"]
             assert old["fallback"] and old["compatibility_test_only"]
             assert not old["stable_allowed"]
+            family = patchsets.profile_for_version("1.5.5", "ci", source_sha=OLD)
+            assert family["selected"] == "v4" and family["fallback"] and not family["source_match"]
+            assert family["compatibility_test_only"] and not family["stable_allowed"]
+            assert patchsets.profile_for_version("1.5.5", "nightly", source_sha=OLD)["selected"] == "v3"
+            try:
+                patchsets.profile_for_version("1.5.5", "stable", source_sha=OLD)
+                raise AssertionError("CI family unexpectedly allowed Stable")
+            except ValueError as exc:
+                assert "Stable requires" in str(exc)
             reviewed = patchsets.profile_for_version("1.5.3", "stable", source_sha=APPROVED)
             assert reviewed["selected"] == "v3" and reviewed["source_match"]
             assert reviewed["stable_allowed"] and not reviewed["fallback"]

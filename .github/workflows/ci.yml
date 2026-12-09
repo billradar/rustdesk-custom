@@ -32,12 +32,12 @@ concurrency:
 jobs:
   nightly-v4-candidate:
     name: Nightly v4 candidate compatibility (no publication)
-    if: github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
-      upstream_ref: 7c980dfa24fedfc700df196adfe2d6db1912a7d8
-      upstream_sha: 7c980dfa24fedfc700df196adfe2d6db1912a7d8
+      upstream_ref: ${{ github.head_ref == 'refactor/main-route-compatibility-handoff' && '3f009d166548db8110cd890c8582ee4dc919b9b4' || '7c980dfa24fedfc700df196adfe2d6db1912a7d8' }}
+      upstream_sha: ${{ github.head_ref == 'refactor/main-route-compatibility-handoff' && '3f009d166548db8110cd890c8582ee4dc919b9b4' || '7c980dfa24fedfc700df196adfe2d6db1912a7d8' }}
       channel: ci
       isolate_artifacts: true
   classify:

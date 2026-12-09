@@ -70,7 +70,7 @@ def _official_sha(tree):
     return sha
 
 
-def _ci_candidate(tree, profile):
+def _ci_candidate(tree, profile, *, allow_family=False):
     registry=json.loads((ROOT/'metadata/build/adapter-ci-candidates.json').read_text())
     if registry.get('schema')!='build-adapter-ci-candidates-v1':
         raise ValueError('BUILD_COMPATIBILITY=FAIL: invalid candidate manifest schema')
@@ -85,6 +85,11 @@ def _ci_candidate(tree, profile):
                 or not re.fullmatch(r'[a-zA-Z0-9-]+',row.get('id',''))):
             raise ValueError('BUILD_COMPATIBILITY=FAIL: source-specific CI candidate drift')
         return row
+    if allow_family:
+        from scripts.build.ci_recipe_family import match
+        family = match(tree, profile, source_sha, ROOT)
+        if family is not None:
+            return family
     raise ValueError('BUILD_COMPATIBILITY=FAIL: unknown critical official Windows/bridge/build interface; review in staging')
 
 
@@ -100,10 +105,13 @@ def check(tree,channel='stable',*,recipe_review=False):
         dry_run=channel=='nightly' and not recipe_review and nightly_admission.enabled()
         if channel!='ci' and not recipe_review and not dry_run:
             raise ValueError('BUILD_COMPATIBILITY=FAIL: unknown critical official Windows/bridge/build interface; review in staging')
-        candidate=_ci_candidate(tree,profile)
+        candidate=_ci_candidate(tree,profile,allow_family=channel=='ci' and not recipe_review)
         profile.update(reviewed_profile=candidate['id'],ci_candidate_only=True,
                        stable_allowed=False,candidate_source_sha=candidate['source_sha'],
                        adapter_review_status='CI_CANDIDATE_NOT_RELEASE_APPROVED')
+        if candidate.get('ci_family'):
+            profile.update(ci_family=candidate['ci_family'],
+                           reviewed_reference_sha=candidate['reviewed_reference_sha'])
         if dry_run:
             profile=nightly_admission.common(candidate,profile)
         elif recipe_review:
