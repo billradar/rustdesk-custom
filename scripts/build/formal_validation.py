@@ -79,8 +79,18 @@ def context(sha):
             'isolated CI-only dry-run context required')
     if sha == CANDIDATE:
         require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request'
-                and os.environ.get('GITHUB_HEAD_REF') == 'development',
+                and os.environ.get('GITHUB_HEAD_REF') in ('development', 'refactor/stable-1.5.5-unified-linux'),
                 'candidate fixture requires a pull request')
+        if os.environ.get('GITHUB_HEAD_REF') != 'development':
+            try:
+                event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+                pr = event['pull_request']
+                require(pr['head']['repo']['full_name'] == os.environ['GITHUB_REPOSITORY']
+                        and pr['head']['ref'] == os.environ['GITHUB_HEAD_REF']
+                        and pr['base']['ref'] == 'main',
+                        'candidate migration requires same-repository PR to main')
+            except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+                raise ValueError('FORMAL_VALIDATION: invalid candidate PR evidence') from exc
         candidate_signature(sha)
     else:
         recipe_admission.source(sha)
