@@ -592,7 +592,7 @@ class NightlyTests(unittest.TestCase):
             self.assertEqual(set(j['secrets']),{'RUSTDESK_KEY','RUSTDESK_PASSWORD'})
         for name,j in w['jobs'].items():
             if name!='android-sign':self.assertNotIn('environment',j)
-            if name not in ('draft','propose-interface-review','aggregate'):self.assertNotIn('write',json.dumps(j.get('permissions',{})))
+            if name not in ('draft','aggregate'):self.assertNotIn('write',json.dumps(j.get('permissions',{})))
             if name=='aggregate':self.assertEqual(j['permissions'],{'contents':'read','actions':'read','id-token':'write','attestations':'write'})
             if name!='android-sign':self.assertNotIn('YUBIKEY_PIV_PIN',json.dumps(j))
         signer=w['jobs']['android-sign'];tag=yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())['jobs']['android-sign']
@@ -614,8 +614,8 @@ class NightlyTests(unittest.TestCase):
         self.assertIn("vars.ANDROID_PRODUCTION_SIGNING_ENABLED != 'true'",unsigned['if'])
         draft=w['jobs']['draft']
         self.assertEqual(draft['permissions'],{'contents':'write','actions':'read'})
-        self.assertEqual(w['jobs']['propose-interface-review']['permissions'],
-                         {'contents':'write','pull-requests':'write','actions':'read'})
+        self.assertNotIn('propose-interface-review',w['jobs'])
+        self.assertNotIn('interface-review',w['jobs'])
         self.assertEqual(draft['concurrency'],{'group':'rustdesk-nightly-release-write','cancel-in-progress':False})
         self.assertIn('aggregate',draft['needs'])
         self.assertTrue(any('nightly.py draft' in s.get('run','') for s in draft['steps']))
