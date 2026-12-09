@@ -70,6 +70,30 @@ class FormalWorkerContract(HistoricalRecipeFixture):
                     with self.subTest(channel=channel), self.assertRaisesRegex(ValueError, 'unreviewed official'):
                         adapter.check(tree, 'linux', 'x86_64', channel=channel)
 
+    def test_migration_pr_uses_current_candidate_without_release_authority(self):
+        branch = 'refactor/main-route-compatibility-handoff'
+        env = dict(ENV, UPSTREAM_EXPECTED_SHA=formal.CANDIDATE,
+                   GITHUB_EVENT_NAME='pull_request', GITHUB_HEAD_REF=branch)
+        with tempfile.TemporaryDirectory() as td:
+            event = Path(td)/'event.json'
+            env['GITHUB_EVENT_PATH'] = str(event)
+            pr = {'head': {'ref': branch, 'repo': {'full_name': ENV['GITHUB_REPOSITORY']}},
+                  'base': {'ref': 'main'}}
+            event.write_text(json.dumps({'pull_request': pr}))
+            with patch.dict(os.environ, env, clear=True):
+                self.assertFalse(formal.context(formal.CANDIDATE)['release_eligible'])
+                for change in ('foreign repository', 'wrong base', 'wrong head'):
+                    bad = json.loads(json.dumps(pr))
+                    if change == 'foreign repository':
+                        bad['head']['repo']['full_name'] = 'fork/repo'
+                    elif change == 'wrong base':
+                        bad['base']['ref'] = 'development'
+                    else:
+                        bad['head']['ref'] = 'other'
+                    event.write_text(json.dumps({'pull_request': bad}))
+                    with self.subTest(change=change), self.assertRaises(ValueError):
+                        formal.context(formal.CANDIDATE)
+
     def test_all_supported_package_targets_unpack_formal_source(self):
         for filename,job in [('build-validation.yml','package'),('build-validation-linux.yml','native')]:
             w=yaml.safe_load((ROOT/'.github/workflows'/filename).read_text())
