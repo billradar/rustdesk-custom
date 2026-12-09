@@ -9,10 +9,54 @@ PATCH = '.github/patches/apply_flutter_3.44_source_patches.sh'
 BRIDGE_FILES = ['src/bridge_generated.rs', 'src/bridge_generated.io.rs',
  'flutter/lib/generated_bridge.dart', 'flutter/lib/generated_bridge.freezed.dart',
  'flutter/macos/Runner/bridge_generated.h', 'flutter/ios/Runner/bridge_generated.h']
+# Historical receipt schema remains valid for previously reviewed recipes.
 TRANSFORMS = ['flutter/lib/common.dart', 'flutter/pubspec.yaml']
+LOCKED_SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+LOCKED_HELPER_SHA256 = 'eac264ffd703f656c80e2aeddf3311c6fce6c4a553f63e3e77f98e3283bc32ee'
+LOCKED_DIFF = '.github/patches/flutter_3.44_pubspec.lock.diff'
+LOCKED_DIFF_BLOB = 'd6dd9f3d8c2ea1207619fad27cde992135dd08be'
+LOCKED_TRANSFORMS = TRANSFORMS + [
+    'flutter/lib/common/widgets/dialog.dart',
+    'flutter/lib/desktop/pages/connection_page.dart',
+    'flutter/pubspec.lock',
+]
+
+
+def transform_inputs(source_sha):
+    """Exact-source inventory, independent of production recipe approval."""
+    return list(LOCKED_TRANSFORMS if source_sha == LOCKED_SOURCE else TRANSFORMS)
+
+
+def source_sha(tree):
+    return subprocess.check_output(
+        ['git', '-C', str(tree), 'rev-parse', 'HEAD'], text=True).strip()
+
+
+def locked_inputs(tree, upstream_sha):
+    """Validate both the helper and lock diff before running a new recipe."""
+    if upstream_sha != LOCKED_SOURCE:
+        return
+    if source_sha(tree) != upstream_sha or sha(Path(tree)/PATCH) != LOCKED_HELPER_SHA256:
+        raise ValueError('ARM64 exact source/helper mismatch')
+    raw = (Path(tree)/LOCKED_DIFF).read_bytes()
+    blob = hashlib.sha1(b'blob ' + str(len(raw)).encode() + b'\0' + raw).hexdigest()
+    if blob != LOCKED_DIFF_BLOB:
+        raise ValueError('ARM64 lock diff mismatch')
+
+
+def receipt_inventory(receipt, upstream_sha):
+    names = set(transform_inputs(upstream_sha) + BRIDGE_FILES)
+    if set(receipt['before']) != names or set(receipt['after']) != names:
+        raise ValueError('ARM transform inventory mismatch')
+    if upstream_sha == LOCKED_SOURCE:
+        if any(receipt['before'][name] == receipt['after'][name]
+               for name in LOCKED_TRANSFORMS):
+            raise ValueError('ARM64 incomplete locked transformation')
+    return names
+
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-def inspect(tree):
-    tree = Path(tree); p = baseline(tree)
+def inspect(tree, *, channel='stable'):
+    tree = Path(tree); p = baseline(tree, channel=channel)
     workflow = yaml.safe_load((tree/'.github/workflows/flutter-build.yml').read_text())
     row = next(r for r in workflow['jobs']['build-for-windows-flutter']['strategy']['matrix']['job'] if r['arch']=='aarch64')
     bridge = yaml.safe_load((tree/'.github/workflows/bridge.yml').read_text())
@@ -24,11 +68,19 @@ def inspect(tree):
     return p, identity
 
 def check(tree):
-    p, identity = inspect(tree)
+    # Preserve historical Stable approval; Nightly selects its own channel.
+    p, identity = inspect(tree,channel='nightly') if os.environ.get('BUILD_CHANNEL')=='nightly' else inspect(tree)
     approved = json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
-    if identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
+    if p.get('nightly_dry_run_admitted'):
+        from scripts.build import nightly_admission
+        nightly_admission.windows_identity(identity,source_sha(tree))
+    elif identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
     if p['runner']!='windows-11-arm' or p['target']!='aarch64-pc-windows-msvc' or p['triplet']!='arm64-windows-static':
         raise ValueError('Native Windows ARM64 recipe required')
+    # Legacy approved recipes can be reconstructed in a non-Git scratch tree.
+    # Only the new helper identity requires an actual exact-source checkout.
+    if p['patch_sha256'] == LOCKED_HELPER_SHA256:
+        locked_inputs(tree, LOCKED_SOURCE)
     return p
 
 def pe(path, arch='aarch64'):
@@ -77,7 +129,10 @@ def transform(tree,bridge):
                 'workflow_run':os.environ['GITHUB_RUN_ID'],'flutter':p['bridge_flutter'],'patch_sha256':p['patch_sha256']}.items():
         if info.get(k)!=v: raise ValueError('ARM bridge identity mismatch: '+k)
     if set(info['files'])!=set(BRIDGE_FILES): raise ValueError('Incomplete ARM bridge inventory')
-    before={n:sha(tree/n) for n in TRANSFORMS+BRIDGE_FILES}
+    if 'formal_validation' in manifest or manifest['upstream_sha'] != source_sha(tree):
+        raise ValueError('ARM production source manifest mismatch')
+    names = transform_inputs(manifest['upstream_sha']) + BRIDGE_FILES
+    before={n:sha(tree/n) for n in names}
     if any(before[n]!=manifest['files'][n] for n in before): raise ValueError('ARM transformation input drift')
     apply(tree)
     for n in BRIDGE_FILES:
@@ -85,6 +140,7 @@ def transform(tree,bridge):
         shutil.copy2(bridge/n,tree/n)
     receipt={'profile':p,'upstream_sha':manifest['upstream_sha'],'source_manifest_sha256':sha(tree/'source-manifest.json'),
              'bridge':info,'before':before,'after':{n:sha(tree/n) for n in before}}
+    receipt_inventory(receipt, manifest['upstream_sha'])
     (tree/'windows-arm64-transform.json').write_text(json.dumps(receipt,indent=2)+'\n')
 
 def verify_transform(tree):
@@ -92,13 +148,37 @@ def verify_transform(tree):
     manifest=json.loads((tree/'source-manifest.json').read_text())
     if r['profile']!=p or r['source_manifest_sha256']!=sha(tree/'source-manifest.json') or r['upstream_sha']!=manifest['upstream_sha']:
         raise ValueError('ARM source transformation provenance mismatch')
-    names=set(TRANSFORMS+BRIDGE_FILES)
-    if set(r['before'])!=names or set(r['after'])!=names: raise ValueError('ARM transform inventory mismatch')
+    if 'formal_validation' in manifest or manifest['upstream_sha'] != source_sha(tree):
+        raise ValueError('ARM production source manifest mismatch')
+    names=receipt_inventory(r, manifest['upstream_sha'])
     for n in names:
         if r['before'][n]!=manifest['files'][n] or r['after'][n]!=sha(tree/n): raise ValueError('ARM transformed source drift: '+n)
     for n in BRIDGE_FILES:
         if r['after'][n]!=r['bridge']['files'][n]: raise ValueError('ARM bridge/source mismatch')
     return p
+
+def build_locked(tree):
+    """Production wrapper for the exact native sequence already exercised by CI."""
+    tree=Path(tree).resolve()
+    manifest=json.loads((tree/'source-manifest.json').read_text())
+    if (os.environ.get('BUILD_CHANNEL')!='nightly'
+            or os.environ.get('BUILD_CONFIGURATION')!='PRODUCTION'
+            or os.environ.get('RUNNER_OS')!='Windows' or os.environ.get('RUNNER_ARCH')!='ARM64'
+            or os.environ.get('WINDOWS_ARCH')!='aarch64'
+            or manifest.get('upstream_sha')!=LOCKED_SOURCE
+            or os.environ.get('UPSTREAM_EXPECTED_SHA')!=LOCKED_SOURCE
+            or manifest.get('custom_repository_sha')!=os.environ.get('GITHUB_SHA')
+            or str(manifest.get('prepare_workflow_run'))!=os.environ.get('GITHUB_RUN_ID')
+            or manifest.get('client_update_identity',{}).get('channel')!='nightly'
+            or 'formal_validation' in manifest):
+        raise ValueError('ARM64 locked production worker context mismatch')
+    # Do not substitute the CI fixture receipt or grant a recipe approval here.
+    verify_transform(tree)
+    receipt=json.loads((tree/'windows-arm64-transform.json').read_text())
+    from scripts.build import windows_arm64_native
+    windows_arm64_native.build(tree,manifest,receipt['after'])
+    verify_transform(tree)
+
 
 def validate_receipt(folder, info):
     """Revalidate the ARM build's immutable transformation evidence at fan-in."""
@@ -108,13 +188,20 @@ def validate_receipt(folder, info):
         raise ValueError('ARM package/source receipt mismatch')
     identity={k:r['profile'][k] for k in ('signature','runner','target','triplet','flutter','bridge_flutter','patch_sha256')}
     approved=json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
-    if identity not in approved: raise ValueError('Unreviewed packaged ARM recipe')
+    if info['upstream_sha']==LOCKED_SOURCE:
+        from scripts.build import nightly_admission
+        nightly_admission.validate_manifest(m,info)
+        nightly_admission.windows_identity(identity,info['upstream_sha'])
+        if r['profile'].get('nightly_dry_run_admitted') is not True or r['profile'].get('release_eligible') is not False:
+            raise ValueError('Locked Windows package lacks dry-run admission')
+    elif identity not in approved: raise ValueError('Unreviewed packaged ARM recipe')
     for k,v in {'upstream_sha':info['upstream_sha'],'custom_sha':info['custom_repository_sha'],
                 'workflow_run':str(info['workflow_run']),'flutter':r['profile']['bridge_flutter'],
                 'patch_sha256':r['profile']['patch_sha256']}.items():
         if r['bridge'].get(k)!=v: raise ValueError('ARM package bridge provenance mismatch: '+k)
-    if set(r['before'])!=set(TRANSFORMS+BRIDGE_FILES) or set(r['after'])!=set(r['before']):
-        raise ValueError('ARM package transformation inventory mismatch')
+    if 'formal_validation' in m or m['upstream_sha'] != info['upstream_sha']:
+        raise ValueError('ARM packaged production source manifest mismatch')
+    receipt_inventory(r, info['upstream_sha'])
     for n in r['before']:
         if r['before'][n]!=m['files'][n]: raise ValueError('ARM package transformation source mismatch')
     for n in BRIDGE_FILES:
@@ -123,10 +210,11 @@ def validate_receipt(folder, info):
         raise ValueError('ARM native engine checksum mismatch')
 
 if __name__=='__main__':
-    a=argparse.ArgumentParser();a.add_argument('mode',choices=['profile','bridge-info','transform','verify']);a.add_argument('tree',type=Path);a.add_argument('--bridge',type=Path);a=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('mode',choices=['profile','bridge-info','transform','verify','build-locked']);a.add_argument('tree',type=Path);a.add_argument('--bridge',type=Path);a=a.parse_args()
     if a.mode=='bridge-info': bridge_info(a.tree)
     elif a.mode=='transform': transform(a.tree,a.bridge)
     elif a.mode=='verify': verify_transform(a.tree)
+    elif a.mode=='build-locked': build_locked(a.tree)
     else:
         p=check(a.tree)
         if os.environ.get('GITHUB_OUTPUT'):

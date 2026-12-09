@@ -90,29 +90,39 @@ def _ci_candidate(tree, profile):
 
 def check(tree,channel='stable',*,recipe_review=False):
     """Production recipe review is explicit; ordinary Stable remains fail-closed."""
-    if channel not in ('ci','stable') or (recipe_review and channel!='stable'):
+    if channel not in ('ci','stable','nightly') or (recipe_review and channel not in ('stable','nightly')):
         raise ValueError('BUILD_COMPATIBILITY=FAIL: invalid adapter channel')
     profile,critical=inspect(tree)
     known=json.loads((ROOT/'metadata/build/adapter-profiles.json').read_text())
     approved=next((p for p in known['profiles'] if p['signature']==profile['signature']),None)
     if approved is None:
-        if channel!='ci' and not recipe_review:
+        from scripts.build import nightly_admission
+        dry_run=channel=='nightly' and not recipe_review and nightly_admission.enabled()
+        if channel!='ci' and not recipe_review and not dry_run:
             raise ValueError('BUILD_COMPATIBILITY=FAIL: unknown critical official Windows/bridge/build interface; review in staging')
         candidate=_ci_candidate(tree,profile)
         profile.update(reviewed_profile=candidate['id'],ci_candidate_only=True,
                        stable_allowed=False,candidate_source_sha=candidate['source_sha'],
                        adapter_review_status='CI_CANDIDATE_NOT_RELEASE_APPROVED')
-        if recipe_review:
-            from scripts.build.recipe_admission import check_build
-            profile=check_build(candidate,profile)
+        if dry_run:
+            profile=nightly_admission.common(candidate,profile)
+        elif recipe_review:
+            if channel=='nightly':
+                from scripts.build.nightly_recipe_review import common
+                profile=common(candidate,profile)
+            else:
+                from scripts.build.recipe_admission import check_build
+                profile=check_build(candidate,profile)
     else:
+        if recipe_review and channel=='nightly':
+            raise ValueError('Nightly exact-source review requires the candidate recipe')
         profile['reviewed_profile']=approved['id']
         profile['ci_candidate_only']=False
     profile['Build Compatibility']='PASS'
     return profile
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('tree',type=Path);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--channel',choices=('ci','stable'),default='stable')
+    parser=argparse.ArgumentParser();parser.add_argument('tree',type=Path);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--channel',choices=('ci','stable','nightly'),default='nightly' if os.environ.get('BUILD_CHANNEL')=='nightly' else 'stable')
     parser.add_argument('--recipe-review',action='store_true',help='Explicit formal recipe inspection, not release authorization')
     args=parser.parse_args()
     args.output.parent.mkdir(parents=True,exist_ok=True)

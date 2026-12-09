@@ -81,19 +81,48 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
  if platform=='macos' and arch=='aarch64' and (Path(tree)/'macos-arm64-transform.json').exists():
   from scripts.build.macos_arm64 import verified
   if formal_worker:return verified(tree,formal_validation=True)
+  receipt=json.loads((Path(tree)/'macos-arm64-transform.json').read_text())
+  from scripts.build import nightly_admission
+  if receipt.get('upstream_sha')==nightly_admission.SOURCE:
+   if channel!='nightly':raise ValueError('BUILD_COMPAT: locked Mac dry-run receipt requires Nightly channel')
+   nightly_admission.require_context(nightly_admission.SOURCE)
   return verified(tree)
  p,j=inspect(tree,platform,arch);known=json.loads((ROOT/'metadata/platform/adapter-profiles.json').read_text())
  if p['official_disabled']:raise ValueError('BUILD_COMPAT: official job is disabled')
  if p['signature'] not in known['approved'].get(platform,[]):
-  if channel!='ci' and not recipe_review:
+  from scripts.build import nightly_admission
+  dry_run=channel=='nightly' and not recipe_review and nightly_admission.enabled()
+  if channel!='ci' and not recipe_review and not dry_run:
    raise ValueError('BUILD_COMPAT: unreviewed official '+platform+' build interface; observed signature='+p['signature'])
-  p=_ci_platform_candidate(tree,p,platform,arch)
-  if recipe_review or formal_worker:
-   from scripts.build.recipe_admission import check_platform
-   p=check_platform(p,platform,arch)
- else:p['ci_candidate_only']=False
+  if dry_run and (platform,arch)==('windows','aarch64'):
+   # The supplemental native ARM64 target is deliberately excluded from
+   # CI_PLATFORM_RUNNERS. Admit its dedicated reviewed recipe, not a fake
+   # x86 CI candidate or a widened generic registry.
+   from scripts.build import nightly_recipe_review
+   p=nightly_recipe_review.windows_arm(tree)
+   nightly_admission.windows_identity(p['dedicated_bridge'],p['candidate_source_sha'])
+  else:
+   p=_ci_platform_candidate(tree,p,platform,arch)
+  if dry_run:
+   p=nightly_admission.platform(p,platform,arch)
+  elif formal_worker:
+   from scripts.build.formal_validation import platform_profile
+   p=platform_profile(p,platform,arch)
+  elif recipe_review:
+   if channel=='nightly':
+    from scripts.build.nightly_recipe_review import platform as review_platform
+    p=review_platform(p,platform,arch)
+   else:
+    from scripts.build.recipe_admission import check_platform
+    p=check_platform(p,platform,arch)
+ else:
+  if recipe_review and channel=='nightly':raise ValueError('Nightly exact-source review requires the candidate recipe')
+  p['ci_candidate_only']=False
  if platform=='macos' and arch=='aarch64' and p['tools'].get('FLUTTER_MACOS_ARM_VERSION'):
-  if (recipe_review or formal_worker) and p.get('production_recipe_approved'):
+  if recipe_review and channel=='nightly':
+   from scripts.build.macos_arm64_ci import check_profile
+   p=check_profile(tree,p)
+  elif formal_worker or (recipe_review and p.get('production_recipe_approved')):
    from scripts.build.macos_arm64 import review_profile
    p=review_profile(tree,p)
   else:
@@ -128,6 +157,7 @@ def render(text,profile):
 STOCK_DRM_OPT_OUT_SHAS = frozenset({
     '9724512429b053be04cdb843345e99ddcccdb80e',
     '51f94394ce61e1f3d26229565c326b2862cbdd1f',
+    '7c980dfa24fedfc700df196adfe2d6db1912a7d8',
 })
 
 
@@ -216,8 +246,14 @@ def guard_stock_linux_drm_recipe(tree, recipe):
 def linux_scripts(tree, arch, out, channel=None):
     p, job = check(tree, 'linux', arch, channel=channel)
     step = next(s for s in job['steps'] if s.get('name') == 'Build rustdesk' and 'with' in s)
-    run = adapt_stock_linux_recipe(tree, render(step['with']['run'], p))
-    guard_stock_linux_drm_recipe(tree, run)
+    from scripts.platform import unified_drm
+    raw = render(step['with']['run'], p)
+    if unified_drm.enabled(unified_drm.source(tree)):
+        unified_drm.validate_recipe(tree, p, job)
+        run = unified_drm.adapt(raw)
+    else:
+        run = adapt_stock_linux_recipe(tree, raw)
+        guard_stock_linux_drm_recipe(tree, run)
     out.mkdir(parents=True, exist_ok=True)
     (out / 'install.sh').write_text('set -euo pipefail\n' + render(step['with']['install'], p))
     (out / 'build.sh').write_text('set -euo pipefail\ncd /workspace\n' + run + '\n')

@@ -55,7 +55,7 @@ def download(repo, run_id, base, destination):
     return name
 
 
-def compatibility_reports(directory, run_id, maximum_attempt):
+def compatibility_reports(directory, run_id, maximum_attempt, *, source_suffix=""):
     """Select the newest report per stage/variant, including reused prior successes."""
     directory=Path(directory)
     bases=set()
@@ -63,7 +63,7 @@ def compatibility_reports(directory, run_id, maximum_attempt):
     for path in directory.iterdir():
         if not path.is_dir() or path.is_symlink():
             continue
-        match=re.fullmatch(r'((?:preflight|flutter)-(?:standard|sos)-report-'+re.escape(str(run_id))+r')(?:-attempt-[1-9][0-9]*)?',path.name)
+        match=re.fullmatch(r'((?:preflight|flutter)-(?:standard|sos)-report-'+re.escape(str(run_id)+source_suffix)+r')(?:-attempt-[1-9][0-9]*)?',path.name)
         if match:
             bases.add(match.group(1));rows.append({'name':path.name})
     reports=[]

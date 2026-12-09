@@ -49,9 +49,16 @@ def hex_digest(value):
 
 def aggregate(reports,receipts):
     reports,receipts=Path(reports),Path(receipts)
-    marker=formal.context(recipe_admission.BASE)
-    record=recipe_admission.validate(recipe_admission.read())
-    expected=record['targets']
+    marker=formal.context(os.environ['UPSTREAM_EXPECTED_SHA'])
+    if marker['upstream_sha']==formal.CANDIDATE:
+        # The current CI-only fixture has no production recipe admission. Use
+        # the independent test target contract, not stale v4.1 qualification.
+        from scripts.release import candidate_evidence
+        expected={target: {'report_artifact_name': candidate_evidence.expected_name(target)}
+                  for target in candidate_evidence.TARGETS}
+    else:
+        record=recipe_admission.validate(recipe_admission.read())
+        expected=record['targets']
     require({p.name for p in reports.iterdir()}=={t['report_artifact_name'] for t in expected.values()},
             'missing, extra or duplicate target report directory')
     result={};variants={}
@@ -64,6 +71,9 @@ def aggregate(reports,receipts):
         if platform=='linux':
             require(report.get('schema')=='linux-v4-ci-package-smoke-v1' and report.get('result')=='PASS'
                     and report.get('arch')==arch and report.get('package_count')==3,'Linux result mismatch: '+target)
+            from scripts.platform import unified_drm
+            if unified_drm.enabled(marker['upstream_sha']):
+                unified_drm.verify_report(report)
             extensions=['.deb','.rpm','.rpm']
         else:
             require(report.get('kind')=='CI_FIXTURE_PACKAGE_SMOKE' and report.get('platform')==platform
@@ -91,6 +101,8 @@ def aggregate(reports,receipts):
             from scripts.build import macos_arm64
             macos_arm64.receipt_checks(receipt,manifest,manifest_sha,formal_validation=True)
         result[target]={'report_sha256':digest(path),'source_manifest_sha256':manifest_sha,'packages':packages}
+        if platform=='linux' and 'drm' in report:
+            result[target]['drm']=report['drm']
     require(set(variants)=={'standard','sos'} and variants['standard']!=variants['sos'],
             'two distinct formal variant manifests required')
     return {'schema':'formal-v4-dry-run-v1','result':'PASS','release_eligible':False,

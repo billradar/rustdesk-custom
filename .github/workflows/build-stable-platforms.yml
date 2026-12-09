@@ -53,6 +53,7 @@ jobs:
       artifact: ${{ steps.profile.outputs.required == 'true' && format('macos-arm64-bridge-{0}', github.run_id) || '' }}
     env:
       UPSTREAM_EXPECTED_SHA: ${{ inputs.upstream_sha }}
+      BUILD_CHANNEL: ${{ inputs.channel }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:

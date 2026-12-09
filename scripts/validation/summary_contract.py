@@ -149,7 +149,7 @@ class SummaryContract(unittest.TestCase):
         for name,values in [('preflight',{'Patch Apply':'PASS','Rust real-config compile':'PASS','Build System':'WARNING'}),('flutter',{'Patch Apply':'PASS','Flutter Analyze':'PASS'})]:
             path=folder/'diagnostics'/f'{name}-standard-report-42-attempt-2'/'report.json';path.parent.mkdir(parents=True)
             path.write_text(json.dumps(dict(upstream_sha='a'*40,patchset='v2',variants={'standard':values,'sos':values})))
-        env=dict(os.environ,GITHUB_RUN_ID='42',GITHUB_RUN_ATTEMPT='2',GITHUB_STEP_SUMMARY=str(self.path),PYTHONPATH=str(ROOT),SELECTED='v2',UPSTREAM_EXPECTED_SHA='a'*40,UPSTREAM_VERSION='1.5.1',CONTRACT_RESULT='success',PREFLIGHT_RESULT='success',BRIDGE_RESULT='success',FLUTTER_RESULT='success',HELPER_RESULT='skipped',CHANNEL='ci',ANDROID_SIGNING_SMOKE='false')
+        env=dict(os.environ,GITHUB_RUN_ID='42',GITHUB_RUN_ATTEMPT='2',SOURCE_SUFFIX='',GITHUB_STEP_SUMMARY=str(self.path),PYTHONPATH=str(ROOT),SELECTED='v2',UPSTREAM_EXPECTED_SHA='a'*40,UPSTREAM_VERSION='1.5.1',CONTRACT_RESULT='success',PREFLIGHT_RESULT='success',BRIDGE_RESULT='success',FLUTTER_RESULT='success',HELPER_RESULT='skipped',CHANNEL='ci',ANDROID_SIGNING_SMOKE='false')
         result=subprocess.run([sys.executable,'-c',script],cwd=folder,env=env,text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
         report=json.loads((folder/'compatibility-report.json').read_text())

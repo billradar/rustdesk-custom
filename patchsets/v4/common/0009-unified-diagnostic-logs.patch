@@ -3805,7 +3805,7 @@ diff --git a/src/client/io_loop.rs b/src/client/io_loop.rs
              let ready = tokio::select! {
                  result = time::timeout(CLIPBOARD_READY_TIMEOUT, clipboard_listener::wait_for_ready()) => {
                      match result {
-@@ -751,12 +783,20 @@
+@@ -751,10 +783,18 @@
                  return;
              }
              tokio::task::spawn_blocking(read_clipboard);
@@ -3825,8 +3825,6 @@ diff --git a/src/client/io_loop.rs b/src/client/io_loop.rs
 +                    None,
 +                );
                  self.send_close_reason(peer, "").await;
-                 return false;
-             }
 @@ -818,7 +858,8 @@
                          return true;
                      }
@@ -3837,7 +3835,7 @@ diff --git a/src/client/io_loop.rs b/src/client/io_loop.rs
                          self.initial_clipboard_pending = false;
                      }
                      #[cfg(not(any(target_os = "android", target_os = "ios")))]
-@@ -1697,6 +1738,10 @@
+@@ -1697,5 +1738,9 @@
          if let Ok(msg_in) = Message::parse_from_bytes(&data) {
              match msg_in.union {
                  Some(message::Union::VideoFrame(vf)) => {
@@ -3847,7 +3845,6 @@ diff --git a/src/client/io_loop.rs b/src/client/io_loop.rs
 +                    );
                      if !self.first_frame {
                          self.first_frame = true;
-                         self.handler.close_success();
 @@ -1742,88 +1787,103 @@
                          return false;
                      }
@@ -5807,6 +5804,42 @@ diff --git a/src/rendezvous_mediator.rs b/src/rendezvous_mediator.rs
          CONNECT_TIMEOUT, MANUAL_RESTARTED, MANUAL_RESTART_NOTIFY, MAX_WEBRTC_ANSWERERS,
          SHOULD_EXIT, TCP_PUNCHES, UDP_PUNCHES,
      };
+diff --git a/src/server.rs b/src/server.rs
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -247,14 +247,23 @@
+         }
+         log::info!("wake up macos");
+     }
+-    Connection::start(
+-        addr,
+-        stream,
+-        id,
+-        Arc::downgrade(&server),
+-        meta,
+-        unauthorized,
+-    )
+-    .await;
++    let diagnostic = hbb_common::radar_diagnostics::DiagnosticContext::new();
++    let _diagnostic_lifetime = diagnostic.lifetime(
++        hbb_common::radar_diagnostics::Module::Session,
++        hbb_common::radar_diagnostics::Action::SessionLifetime,
++    );
++    diagnostic
++        .instrument(
++            hbb_common::radar_diagnostics::Action::SessionLifetime,
++            Connection::start(
++                addr,
++                stream,
++                id,
++                Arc::downgrade(&server),
++                meta,
++                unauthorized,
++            ),
++        )
++        .await;
+     Ok(())
+ }
 diff --git a/src/server/connection.rs b/src/server/connection.rs
 --- a/src/server/connection.rs
 +++ b/src/server/connection.rs
@@ -5834,35 +5867,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
  };
  #[cfg(any(target_os = "android", target_os = "ios"))]
  use scrap::android::{call_main_service_key_event, call_main_service_pointer_input};
-@@ -532,6 +532,27 @@
-         meta: super::ConnectionMeta,
-         unauthorized: UnauthorizedID,
-     ) {
-+        let diagnostic = hbb_common::radar_diagnostics::DiagnosticContext::new();
-+        let _diagnostic_lifetime = diagnostic.lifetime(
-+            hbb_common::radar_diagnostics::Module::Session,
-+            hbb_common::radar_diagnostics::Action::SessionLifetime,
-+        );
-+        diagnostic
-+            .instrument(
-+                hbb_common::radar_diagnostics::Action::SessionLifetime,
-+                Self::diagnostic_start(addr, stream, id, server, meta, unauthorized),
-+            )
-+            .await
-+    }
-+
-+    async fn diagnostic_start(
-+        addr: SocketAddr,
-+        stream: super::Stream,
-+        id: i32,
-+        server: super::ServerPtrWeak,
-+        meta: super::ConnectionMeta,
-+        unauthorized: UnauthorizedID,
-+    ) {
-         let super::ConnectionMeta {
-             control_permissions,
-             controlled_context,
-@@ -558,9 +579,14 @@
+@@ -558,9 +558,14 @@
          let (tx_from_authed, mut rx_from_authed) = mpsc::unbounded_channel::<ipc::Data>();
          let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
          let (tx_post_seq, rx_post_seq) = mpsc::unbounded_channel();
@@ -5880,7 +5885,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
  
          #[cfg(not(any(target_os = "android", target_os = "ios")))]
          let tx_cloned = tx.clone();
-@@ -1399,6 +1425,25 @@
+@@ -1399,6 +1404,25 @@
      }
  
      async fn send_permission(&mut self, permission: Permission, enabled: bool) {
@@ -5906,7 +5911,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
          let mut misc = Misc::new();
          misc.set_permission_info(PermissionInfo {
              permission: permission.into(),
-@@ -1619,9 +1664,14 @@
+@@ -1619,9 +1643,14 @@
              "info":json!(info).to_string(),
              "nonce": uuid::Uuid::new_v4().to_string(),
          });
@@ -5924,7 +5929,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
      }
  
      fn post_alarm_audit(&self, typ: AlarmAuditType, info: Value) {
-@@ -1645,9 +1695,14 @@
+@@ -1645,9 +1674,14 @@
                  v["conn_audit_ref"] = json!(audit_ref);
              }
          }
@@ -5942,7 +5947,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
      }
  
      fn post_session_scope_violation_alarm(&self, message: &'static str) {
-@@ -1872,13 +1927,13 @@
+@@ -1872,13 +1906,13 @@
                          Config::get_id(),
                          self.ip,
                      );
@@ -5958,7 +5963,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
                  }
              });
              self.awaiting_2fa = true;
-@@ -1906,6 +1961,14 @@
+@@ -1906,6 +1940,14 @@
          }
          self.lr.trusted_device_v2_token.clear();
          self.authorized = true;
@@ -5973,7 +5978,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
          self.unauthorized_id = None;
          // One-time means gone once it has let a peer in, not once that peer
          // leaves. This session's later logins come in on the password the
-@@ -2198,7 +2261,8 @@
+@@ -2198,7 +2240,8 @@
              self.keyboard = false;
              let is_existing_dir = !dir.is_empty() && std::path::Path::new(&dir).is_dir();
              #[cfg(target_os = "android")]
@@ -5983,7 +5988,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
              #[cfg(target_os = "android")]
              let is_allowed_dir =
                  is_existing_dir && crate::common::is_peer_path_allowed_async(&dir, false).await;
-@@ -2417,6 +2481,14 @@
+@@ -2417,6 +2460,14 @@
      }
  
      async fn send_login_error<T: std::string::ToString>(&mut self, err: T) {
@@ -5998,7 +6003,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
          let mut msg_out = Message::new();
          let mut res = LoginResponse::new();
          res.set_error(err.to_string());
-@@ -2861,21 +2933,26 @@
+@@ -2861,21 +2912,26 @@
      #[cfg(not(any(target_os = "android", target_os = "ios")))]
      fn try_start_cm_ipc(&mut self) {
          if let Some(p) = self.start_cm_ipc_para.take() {
@@ -6040,7 +6045,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
              #[cfg(all(windows, feature = "flutter"))]
              std::thread::spawn(move || {
                  if crate::is_server() && !crate::check_process("--tray", false) {
-@@ -2886,6 +2963,28 @@
+@@ -2886,6 +2942,28 @@
      }
  
      async fn on_message(&mut self, msg: Message) -> bool {
@@ -6069,7 +6074,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
          if let Some(message::Union::Misc(misc)) = &msg.union {
              // Move the CloseReason forward, as this message needs to be received when unauthorized, especially for kcp.
              if let Some(misc::Union::CloseReason(s)) = &misc.union {
-@@ -4120,7 +4219,9 @@
+@@ -4120,7 +4198,9 @@
                          self.refresh_video_display(Some(request.display as usize));
                      }
                  }
@@ -6080,7 +6085,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
                  Some(message::Union::TerminalAction(action)) => {
                      #[cfg(not(any(target_os = "android", target_os = "ios")))]
                      allow_err!(self.handle_terminal_action(action).await);
-@@ -5309,6 +5410,14 @@
+@@ -5309,6 +5389,14 @@
 +        hbb_common::radar_diagnostics::DiagnosticContext::current_or_new().event(
 +            hbb_common::radar_diagnostics::Action::SessionLifetime,
 +            hbb_common::radar_diagnostics::Module::Session,
@@ -6095,7 +6100,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
          // It may be acceptable, because it's not a common case,
          // and it's immediately known when the input device changes.
          // C can change the input device manually in cm interface.
-@@ -5443,6 +5552,10 @@
+@@ -5443,6 +5531,10 @@
      }
  
      async fn handle_file_read_done(&mut self, id: i32, file_num: i32) {
@@ -6106,7 +6111,7 @@ diff --git a/src/server/connection.rs b/src/server/connection.rs
          // Drop stale completions for cancelled/unknown jobs
          if !self.cm_read_job_ids.remove(&id) {
              log::debug!(
-@@ -5466,6 +5579,10 @@
+@@ -5466,6 +5558,10 @@
      }
  
      async fn handle_file_read_error(&mut self, id: i32, file_num: i32, err: String) {

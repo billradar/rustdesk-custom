@@ -199,12 +199,13 @@ def discover(run_id='', allow_retired_skip=False):
                 sos_patch_hash=patch_hash('sos', selection['selected']))
 
 
-def require_nightly_build_profile(data):
+def require_nightly_build_profile(data, *, allow_dry_run=False):
     """Re-evaluate the canonical Profile at every Nightly build/release entrypoint.
 
-    Compatibility-only selections are valid for read-only CI checks, never
-    for build, production signing, aggregation or Draft creation. Do not trust
-    a flag supplied in a discovery artifact to grant build admission.
+    Compatibility-only selections normally remain read-only CI. The pinned
+    main dry-run exception is independently bound to the dispatch event;
+    it never authorizes signing, automatic routing, or Draft creation.
+    Do not trust a discovery artifact flag to grant build admission.
     """
     sha = data.get('upstream_sha', '')
     if not re.fullmatch(r'[0-9a-f]{40}', sha):
@@ -213,7 +214,13 @@ def require_nightly_build_profile(data):
     if data.get('patchset') != selection['selected']:
         raise ValueError('Nightly patchset differs from selected Patch Profile')
     if selection['compatibility_test_only']:
-        raise ValueError('Compatibility-test-only Patch Profile cannot enter a Nightly build or Draft')
+        from scripts.build import nightly_admission
+        if not (allow_dry_run and sha==nightly_admission.SOURCE and
+                selection['source_match'] and nightly_admission.enabled()):
+            raise ValueError('Compatibility-test-only Patch Profile cannot enter a Nightly build or Draft')
+        official=nightly_admission.require_context(sha)
+        if data.get('official_run_id') is not None and str(data['official_run_id'])!=official:
+            raise ValueError('Nightly dry-run official run identity mismatch')
     for key in ('profile', 'fallback', 'source_match', 'compatibility_test_only', 'stable_allowed'):
         if key in data and data[key] != selection[key]:
             raise ValueError('Nightly discovery Patch Profile policy mismatch: ' + key)
@@ -255,6 +262,9 @@ def require_router_source_authority(run_id):
     """
     if not run_id:
         return
+    from scripts.build import nightly_admission
+    if nightly_admission.enabled() and str(run_id)==nightly_admission.require_context(nightly_admission.SOURCE):
+        return  # Exact, pinned main dry-run; never permission to refresh a Draft.
     if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
             or os.environ.get('GITHUB_ACTOR') != 'github-actions[bot]'):
         raise ValueError(
@@ -406,6 +416,7 @@ def route(data):
             or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule', 'workflow_dispatch')):
         raise ValueError('Nightly router requires trusted main context')
     require_nightly_build_profile(data)
+    generation = require_reviewed_wayland_generation(data['upstream_sha'])
     force_retry = requested_force_retry()
     rows = []
     for page in range(1, 11):
@@ -418,8 +429,9 @@ def route(data):
     signing = os.environ.get('ANDROID_PRODUCTION_SIGNING_ENABLED', 'false').lower()
     if signing not in ('true', 'false'):
         raise ValueError('Invalid Android signing toggle')
-    identity_data = dict(data, wayland_policy_sha256=wayland_policy_hash(True))
-    identity = nightly_identity(identity_data, 'draft', 'true', signing)
+    separate = generation == 'LEGACY'
+    identity_data = dict(data, wayland_policy_sha256=wayland_policy_hash(separate))
+    identity = nightly_identity(identity_data, 'draft', str(separate).lower(), signing)
     annotate_history(rows, data['upstream_sha'])
     state = route_state(rows, identity, signing=signing, upstream_sha=data['upstream_sha'])
     if state == 'ACTIVE':
@@ -444,7 +456,7 @@ def route(data):
             raise ValueError('Router requires a full immutable upstream SHA')
         subprocess.run(['gh', 'workflow', 'run', 'nightly.yml', '--repo', repo, '--ref', 'main',
                         '-f', 'release_mode=draft',
-                        '-f', 'include_wayland=true',
+                        '-f', f'include_wayland={str(separate).lower()}',
                         '-f', f'force_retry={str(force_retry).lower()}',
                         '-f', f'display_label={display_label(data)}',
                         '-f', f'official_run_id={official_run_id}',
@@ -476,7 +488,10 @@ def dedup():
         raise ValueError('Invalid Nightly dedup configuration')
     require_nightly_build_profile(dict(upstream_version=os.environ['UPSTREAM_VERSION'],
                                       upstream_sha=os.environ.get('UPSTREAM_EXPECTED_SHA', ''),
-                                      patchset=os.environ['PATCHSET']))
+                                      patchset=os.environ['PATCHSET']),allow_dry_run=mode=='dry-run')
+    generation = require_reviewed_wayland_generation(os.environ['UPSTREAM_EXPECTED_SHA'])
+    if generation == 'UNIFIED' and wayland != 'false':
+        raise ValueError('Unified Wayland source cannot schedule a separate lane')
     force_retry = requested_force_retry()
     if force_retry and mode == 'dry-run':
         raise ValueError('force_retry is not valid for dry-run')
@@ -535,10 +550,56 @@ def dedup():
             output.write('state=' + state + '\n')
 
 
+def wayland_generation(upstream_sha):
+    """Classify the immutable official Git history, not version or SHA ordering."""
+    from scripts.platform.unified_drm import SOURCE
+    if not isinstance(upstream_sha, str) or not re.fullmatch(r'[0-9a-f]{40}', upstream_sha):
+        raise ValueError('Exact source required for Wayland routing')
+    if upstream_sha == SOURCE:
+        return 'UNIFIED'
+    # GitHub Compare is anchored to the official repository and two full SHAs.
+    # Reject divergent history, inconsistent responses and API failures.
+    evidence = api(f'repos/{OFFICIAL}/compare/{SOURCE}...{upstream_sha}?per_page=1')
+    if not isinstance(evidence, dict):
+        raise ValueError('Unknown Wayland ancestry')
+    base = evidence.get('base_commit')
+    merge = evidence.get('merge_base_commit')
+    ahead, behind = evidence.get('ahead_by'), evidence.get('behind_by')
+    if (not isinstance(base, dict) or base.get('sha') != SOURCE
+            or not isinstance(merge, dict) or type(ahead) is not int
+            or type(behind) is not int or ahead < 0 or behind < 0):
+        raise ValueError('Invalid Wayland ancestry evidence')
+    if evidence.get('status') == 'ahead' and ahead > 0 and behind == 0 and merge.get('sha') == SOURCE:
+        return 'UNIFIED'
+    if evidence.get('status') == 'behind' and behind > 0 and ahead == 0 and merge.get('sha') == upstream_sha:
+        return 'LEGACY'
+    raise ValueError('Divergent or unknown Wayland ancestry; review required')
+
+
+def separate_wayland(upstream_sha, requested):
+    if type(requested) is not bool:
+        raise ValueError('Invalid separate Wayland option')
+    return wayland_generation(upstream_sha) == 'LEGACY' and requested
+
+
+def require_reviewed_wayland_generation(upstream_sha):
+    """Scheduling classification must not approve a new production DRM recipe."""
+    from scripts.platform.unified_drm import enabled
+    generation = wayland_generation(upstream_sha)
+    if generation == 'UNIFIED' and not enabled(upstream_sha):
+        raise ValueError('Unified Wayland source requires exact-source DRM recipe review; no legacy fallback')
+    return generation
+
+
 def save(data):
     Path('.work').mkdir(exist_ok=True)
-    data['wayland_policy_sha256'] = wayland_policy_hash(
-        os.environ.get('INCLUDE_WAYLAND', 'true').lower() == 'true')
+    requested = os.environ.get('INCLUDE_WAYLAND', 'true').lower()
+    if requested not in ('true','false'):
+        raise ValueError('Invalid Wayland option')
+    generation = wayland_generation(data['upstream_sha'])
+    data['wayland_generation'] = generation
+    data['separate_wayland'] = generation == 'LEGACY' and requested=='true'
+    data['wayland_policy_sha256'] = wayland_policy_hash(data['separate_wayland'])
     Path('.work/nightly-discovery.json').write_text(json.dumps(data, indent=2) + '\n')
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
@@ -566,15 +627,22 @@ def preflight(tree):
     actual = subprocess.check_output(['git', '-C', str(tree), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != os.environ['UPSTREAM_EXPECTED_SHA']:
         raise ValueError('Nightly platform preflight source SHA mismatch')
+    from scripts.build import nightly_admission
+    exact_dry_run = actual==nightly_admission.SOURCE and nightly_admission.enabled()
     checked = set()
     errors = []
     for target in plan('nightly')['selected']:
         pair = (target['platform'], target['arch'])
-        if pair[0] == 'windows' or pair in checked:
-            continue  # Windows uses the separate build_adapter gate directly before this step.
+        if pair in checked or (pair[0]=='windows' and not exact_dry_run):
+            continue  # Historical recipes keep their existing common Windows gate.
+        # The pinned candidate must review all nine architecture recipes
+        # before fetching Bridge/native dependencies.
         checked.add(pair)
         try:
             profile, _ = check(tree, *pair)
+            if exact_dry_run and pair==('windows','aarch64'):
+                from scripts.build import windows_arm64
+                windows_arm64.check(tree)
             if profile['runner'] != target['runner']:
                 raise ValueError('Canonical native runner mismatch')
             print('Nightly platform preflight: ' + '/'.join(pair) + ' PASS')
@@ -592,7 +660,14 @@ def aggregate(root, discovery):
                     upstream_repository=OFFICIAL)
     if any(data.get(k) != v for k, v in required.items()):
         raise ValueError('Nightly discovery identity mismatch')
-    require_nightly_build_profile(data)
+    mode = os.environ.get('RELEASE_MODE', 'dry-run')
+    require_nightly_build_profile(data,allow_dry_run=mode=='dry-run')
+    generation = require_reviewed_wayland_generation(data['upstream_sha'])
+    if generation == 'UNIFIED' and (data.get('wayland_generation') != generation
+            or data.get('separate_wayland') is not False
+            or os.environ.get('INCLUDE_WAYLAND') != 'false'
+            or data.get('wayland_policy_sha256') != ''):
+        raise ValueError('Unified Linux source cannot aggregate separate Wayland assets')
     mode = os.environ.get('RELEASE_MODE', 'dry-run')
     if mode not in ('dry-run', 'draft'):
         raise ValueError('Unsupported Nightly release mode')
@@ -612,6 +687,9 @@ def aggregate(root, discovery):
             raise ValueError('Nightly artifacts must be from this exact run')
         if info.get('upstream_tag'):
             raise ValueError('Nightly must not claim a Stable tag')
+        from scripts.build import nightly_admission
+        if data['upstream_sha']==nightly_admission.SOURCE:
+            nightly_admission.validate_manifest(json.loads((p.parent/'source-manifest.json').read_text()),info)
     android = [i for i in infos if i.get('platform') == 'android']
     signed = len(android) == 3 and all(i.get('signed_status') == 'PRODUCTION SIGNED / IDENTITY VERIFIED' and i.get('signing_identity_verified') is True and {2, 3}.issubset(set(i.get('signing_schemes', []))) for i in android)
     if mode == 'draft' and signing_required and not signed:
@@ -869,7 +947,7 @@ def main(argv=None):
                 save(data)
                 raise
             try:
-                require_nightly_build_profile(data)
+                require_nightly_build_profile(data,allow_dry_run=os.environ.get('RELEASE_MODE')=='dry-run')
             except ValueError as error:
                 data['dedup_state'] = 'PROFILE_REJECTED'
                 data['skip_reason'] = str(error)

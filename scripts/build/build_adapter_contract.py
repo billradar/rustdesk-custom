@@ -86,7 +86,7 @@ class AdapterContract(unittest.TestCase):
                 self.assertEqual(profile['adapter_review_status'],'CI_CANDIDATE_NOT_RELEASE_APPROVED')
                 self.assertTrue(profile['ci_candidate_only'])
                 self.assertFalse(profile['stable_allowed'])
-                for channel in ('stable',None):
+                for channel in ('stable','nightly',None):
                     with self.assertRaisesRegex(ValueError,'unknown critical'):
                         if channel:adapter.check(self.source,channel=channel)
                         else:adapter.check(self.source)
@@ -100,8 +100,16 @@ class AdapterContract(unittest.TestCase):
                 with patch.object(adapter,'_official_sha',return_value='c'*40):
                     with self.assertRaisesRegex(ValueError,'candidate drift'):
                         adapter.check(self.source,channel='ci')
-            with self.assertRaisesRegex(ValueError,'invalid adapter channel'):
+            # Nightly is a recognized channel, not blanket permission for CI candidates.
+            with self.assertRaisesRegex(ValueError,'unknown critical'):
                 adapter.check(self.source,channel='nightly')
+            with self.assertRaisesRegex(ValueError,'invalid adapter channel'):
+                adapter.check(self.source,channel='unknown')
+            candidates.write_text(json.dumps(
+                {'schema':'build-adapter-ci-candidates-v1','candidates':[candidate]}))
+            with patch.object(adapter,'_official_sha',return_value='c'*40):
+                with self.assertRaisesRegex(ValueError,'exact reviewed source required'):
+                    adapter.check(self.source,channel='nightly',recipe_review=True)
 
     def test_real_ci_candidate_manifest_is_not_stable_approved(self):
         manifest=json.loads((adapter.ROOT/'metadata/build/adapter-ci-candidates.json').read_text())
@@ -111,12 +119,18 @@ class AdapterContract(unittest.TestCase):
                          {'9724512429b053be04cdb843345e99ddcccdb80e',
                           '51f94394ce61e1f3d26229565c326b2862cbdd1f',
                           'a0c0963c483fc8f1aeed4547787d1673adcb583c',
-                          '45e34a69239c2c2467fd02af8ee97263ff26ef23'})
+                          '45e34a69239c2c2467fd02af8ee97263ff26ef23',
+                          '7c980dfa24fedfc700df196adfe2d6db1912a7d8'})
         for row in manifest['candidates']:
             self.assertTrue(row['ci_only'])
             self.assertFalse(row['stable_allowed'])
-            self.assertEqual(row['upstream_version'],'1.5.3')
-            self.assertEqual(row['signature'],'1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741')
+            self.assertEqual(row['upstream_version'], '1.5.4' if row['source_sha'] == '7c980dfa24fedfc700df196adfe2d6db1912a7d8' else '1.5.3')
+            expected_signature = (
+                'f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4'
+                if row['source_sha'] == '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+                else '1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741'
+            )
+            self.assertEqual(row['signature'], expected_signature)
             self.assertNotIn(row['signature'],{p['signature'] for p in approved['profiles']})
 
 

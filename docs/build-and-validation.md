@@ -218,3 +218,22 @@ Central 收到 HTTP 429 或可重试的 5xx 后，依次尝试 Google Cloud 的 
 镜像、阿里云的 Central 镜像。回退仅作用于本次构建的 Central 仓库，编译
 和测试错误直接退出。Android 构建在重试 APK 命令时不会重复执行原生编译，
 签名桥的回退只作用于依赖解析和构建。
+
+### Nightly 上游 `ae717917` 的 v4 CI 候选
+
+精确提交 `ae717917e2116b1d8a921ca0cdc68e0c32eaa408` 使用 v4 候选 Profile。
+常规兼容性检查使用 Flutter 3.22.3 Bridge，并校验和应用该提交的上游锁文件补丁。
+macOS ARM64 的候选接口另行校验 Flutter 3.44.9 Bridge、转换脚本和锁文件。
+常规 Linux 配方继续显式关闭 DRM。同仓库的 `validation/v4-nightly-ae717917` PR
+使用这个 SHA 运行 13 项测试打包，其他入口继续使用既有的 `51f94394`。
+候选资格不允许 Stable、Nightly 生产 Draft 或 Wayland 发布。
+
+此草稿分支仅用于独立托管验收，不合并。原 #284 及其验证快照保持不变。
+
+### Disposable 1.5.4 exact-source validation fixture (do not merge)
+
+This test branch replaces only the prior ae717917 fixture selection with exact upstream `7c980dfa24fedfc700df196adfe2d6db1912a7d8` (1.5.4); the previous PR remains intact. The observed common adapter signature is unchanged (`f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4`), from Router run 47745393550 artifact 16027781433. All four platform digests were recomputed from the verified ae717917 prepared-source artifact (15858430475), pristine HEAD recipe blobs, and exact version/workflow changes verified against new Git blob identities; the old signatures were reproduced before computing new ones. RISC-V apt changes are outside the fixture. The new Flutter 3.44 source helper changes connection_page.dart in addition to the previously inventoried files, and this formal candidate receipt explicitly binds that input. Both patch variants and all 13 native package reports remain pending hosted validation. All candidate entries deny Stable/Nightly release eligibility; no publication or signing is authorized.
+
+#### v4.2 diagnostic patch candidate
+
+Run 47746404089 / 47746403987 found common patch 0009 conflicts on 1.5.4 in client close and server start. Narrowed client context preserves WebRTC close cleanup and new first-frame logging; the server diagnostic lifetime wraps the unchanged Connection::start call site instead of rewriting the changed start/_start implementation. Exact old-side hunk sequences checked across 97245124, 51f94394, ae717917, 7c980dfa. Content revision v4.2 invalidates old v4.1 production recipe evidence; historical behavioral contracts use explicit history-bound unit-test fixtures only, and the actual admission still rejects stale patch hashes. The 1.5.4 candidate summary validates the independent 13-target test contract and same-run receipts without borrowing production approval. No production signing, release, or merge authorized.

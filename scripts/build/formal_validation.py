@@ -18,6 +18,49 @@ def admission_digest():
     return hashlib.sha256(recipe_admission.POLICY.read_bytes().replace(b'\r\n',b'\n')).hexdigest()
 
 
+CANDIDATE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+
+
+def candidate_signature(sha):
+    from scripts.build.build_adapter import ROOT
+    from scripts.upstream.patchsets import profile_for_version
+    registry = json.loads((ROOT / 'metadata/build/adapter-ci-candidates.json').read_text())
+    rows = [row for row in registry['candidates'] if row['source_sha'] == sha]
+    selection = profile_for_version('1.5.4', 'ci', source_sha=sha)
+    require(len(rows) == 1 and rows[0]['ci_only'] is True and rows[0]['stable_allowed'] is False
+            and selection['selected'] == 'v4' and selection['source_match']
+            and selection['compatibility_test_only'], 'exact v4 CI candidate required')
+    return rows[0]['signature']
+
+
+def build_profile(tree, sha):
+    from scripts.build.build_adapter import check
+    if sha == CANDIDATE:
+        context(sha)
+        profile = check(tree, channel='ci')
+        require(profile.get('candidate_source_sha') == sha, 'candidate source drift')
+        return profile
+    return check(tree, recipe_review=True)
+
+
+def platform_profile(profile, platform, arch):
+    sha = profile.get('candidate_source_sha')
+    if sha == CANDIDATE:
+        context(sha)
+        registry = json.loads((Path(__file__).resolve().parents[2] /
+                               'metadata/platform/ci-candidates.json').read_text())
+        rows = [row for row in registry['candidates'] if row['source_sha'] == sha
+                and row['platform'] == platform]
+        require(len(rows) == 1 and rows[0]['ci_only'] is True and rows[0]['stable_allowed'] is False
+                and profile['platform'] == platform and profile['architecture'] == arch
+                and profile['signature'] == rows[0]['signature']
+                and profile['runner'] == rows[0]['runners'].get(arch)
+                and profile['ci_candidate_only'] is True and profile['stable_allowed'] is False,
+                'candidate platform drift')
+        return dict(profile, release_eligible=False)
+    return recipe_admission.check_platform(profile, platform, arch)
+
+
 def context(sha):
     require(os.environ.get('GITHUB_ACTIONS')=='true' and
             os.environ.get('GITHUB_REPOSITORY')=='billradar/rustdesk-custom' and
@@ -34,12 +77,21 @@ def context(sha):
             re.fullmatch(r'[0-9a-f]{40}',os.environ.get('GITHUB_SHA','')) and
             re.fullmatch(r'[1-9][0-9]*',os.environ.get('GITHUB_RUN_ID','')),
             'isolated CI-only dry-run context required')
-    recipe_admission.source(sha)
+    if sha == CANDIDATE:
+        require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request'
+                and os.environ.get('GITHUB_HEAD_REF') == 'development',
+                'candidate fixture requires a pull request')
+        candidate_signature(sha)
+    else:
+        recipe_admission.source(sha)
     return {'schema':'formal-prepared-source-v1','release_eligible':False,
             'configuration':'TEST ONLY','upstream_sha':sha,
             'custom_repository_sha':os.environ['GITHUB_SHA'],
             'workflow_run':os.environ['GITHUB_RUN_ID'],
-            'admission_sha256':admission_digest()}
+            'admission_sha256':(hashlib.sha256((Path(__file__).resolve().parents[2] /
+                'metadata/platform/ci-candidates.json').read_bytes().replace(b'\r\n', b'\n')
+                + candidate_signature(sha).encode()).hexdigest()
+                if sha == CANDIDATE else admission_digest())}
 
 def verify_manifest(manifest):
     sha=manifest['upstream_sha']
@@ -56,7 +108,7 @@ def verify_manifest(manifest):
             manifest.get('prepare_workflow_run')==os.environ['GITHUB_RUN_ID'] and
             manifest.get('client_update_identity',{}).get('channel')=='ci',
             'source manifest does not belong to this formal validation run')
-    require(manifest.get('build_adapter_signature')==recipe_admission.source(sha)['build_signature'],
+    require(manifest.get('build_adapter_signature')==(candidate_signature(sha) if sha == CANDIDATE else recipe_admission.source(sha)['build_signature']),
             'prepared build signature changed')
     return manifest['formal_validation']
 

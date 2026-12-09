@@ -29,28 +29,28 @@ jobs:
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
-      upstream_ref: 51f94394ce61e1f3d26229565c326b2862cbdd1f
-      upstream_sha: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      upstream_ref: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
       channel: ci
   formal-prepare:
     name: Validate existing formal prepared-source pipeline (no production credentials)
     uses: ./.github/workflows/prepare-source.yml
     with:
       formal_validation: true
-      upstream_ref: 51f94394ce61e1f3d26229565c326b2862cbdd1f
-      upstream_sha: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      upstream_ref: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
       patchset: v4
       channel: ci
   macos-arm64-bridge:
     name: Generate exact-source Flutter 3.44 CI bridge
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       PYTHONPATH: .
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -63,8 +63,34 @@ jobs:
           python3 -m scripts.build.macos_arm64_ci profile .work/mac-arm-ci-bridge
       - name: Official Bridge prerequisites
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y ca-certificates clang cmake curl gcc git g++ libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config wget
+          apt_network=(-o Acquire::Retries=1 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          packages=(ca-certificates clang cmake curl gcc git g++ libclang-dev libgtk-3-dev
+                    llvm-dev nasm ninja-build pkg-config wget)
+          sources=$(mktemp --suffix=.list)
+          trap 'unlink "$sources"' EXIT
+          chmod 644 "$sources"
+          for mirror in runner-default https://archive.ubuntu.com/ubuntu \
+                        https://mirrors.mit.edu/ubuntu https://mirror.math.princeton.edu/pub/ubuntu; do
+            apt_source=()
+            if [[ "$mirror" != runner-default ]]; then
+              printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main restricted universe multiverse\n' \
+                "$mirror" jammy "$mirror" jammy-updates "$mirror" jammy-backports "$mirror" jammy-security > "$sources"
+              apt_source=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+            fi
+            for attempt in 1 2; do
+              echo "Bridge prerequisites: $mirror attempt $attempt/2"
+              if sudo timeout --kill-after=10s 4m apt-get "${apt_network[@]}" "${apt_source[@]}" \
+                   -o APT::Update::Error-Mode=any update &&
+                 sudo timeout --kill-after=10s 5m apt-get "${apt_network[@]}" "${apt_source[@]}" \
+                   install -y --download-only "${packages[@]}"; then
+                sudo apt-get "${apt_source[@]}" install -y --no-download "${packages[@]}"
+                exit 0
+              fi
+              if [[ "$attempt" == 1 ]]; then sleep 15; fi
+            done
+          done
+          echo 'Ubuntu Bridge prerequisites unavailable from all configured sources' >&2
+          exit 1
       - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: ${{ steps.profile.outputs.bridge_rust }}
@@ -134,15 +160,22 @@ jobs:
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
       FORMAL_VALIDATION: 'true'
-      UPSTREAM_EXPECTED_SHA: 51f94394ce61e1f3d26229565c326b2862cbdd1f
-      UPSTREAM_VERSION: '1.5.3'
-      ARTIFACT_IDENTITY: '1.5.3'
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
+      UPSTREAM_VERSION: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3' }}
+      ARTIFACT_IDENTITY: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3' }}
       PLATFORM: ${{ matrix.platform }}
       PLATFORM_ARCH: ${{ matrix.arch }}
       VARIANT: ${{ matrix.variant }}
       EXPECTED_RUNNER: ${{ matrix.runner }}
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
     steps:
+      - name: Require a successful dedicated Mac ARM64 Bridge
+        if: matrix.platform == 'macos' && matrix.arch == 'aarch64' && needs.macos-arm64-bridge.result != 'success'
+        env:
+          BRIDGE_RESULT: ${{ needs.macos-arm64-bridge.result }}
+        run: |
+          echo "Dedicated Mac ARM64 Bridge did not complete successfully ($BRIDGE_RESULT)" >&2
+          exit 1
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
@@ -306,6 +339,7 @@ jobs:
     uses: ./.github/workflows/build-validation-linux.yml
     with:
       reuse_prepared: true
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
       prepared_standard: ${{ needs.formal-prepare.outputs.standard_artifact }}
       prepared_sos: ${{ needs.formal-prepare.outputs.sos_artifact }}
   formal-summary:
@@ -321,7 +355,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f' }}
     steps:
       - name: Reject incomplete target execution
         env:
@@ -355,5 +389,155 @@ jobs:
         with:
           name: formal-v4-dry-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: .work/formal-dry-run.json
+          if-no-files-found: error
+          retention-days: 7
+  windows-arm64-fixture:
+    name: Supplemental Windows ARM64 ${{ matrix.variant }} (no publication)
+    if: github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [compatibility, formal-prepare, macos-arm64-bridge]
+    runs-on: windows-11-arm
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, sos]
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONPATH: .
+      PATCHSET: v4
+      BUILD_CHANNEL: ci
+      BUILD_CONFIGURATION: 'TEST ONLY'
+      FORMAL_VALIDATION: 'true'
+      UPSTREAM_EXPECTED_SHA: 7c980dfa24fedfc700df196adfe2d6db1912a7d8
+      UPSTREAM_VERSION: '1.5.4'
+      ARTIFACT_IDENTITY: '1.5.4'
+      PLATFORM: windows
+      PLATFORM_ARCH: aarch64
+      WINDOWS_ARCH: aarch64
+      VARIANT: ${{ matrix.variant }}
+      EXPECTED_RUNNER: windows-11-arm
+      PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
+      VCPKG_DEFAULT_HOST_TRIPLET: arm64-windows-static
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+          architecture: arm64
+      - run: |
+          git config --global core.autocrlf false
+          python3 -m pip install -r requirements.txt
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: ${{ matrix.variant == 'standard' && needs.formal-prepare.outputs.standard_artifact || needs.formal-prepare.outputs.sos_artifact }}
+          path: .work/formal-bundle
+      - name: Verify same-run formal source and exact ARM64 recipe
+        id: profile
+        run: |
+          source scripts/validation/test_config.sh
+          python3 scripts/source/prepared_source.py unpack --bundle .work/formal-bundle --destination .work/native --variant "$VARIANT" --sha "$UPSTREAM_EXPECTED_SHA" --patchset "$PATCHSET" --formal-validation
+          python3 -m scripts.build.windows_arm64_fixture profile .work/native/source
+          rm -rf -- .work/formal-bundle
+      - uses: ./.github/actions/install-llvm
+        with:
+          version: ${{ steps.profile.outputs.llvm }}
+          arch: arm64
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: ${{ steps.profile.outputs.flutter }}
+          channel: stable
+          architecture: x64
+      - name: Select native Rust host
+        run: rustup set default-host aarch64-pc-windows-msvc
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ steps.profile.outputs.rust }}
+          targets: aarch64-pc-windows-msvc
+          components: rustfmt
+      - uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57
+        with:
+          msbuild-architecture: arm64
+      - name: Verify native Dart, Python, Rust and Flutter engine
+        shell: pwsh
+        run: |
+          & ./scripts/build/prepare_windows_arm64_flutter.ps1
+          $engine = "$env:FLUTTER_ROOT/bin/cache/artifacts/engine/windows-arm64-release/flutter_windows.dll"
+          python -c "from scripts.build.windows_arm64 import pe; import sys; pe(sys.executable); pe(r'$engine')"
+          if ($LASTEXITCODE -ne 0) { throw 'Python/engine ARM64 machine check failed' }
+          $rust = rustc -vV | Out-String
+          if ($rust -notmatch 'host: aarch64-pc-windows-msvc') { throw 'Rust host is not native ARM64' }
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ steps.profile.outputs.vcpkg }}
+          doNotCache: true
+      - name: Install pinned native dependencies
+        working-directory: .work/native/source
+        run: |
+          "$VCPKG_ROOT/vcpkg" install --triplet arm64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+          echo "SODIUM_LIB_DIR=$VCPKG_ROOT/installed/arm64-windows-static/lib" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: macos-arm64-formal-bridge-${{ github.run_id }}
+          path: .work/native/arm-bridge
+      - name: Build pinned native ARM64 WindowInjection helper
+        env:
+          HELPER_SHA: ${{ steps.profile.outputs.helper_commit }}
+        run: |
+          git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow .work/topmost
+          git -C .work/topmost checkout --detach "$HELPER_SHA"
+          test "$(git -C .work/topmost rev-parse HEAD)" = "$HELPER_SHA"
+          MSBuild.exe .work/topmost/WindowInjection/WindowInjection.vcxproj -p:Configuration=Release -p:Platform=ARM64 -p:TargetVersion=Windows10
+          python3 -c 'from scripts.build.windows_arm64 import pe; pe(".work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")'
+      - name: Shared native Windows build and EXE/MSI package validation
+        env:
+          RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/native/arm-bridge
+        run: |
+          source scripts/validation/test_config.sh
+          export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")"
+          bash "scripts/build/$VARIANT.sh" "$UPSTREAM_EXPECTED_SHA"
+          python3 -m scripts.build.windows_arm64_fixture report .work/native/source
+      - name: Remove installable test packages and scratch source
+        if: always()
+        run: rm -rf -- .work/native/source .work/native/arm-bridge .work/formal-bundle artifacts
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: supplemental-windows-arm64-${{ matrix.variant }}-report
+          path: .work/native/windows-arm64-report
+          if-no-files-found: error
+          retention-days: 7
+  windows-arm64-summary:
+    name: Verify both supplemental Windows ARM64 reports (no release authority)
+    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [windows-arm64-fixture]
+    runs-on: ubuntu-22.04
+    env:
+      PYTHONPATH: .
+      PATCHSET: v4
+      BUILD_CHANNEL: ci
+      BUILD_CONFIGURATION: 'TEST ONLY'
+      UPSTREAM_EXPECTED_SHA: 7c980dfa24fedfc700df196adfe2d6db1912a7d8
+    steps:
+      - name: Require both native workers
+        env:
+          WORKERS: ${{ needs.windows-arm64-fixture.result }}
+        run: test "$WORKERS" = success
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install -r requirements.txt
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          pattern: supplemental-windows-arm64-*-report
+          path: .work/supplemental-windows-arm64
+      - run: python3 -m scripts.build.windows_arm64_fixture aggregate .work/supplemental-windows-arm64 --output .work/windows-arm64-supplemental.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: supplemental-windows-arm64-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: .work/windows-arm64-supplemental.json
           if-no-files-found: error
           retention-days: 7

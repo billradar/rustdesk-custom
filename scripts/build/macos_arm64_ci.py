@@ -21,7 +21,8 @@ from scripts.platform import platform_adapter as adapter
 SOURCE = '51f94394ce61e1f3d26229565c326b2862cbdd1f'
 # a0c0963c changes PR files; 45e34a69 changes Italian translation only.
 # The exact build recipe blobs are unchanged; fixture workers remain pinned.
-REVIEWED_SOURCES = frozenset((SOURCE, 'a0c0963c483fc8f1aeed4547787d1673adcb583c', '45e34a69239c2c2467fd02af8ee97263ff26ef23'))
+LOCKED_RECIPE_SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+REVIEWED_SOURCES = frozenset((SOURCE, 'a0c0963c483fc8f1aeed4547787d1673adcb583c', '45e34a69239c2c2467fd02af8ee97263ff26ef23', LOCKED_RECIPE_SOURCE))
 PLATFORM_SIGNATURE = '4ce88d3e563be3c68b19dd2286cc053304774d6aab74b4373ad56fa4056ec433'
 BRIDGE_SIGNATURE = '1af2302002908d0bbc7e7d3f6cc3ba20db6de1edd4d2ecd733e470c1dabb4741'
 # Git object identities observed directly at the frozen official commit.
@@ -29,6 +30,12 @@ PINNED_BLOBS = {
     '.github/workflows/flutter-build.yml': '9f891b54b820f6cbf57e2cb6749cbd2bb8574694',
     '.github/workflows/bridge.yml': '940e1a332f1eadfdf70b5073deb9e6c3ced71410',
     stable.bridge_recipe.PATCH: 'ab82b4ee40e49cd7e81d527150ce72f495388160',
+}
+LOCKED_RECIPE_BLOBS = {
+    '.github/workflows/flutter-build.yml': '33f31d09270e51e2cdd1bb25cb766e4e1de275d9',
+    '.github/workflows/bridge.yml': 'ceb1508b58f933ff5bb1b3361b9de88cd8c06a68',
+    stable.bridge_recipe.PATCH: '7152b77bcc503c635cdab88a94ca1c212bbad4cf',
+    '.github/patches/flutter_3.44_pubspec.lock.diff': 'd6dd9f3d8c2ea1207619fad27cde992135dd08be',
 }
 TRANSFORMS = tuple(stable.TRANSFORMS) + ('flutter/lib/common/widgets/dialog.dart',)
 BRIDGE_FILES = tuple(stable.BRIDGE_FILES)
@@ -64,7 +71,8 @@ def context(tree, *, worker=False):
             os.environ.get('GITHUB_ACTIONS')=='true' and
             os.environ.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch') and
             not os.environ.get('BUILD_FLAVOR') and
-            os.environ.get('UPSTREAM_EXPECTED_SHA')==SOURCE and source_sha(tree)==SOURCE,
+            os.environ.get('UPSTREAM_EXPECTED_SHA')==source_sha(tree) and
+            source_sha(tree) in ((SOURCE,) if worker else (SOURCE, LOCKED_RECIPE_SOURCE)),
             'fixture context or source mismatch')
     if worker:
         require(Path(tree).resolve()==Path('.work/native/source').resolve() and
@@ -74,6 +82,9 @@ def context(tree, *, worker=False):
                 os.environ.get('RUSTDESK_ID_SERVER')=='test.invalid',
                 'isolated native worker required')
     else:
+        if source_sha(tree) == LOCKED_RECIPE_SOURCE:
+            from scripts.build.formal_validation import context as formal_context
+            formal_context(LOCKED_RECIPE_SOURCE)
         require(Path(tree).resolve()==Path('.work/mac-arm-ci-bridge').resolve(),
                 'isolated bridge generator required')
 
@@ -81,14 +92,21 @@ def check_profile(tree, p, *, original_tree=None):
     """Check both existing candidate registries and the exact dedicated recipe."""
     tree=Path(tree); recipe=Path(original_tree) if original_tree is not None else tree
     actual=source_sha(tree)
+    uses_locked_recipe = actual == LOCKED_RECIPE_SOURCE
+    platform_signature = ('4d5e2bbd778390f6a81b66083c193e44b811eab887c5b21424815f1d68150bfc'
+                          if uses_locked_recipe else PLATFORM_SIGNATURE)
+    bridge_signature = ('f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4'
+                        if uses_locked_recipe else BRIDGE_SIGNATURE)
+    pinned_blobs = LOCKED_RECIPE_BLOBS if uses_locked_recipe else PINNED_BLOBS
+    bridge_tools = dict(BRIDGE_TOOLS, bridge_flutter='3.44.9') if uses_locked_recipe else BRIDGE_TOOLS
     require(actual in REVIEWED_SOURCES and p.get('candidate_source_sha')==actual and
             p.get('ci_candidate_only') is True and p.get('stable_allowed') is False and
             p.get('platform')=='macos' and p.get('architecture')=='aarch64' and
-            p.get('signature')==PLATFORM_SIGNATURE and
+            p.get('signature')==platform_signature and
             all(p.get(k)==v for k,v in TOOLS.items()), 'unknown candidate platform identity')
-    require(all(blob(recipe/n)==v for n,v in PINNED_BLOBS.items()), 'official workflow/helper bytes changed')
+    require(all(blob(recipe/n)==v for n,v in pinned_blobs.items()), 'official workflow/helper bytes changed')
     b,_=build_adapter.inspect(recipe)
-    require(b['signature']==BRIDGE_SIGNATURE, 'unknown common bridge interface')
+    require(b['signature']==bridge_signature, 'unknown common bridge interface')
     row=build_adapter._ci_candidate(tree,b)
     require(row['source_sha']==actual, 'bridge candidate source mismatch')
     workflow=yaml.safe_load((recipe/'.github/workflows/bridge.yml').read_text())
@@ -100,7 +118,7 @@ def check_profile(tree, p, *, original_tree=None):
            'bridge_rust':str(workflow['env']['RUST_VERSION']),
            'cargo_expand':str(workflow['env']['CARGO_EXPAND_VERSION']),
            'frb':str(workflow['env']['FLUTTER_RUST_BRIDGE_VERSION'])}
-    require(tools==BRIDGE_TOOLS, 'dedicated bridge tools changed')
+    require(tools==bridge_tools, 'dedicated bridge tools changed')
     return dict(p,macos_flutter344=True,bridge_signature=b['signature'],
                 patch_sha256=sha(recipe/stable.bridge_recipe.PATCH),
                 source_workflow_sha256=sha(recipe/'.github/workflows/flutter-build.yml'),
@@ -114,7 +132,8 @@ def original(tree, *, reviewed_source=False):
     tree=Path(tree)
     actual=source_sha(tree)
     require(actual in REVIEWED_SOURCES if reviewed_source else actual==SOURCE,'source HEAD changed')
-    names=set(adapter.FILES+build_adapter.CRITICAL_FILES)|set(PINNED_BLOBS)
+    pinned_blobs = LOCKED_RECIPE_BLOBS if actual == LOCKED_RECIPE_SOURCE else PINNED_BLOBS
+    names=set(adapter.FILES+build_adapter.CRITICAL_FILES)|set(pinned_blobs)
     with tempfile.TemporaryDirectory(prefix='mac-arm-ci-recipe-') as tmp:
         root=Path(tmp)
         for name in names:
@@ -129,8 +148,8 @@ def inventory(tree, names):
 
 def bridge_info(tree):
     tree=Path(tree);context(tree)
-    p,_=original(tree)
-    info={'upstream_sha':SOURCE,'custom_sha':os.environ['GITHUB_SHA'],
+    p,_=original(tree,reviewed_source=True)
+    info={'upstream_sha':source_sha(tree),'custom_sha':os.environ['GITHUB_SHA'],
           'workflow_run':os.environ['GITHUB_RUN_ID'],'flutter':p['bridge_flutter'],
           'patch_sha256':p['patch_sha256'],'files':inventory(tree,BRIDGE_FILES)}
     (tree/BRIDGE_INFO).write_text(json.dumps(info,sort_keys=True,indent=2)+'\n')

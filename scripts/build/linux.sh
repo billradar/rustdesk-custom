@@ -67,11 +67,18 @@ if (profile.get('ci_candidate_only') is not True or
     profile.get('platform_review_status')!='CI_CANDIDATE_NOT_RELEASE_APPROVED'):
     raise ValueError('BUILD_COMPAT: CI candidate cannot claim release approval')
 import os
-if os.environ.get('FORMAL_VALIDATION')=='true' and (profile.get('production_recipe_approved') is not True or profile.get('release_eligible') is not False):
+if os.environ.get('FORMAL_VALIDATION')=='true' and profile.get('release_eligible') is not False:
     raise ValueError('BUILD_COMPAT: formal Linux recipe approval missing')
 PY
 fi
 triplet=$(python3 -c 'import json;print(json.load(open(".work/platform-profile.json"))["triplet"])')
+# Prepare the pinned host dependency while the reviewed Cargo manifest is still intact.
+# The CI_TEST probe does not build or package DRM.
+if [[ "$configuration" != CI_TEST && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
+  sudo apt-get update -y
+  sudo apt-get install -y meson ninja-build pkg-config libdrm-dev libegl1-mesa-dev libgles2-mesa-dev
+  python3 -m scripts.platform.unified_drm "$source"
+fi
 # Same small crate-type adjustment as the official Linux job, after input verification.
 python3 - "$source/Cargo.toml" <<'PY'
 import sys

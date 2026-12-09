@@ -22,6 +22,8 @@ permissions:
 jobs:
   windows-helper:
     name: Build shared Windows helper
+    env:
+      BUILD_CHANNEL: ${{ inputs.channel }}
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -274,6 +276,7 @@ jobs:
     timeout-minutes: 60
     env:
       UPSTREAM_EXPECTED_SHA: ${{ inputs.upstream_sha }}
+      BUILD_CHANNEL: ${{ inputs.channel }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
@@ -306,7 +309,7 @@ jobs:
 
         bash .github/patches/apply_flutter_3.44_source_patches.sh
 
-        (cd flutter && flutter pub get)
+        if [[ "$UPSTREAM_EXPECTED_SHA" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then (cd flutter && flutter pub get --enforce-lockfile); else (cd flutter && flutter pub get); fi
 
         flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output
         ./flutter/macos/Runner/bridge_generated.h

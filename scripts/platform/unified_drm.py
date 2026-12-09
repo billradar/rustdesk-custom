@@ -1,0 +1,206 @@
+"""Exact-source unified Linux DRM recipe, not an admission or signing policy."""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+BUILD_SHA256 = '8915ac961a3e7501b1e8c947fe68f3eca02c26f9c4eec98150423ddba55c3559'
+JOB_SHA256 = 'd9ce68999d57a53d520634e022c05716a5dacb9a8158e4cf0e2ee98189c32d35'
+PLATFORM_SIGNATURE = 'e0088ad3904b46512dbee723259d39c34e8abad6da7f70bd04922119a03abc30'
+PIN = '12600215d37ae66417a8dcef1e56c01ccf2933ac'
+VERSION = '0.6.1'
+REPOSITORY = 'https://github.com/rustdesk-org/libdrmtap'
+FEATURES = 'hwcodec,flutter,unix-file-copy-paste,drm,drm-wake'
+NATIVE = 'cargo build --locked --lib $JOBS --features '+FEATURES+' --release'
+PACKAGING = 'python3 ./build.py --flutter --skip-cargo'
+TEST_GROUPS = [
+    ('', 'drm_capturer_tests'), ('', 'ipc::test'), ('', 'cursor_pos_tests'),
+    ('', 'peer_abs_sample_tests'), ('', 'input_map_tests'), ('', 'drm_pacing_tests'),
+    ('-p scrap ', 'hotspot_provenance_tests'), ('-p scrap ', 'hotspot_guess_tests'),
+    ('-p scrap ', 'plane_rotation_tests'), ('-p scrap ', 'crtc_refresh_tests'),
+    ('-p scrap ', 'drmtap_dl::tests'),
+]
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError('UNIFIED_DRM: '+message)
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def source(tree):
+    return subprocess.check_output(['git','-C',str(tree),'rev-parse','HEAD'],text=True).strip()
+
+
+def enabled(upstream_sha):
+    return upstream_sha == SOURCE
+
+
+def validate_recipe(tree, profile, job):
+    from scripts.platform.platform_adapter import digest
+    tree = Path(tree)
+    require(source(tree)==SOURCE and sha(tree/'build.py')==BUILD_SHA256,
+            'unreviewed exact packaging source')
+    require(profile['signature']==PLATFORM_SIGNATURE and
+            digest(json.loads(json.dumps(job)))==JOB_SHA256,
+            'unreviewed official Linux job')
+    require(not os.environ.get('BUILD_FLAVOR') and
+            not any(k.startswith('DRMTAP_') for k in os.environ),
+            'dedicated flavor or dependency override forbidden')
+    text=(tree/'build.py').read_text()
+    for key,value in [('LIBDRMTAP_REPO_PINNED',REPOSITORY),('LIBDRMTAP_SHA_PINNED',PIN)]:
+        require(re.search(r'^'+key+r' = '+re.escape(repr(value))+r'$',text,re.M),
+                'dependency pin mismatch')
+    return True
+
+
+def adapt(script):
+    commands=[line.strip() for line in script.splitlines()]
+    require(commands.count(NATIVE)==1 and commands.count(PACKAGING)==1
+            and script.count('check_rpm_drm "$name"')==2
+            and script.count('# rpm package')==1 and script.count('# rpm suse package')==1
+            and 'export DRMTAP_PREBUILT_DIR=/workspace/third_party/libdrmtap/build-pkg' in script,
+            'official DRM/DEB/RPM recipe drift')
+    test_script = '''FEATURES=$(python3 ./build.py --flutter --hwcodec --unix-file-copy-paste --print-features)
+test "$FEATURES" = 'hwcodec,flutter,unix-file-copy-paste,drm,drm-wake'
+DRM_TEST_TOTAL=0
+DRM_TEST_GROUPS=0
+run_drm_tests() {
+  local out ran
+  out=$("$@" 2>&1) || { printf '%s\\n' "$out"; return 1; }
+  ran=$(printf '%s\\n' "$out" | awk '/^running [0-9]+ tests?$/ { n += $2 } END { print n+0 }')
+  test "$ran" -gt 0
+  DRM_TEST_TOTAL=$((DRM_TEST_TOTAL + ran))
+  DRM_TEST_GROUPS=$((DRM_TEST_GROUPS + 1))
+}
+'''
+    for package,name in TEST_GROUPS:
+        test_script += f'run_drm_tests cargo test --locked {package}--lib --features drm {name}\n'
+    test_script += 'run_drm_tests cargo test --locked -p clipboard --features unix-file-copy-paste\n'
+    test_script += '''printf '{"groups":%s,"tests":%s}\\n' "$DRM_TEST_GROUPS" "$DRM_TEST_TOTAL" > /workspace/unified-drm-tests.json
+cargo build --locked --lib $JOBS --features "$FEATURES" --release'''
+    result = script.replace(NATIVE,test_script).replace(PACKAGING,
+           PACKAGING+' --hwcodec --unix-file-copy-paste')
+    verify_rendered_recipe(result)
+    return result
+
+
+def verify_rendered_recipe(recipe):
+    """Enforce the unified worker contract before installing native dependencies."""
+    require('--no-drm' not in recipe
+            and "test \"$FEATURES\" = '"+FEATURES+"'" in recipe
+            and 'cargo build --locked --lib $JOBS --features "$FEATURES" --release' in recipe
+            and PACKAGING+' --hwcodec --unix-file-copy-paste' in recipe
+            and 'export DRMTAP_PREBUILT_DIR=/workspace/third_party/libdrmtap/build-pkg' in recipe
+            and recipe.count('check_rpm_drm "$name"')==2
+            and recipe.count('run_drm_tests cargo test')==len(TEST_GROUPS)+1,
+            'rendered unified DRM worker recipe mismatch')
+
+
+def prepare_dependency(tree):
+    from scripts.platform.platform_adapter import inspect
+    tree=Path(tree).resolve()
+    arch=os.environ['PLATFORM_ARCH']
+    current,job=inspect(tree,'linux',arch)
+    # Dependency preparation must precede the official crate-type adjustment.
+    reviewed=json.loads(Path('.work/platform-profile.json').read_text())
+    require(reviewed['architecture']==arch and
+            reviewed['signature']==current['signature']==PLATFORM_SIGNATURE,
+            'missing or changed verified platform profile')
+    validate_recipe(tree,reviewed,job)
+    spec=importlib.util.spec_from_file_location('upstream_build',tree/'build.py')
+    module=importlib.util.module_from_spec(spec)
+    sys.argv=['build.py']
+    spec.loader.exec_module(module)
+    output=Path(module.build_libdrmtap_so())
+    require(output.name=='libdrmtap.so.'+VERSION and output.is_file()
+            and not output.is_symlink(),'unexpected built dependency')
+    require(source(tree/'third_party/libdrmtap')==PIN,'dependency source drift')
+    module.assert_so_satisfies_the_runtime_abi_gate(str(output))
+    print('Unified DRM pinned dependency and upstream ABI check: PASS')
+
+
+def test_evidence(tree):
+    require(source(Path(tree)/'third_party/libdrmtap')==PIN,'built dependency source drift')
+    p=Path(tree)/'unified-drm-tests.json'
+    result=json.loads(p.read_text())
+    groups=len(TEST_GROUPS)+1
+    require(set(result)=={'groups','tests'} and result['groups']==groups
+            and type(result['tests']) is int and result['tests']>=groups,
+            'missing nonzero DRM test execution evidence')
+    return dict(mode='UNIFIED_DRM',libdrmtap_sha=PIN,libdrmtap_version=VERSION,
+                test_groups=groups,test_count=result['tests'])
+
+
+def payload(root, arch):
+    from scripts.platform.platform_package import architecture
+    root=Path(root)
+    libs=list(root.rglob('librustdesk.so'))
+    require(len(libs)==1 and not libs[0].is_symlink(),'ambiguous native library')
+    binary=libs[0].read_bytes()
+    architecture(binary,'linux',arch)
+    require(all(m in binary for m in (b'/usr/lib/rustdesk/libdrmtap.so.0',
+                                     b'enable-drm-display-wake')), 'DRM/wake absent from binary')
+    directory=root/'usr/lib/rustdesk'
+    real=directory/('libdrmtap.so.'+VERSION)
+    link=directory/'libdrmtap.so.0'
+    require(real.is_file() and not real.is_symlink() and link.is_symlink()
+            and os.readlink(link)==real.name
+            and {p.name for p in root.rglob('libdrmtap.so*')}=={real.name,link.name},
+            'unexpected capture library or SONAME inventory')
+    data=real.read_bytes()
+    architecture(data,'linux',arch)
+    require(all(m in data for m in (b'libEGL.so.1',b'eglCreateImageKHR'))
+            and not any(m in data for m in (b'socketpair',b'/usr/libexec/drmtap-helper')),
+            'EGL capture path absent or privileged helper present')
+    return sha(real)
+
+
+def validate_source_evidence(info, manifest):
+    require(info.get('upstream_sha')==manifest.get('upstream_sha')==SOURCE
+            and manifest.get('files',{}).get('build.py')==BUILD_SHA256
+            and info.get('platform_adapter_signature')==PLATFORM_SIGNATURE
+            and not info.get('build_flavor'), 'unified production source mismatch')
+    verify_evidence(info.get('drm',{}))
+
+
+def deb_identity(package):
+    fields={k:subprocess.check_output(['dpkg-deb','-f',str(package),k],text=True).strip()
+            for k in ('Package','Conflicts','Replaces')}
+    require(fields['Package']=='rustdesk','noncanonical unified DEB name')
+    for k in ('Conflicts','Replaces'):
+        require(re.search(r'(?:^|,)\s*rustdesk-unattended-wayland(?:\s|,|$)',fields[k]),
+                'legacy Wayland package migration relationship missing: '+k)
+
+
+def verify_evidence(d):
+    groups=len(TEST_GROUPS)+1
+    require(d.get('mode')=='UNIFIED_DRM' and d.get('libdrmtap_sha')==PIN
+            and d.get('libdrmtap_version')==VERSION and d.get('test_groups')==groups
+            and type(d.get('test_count')) is int and d['test_count']>=groups,
+            'unified DRM report evidence absent')
+    require(set(d)=={'mode','libdrmtap_sha','libdrmtap_version','test_groups','test_count'},
+            'unexpected unified DRM evidence fields')
+
+
+def verify_report(report):
+    verify_evidence(report.get('drm',{}))
+    hashes=[p.get('libdrmtap_sha256','') for p in report.get('packages',[])]
+    require(len(hashes)==3 and all(re.fullmatch('[a-f0-9]{64}',h) for h in hashes)
+            and all(hashes),'DEB/RPM capture library digest evidence missing')
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser()
+    p.add_argument('tree',type=Path)
+    a=p.parse_args()
+    prepare_dependency(a.tree)
