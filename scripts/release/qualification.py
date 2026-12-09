@@ -56,7 +56,9 @@ def stage_assets(packages, directory):
             shutil.copyfileobj(reader,writer)
 
 
-def aggregate(root,channel,experimental, *, release_context=None):
+def aggregate(root,channel,experimental, *, release_context=None, report_only=False):
+    if report_only and (channel != 'nightly' or os.environ.get('RELEASE_MODE') != 'dry-run'):
+        raise ValueError('Report-only aggregation requires Nightly dry-run')
     from scripts.platform.platform_package import validate
     from scripts.release.github import validate as windows_validate
     from scripts.release.channel import validate_prepared
@@ -122,7 +124,16 @@ def aggregate(root,channel,experimental, *, release_context=None):
         for file in sorted(folder.rglob('*')):
             if file.is_file():rows.append(hashlib.sha256(file.read_bytes()).hexdigest()+'  '+name+'/'+file.relative_to(folder).as_posix())
     (out/'SHA256SUMS').write_text('\n'.join(rows)+'\n')
-    if required_pass and channel in ('stable', 'nightly'):
+    if report_only:
+        report.update(release_eligible=False, report_only=True)
+        if os.environ.get('INCLUDE_WAYLAND') == 'true':
+            # Keep full legacy lane artifact checks, but stage them outside the release inventory.
+            from scripts.platform.wayland import attach_assets
+            peers = {(i['variant'], i['architecture']): i for i in found.values() if i['platform'] == 'linux'}
+            diagnostic_assets = out/'wayland-validation'
+            diagnostic_assets.mkdir(exist_ok=False)
+            report['wayland'] = attach_assets(ROOT/'.work/wayland-targets', diagnostic_assets, peers, channel)
+    if required_pass and channel in ('stable', 'nightly') and not report_only:
         assets=out/'assets';staged=[];asset_infos={}
         try:
             for name,e in expected.items():

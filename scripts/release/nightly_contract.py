@@ -560,10 +560,8 @@ class NightlyTests(unittest.TestCase):
             'release_mode', 'include_wayland', 'force_retry', 'display_label',
             'official_run_id', 'expected_sha', 'formal_source_sha', 'main_route_plan'})
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['main_route_plan']['default'], '')
-        handoff = w['jobs']['main-route-handoff']
-        self.assertEqual(handoff['permissions'], {'contents':'read','actions':'read'})
-        self.assertNotIn('secrets.', json.dumps(handoff))
-        for name in ('formal-gate','formal-dry-run','resolve','android-sign','aggregate','draft'):
+        self.assertNotIn('main-route-handoff', w['jobs'])
+        for name in ('formal-gate','formal-dry-run','android-sign','draft'):
             self.assertIn("inputs.main_route_plan == ''", w['jobs'][name]['if'])
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['display_label']['type'], 'string')
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['display_label']['default'], '')
@@ -573,6 +571,9 @@ class NightlyTests(unittest.TestCase):
         self.assertIn('inputs.force_retry', dedup_step['env']['FORCE_RETRY'])
         self.assertEqual(dedup_step['env']['UPSTREAM_VERSION'], '${{ steps.resolve.outputs.upstream_version }}')
         resolve_step = next(s for s in w['jobs']['resolve']['steps'] if s.get('id') == 'resolve')
+        self.assertEqual(resolve_step['env']['MAIN_ROUTE_PLAN'], '${{ inputs.main_route_plan }}')
+        self.assertEqual(w['jobs']['aggregate']['env']['MAIN_ROUTE_PLAN'], '${{ inputs.main_route_plan }}')
+        self.assertIn("inputs.main_route_plan == '' || inputs.release_mode == 'dry-run'", w['jobs']['aggregate']['if'])
         self.assertIn('inputs.display_label', resolve_step['env']['NIGHTLY_DISPLAY_LABEL'])
         self.assertIn('inputs.official_run_id', resolve_step['env']['OFFICIAL_RUN_ID'])
         self.assertIn('inputs.expected_sha', resolve_step['env']['UPSTREAM_EXPECTED_SHA'])

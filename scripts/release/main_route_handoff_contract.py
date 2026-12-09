@@ -92,6 +92,35 @@ class HandoffContract(unittest.TestCase):
             self.assertFalse(result['execution_enabled'])
             self.assertFalse(result['release_eligible'])
 
+    def test_worker_inputs_preserve_plan_and_never_admit_candidate(self):
+        from scripts.release import nightly, qualification
+        handoff_data = dict(build_plan=self.plan, plan_id=self.plan_id,
+                            main_route_run_id='123', main_route_run_attempt='2')
+        selected = dict(profile='maintained', selected='v4', source_match=True,
+                        fallback=False, compatibility_test_only=False, stable_allowed=True)
+        with patch.object(handoff.patchsets, 'require_selection', return_value=selected), \
+                patch.object(qualification, 'plan', return_value={'selected':self.plan['targets']}), \
+                patch.object(nightly, 'wayland_policy_hash', return_value=''):
+            data = handoff.worker_discovery(handoff_data)
+            self.assertEqual(data['source_kind'], 'main-route-plan')
+            self.assertEqual(data['plan_id'], self.plan_id)
+            self.assertEqual(data['upstream_sha'], self.plan['upstream_sha'])
+            self.assertNotIn('official_run_id', data)
+            self.assertNotIn('official_run_url', data)
+        with patch.object(handoff.patchsets, 'require_selection',
+                          return_value=dict(selected, compatibility_test_only=True)):
+            with self.assertRaisesRegex(ValueError, 'worker admission migration'):
+                handoff.worker_discovery(handoff_data)
+
+    def test_worker_rejects_matrix_drift(self):
+        from scripts.release import qualification
+        selected = dict(profile='maintained', selected='v4', source_match=True,
+                        fallback=False, compatibility_test_only=False, stable_allowed=True)
+        with patch.object(handoff.patchsets, 'require_selection', return_value=selected), \
+                patch.object(qualification, 'plan', return_value={'selected':[]}):
+            with self.assertRaisesRegex(ValueError, 'worker matrix'):
+                handoff.worker_discovery(dict(build_plan=self.plan))
+
     def test_never_falls_back_to_previous_attempt(self):
         artifact=dict(name='main-route-compatibility-123-attempt-1',expired=False,size_in_bytes=1000)
         with tempfile.TemporaryDirectory() as td, \

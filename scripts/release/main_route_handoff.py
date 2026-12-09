@@ -1,6 +1,7 @@
 """Consume a trusted Main Route plan for read-only handoff validation.
 
-This is not release or worker admission. Never compile, sign or dispatch here.
+The handoff verifies provenance; the worker adapter only permits an already
+maintained, non-candidate build profile in dry-run mode. No release authority.
 """
 import json
 import os
@@ -37,7 +38,7 @@ def context(env):
             'protected main Nightly workflow required')
     require(env.get('RELEASE_MODE') == 'dry-run' and
             env.get('FORCE_RETRY') == 'false' and
-            env.get('INCLUDE_WAYLAND') == 'false' and
+            env.get('MAIN_ROUTE_INPUT_WAYLAND', env.get('INCLUDE_WAYLAND')) == 'false' and
             not any(env.get(k) for k in ('FORMAL_SOURCE_SHA', 'OFFICIAL_RUN_ID',
                                         'ROUTER_EXPECTED_SHA', 'NIGHTLY_DISPLAY_LABEL')),
             'isolated read-only handoff; no legacy or release inputs')
@@ -155,6 +156,40 @@ def consume(env, destination):
             'main_route_run_id': run_id, 'main_route_run_attempt': attempt,
             'plan_id': plan_id, 'build_plan': plan, 'execution_enabled': False,
             'release_eligible': False}
+
+
+def worker_discovery(handoff):
+    """Convert a verified plan to existing worker inputs without official-run IDs.
+
+    Do not expand candidate admission here; the current worker policy must
+    already accept the exact source. Candidate migration is a separate step.
+    """
+    from scripts.release import nightly, qualification
+    plan = handoff['build_plan']
+    selection = patchsets.require_selection(plan['upstream_version'], plan['patchset'],
+                                            channel='nightly', source_sha=plan['upstream_sha'])
+    require(selection['source_match'] and not selection['fallback'] and
+            not selection['compatibility_test_only'],
+            'candidate or unknown profile still requires worker admission migration')
+    targets = sorted(({'id': t['id'], 'runner': t['runner'], 'required': t['required']}
+                      for t in qualification.plan('nightly')['selected']), key=lambda t: t['id'])
+    require(plan['targets'] == targets, 'worker matrix differs from admitted plan')
+    require(plan['wayland_policy_sha256'] == nightly.wayland_policy_hash(plan['separate_wayland']),
+            'local Wayland policy differs from plan')
+    return dict(channel='nightly', upstream_repository=plan['upstream_repository'],
+                upstream_sha=plan['upstream_sha'], upstream_ref=plan['upstream_sha'],
+                upstream_tag='', upstream_version=plan['upstream_version'],
+                patchset=plan['patchset'], **selection,
+                common_patch_hash=plan['patch_hashes']['common'],
+                sos_patch_hash=plan['patch_hashes']['sos'],
+                custom_repository_sha=plan['custom_repository_sha'],
+                build_signature=plan['build_signature'],
+                wayland_generation=plan['wayland_generation'],
+                separate_wayland=plan['separate_wayland'],
+                wayland_policy_sha256=plan['wayland_policy_sha256'],
+                source_kind='main-route-plan', plan_id=handoff['plan_id'],
+                main_route_run_id=handoff['main_route_run_id'],
+                main_route_run_attempt=handoff['main_route_run_attempt'])
 
 
 def main():
