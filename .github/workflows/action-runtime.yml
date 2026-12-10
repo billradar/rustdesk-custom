@@ -5,12 +5,14 @@ name: Action runtime compatibility
       - '.github/**'
       - 'scripts/validation/action_runtime_contract.py'
       - 'scripts/build/prepare_windows_arm64_flutter.ps1'
+      - 'scripts/build/ensure_windows_unzip.sh'
   push:
     branches: [main]
     paths:
       - '.github/**'
       - 'scripts/validation/action_runtime_contract.py'
       - 'scripts/build/prepare_windows_arm64_flutter.ps1'
+      - 'scripts/build/ensure_windows_unzip.sh'
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -27,6 +29,9 @@ jobs:
         with:
           version: '15.0.6'
           directory: '${{ runner.temp }}/llvm-runtime-smoke'
+      - name: Verify Flutter ZIP extraction support
+        shell: bash
+        run: bash scripts/build/ensure_windows_unzip.sh
       - name: Verify installed Windows build tools
         shell: pwsh
         run: |
