@@ -27,3 +27,5 @@ if [[ "${BUILD_CHANNEL:-stable}" == ci ]]; then
 else
     python3 scripts/platform/platform_package.py create --tree "$source" --platform android --arch "$PLATFORM_ARCH" --variant standard
 fi
+
+# Temporary hosted CIF L2 acceptance fixture; never merge.
