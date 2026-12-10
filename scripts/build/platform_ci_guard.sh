@@ -4,7 +4,9 @@
 [[ "${BUILD_CONFIGURATION:-}" == "TEST ONLY" &&
    "${BUILD_CHANNEL:-}" == ci && "${PATCHSET:-}" == v4 &&
    "${GITHUB_ACTIONS:-}" == true &&
-   ( "${GITHUB_EVENT_NAME:-}" == pull_request || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ) &&
+   ( "${GITHUB_EVENT_NAME:-}" == pull_request || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ||
+     ( "${FORMAL_VALIDATION:-}" == true && "${GITHUB_WORKFLOW_REF:-}" == "$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/main" &&
+       ( "${GITHUB_EVENT_NAME:-}" == schedule || "${GITHUB_EVENT_NAME:-}" == push ) ) ) &&
    "${BUILD_FLAVOR:-}" == '' ]] || { echo 'BUILD_COMPAT: forbidden platform CI context' >&2; exit 1; }
 [[ "$VARIANT" == standard || "$VARIANT" == sos ]] || exit 1
 [[ "$PLATFORM" != android || "$VARIANT" == standard ]] || exit 1

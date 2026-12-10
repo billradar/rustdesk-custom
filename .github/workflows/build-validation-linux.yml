@@ -2,6 +2,9 @@ name: Linux package validation (no publication)
 'on':
   workflow_call:
     inputs:
+      matrix_json:
+        type: string
+        required: true
       upstream_sha:
         type: string
         default: 51f94394ce61e1f3d26229565c326b2862cbdd1f
@@ -50,24 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 2
-      matrix:
-        include:
-          - arch: x86_64
-            variant: standard
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - arch: x86_64
-            variant: sos
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - arch: aarch64
-            variant: standard
-            runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-          - arch: aarch64
-            variant: sos
-            runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
+      matrix: ${{ fromJSON(inputs.matrix_json) }}
     env:
       PYTHONPATH: .
       PATCHSET: v4

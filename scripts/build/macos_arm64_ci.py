@@ -78,11 +78,12 @@ def blob(path):
     return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
 
 def context(tree, *, worker=False):
+    from scripts.ci.native_scope import active_context
     require(os.environ.get('BUILD_CHANNEL')=='ci' and
             os.environ.get('BUILD_CONFIGURATION')=='TEST ONLY' and
             os.environ.get('PATCHSET')=='v4' and
             os.environ.get('GITHUB_ACTIONS')=='true' and
-            os.environ.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch') and
+            (os.environ.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch') or (not worker and active_context())) and
             not os.environ.get('BUILD_FLAVOR') and
             os.environ.get('UPSTREAM_EXPECTED_SHA')==source_sha(tree) and
             source_sha(tree) in ((SOURCE,) if worker else (SOURCE, *LOCKED_RECIPE_SOURCES)),

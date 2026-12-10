@@ -20,7 +20,9 @@ case "$configuration" in
     [[ "${BUILD_CHANNEL:-}" == ci && "${PATCHSET:-}" == v4 &&
        "${GITHUB_ACTIONS:-}" == true &&
        ( "${GITHUB_EVENT_NAME:-}" == pull_request ||
-         "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ) &&
+         "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ||
+         ( "${FORMAL_VALIDATION:-}" == true && "${GITHUB_WORKFLOW_REF:-}" == "$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/main" &&
+           ( "${GITHUB_EVENT_NAME:-}" == schedule || "${GITHUB_EVENT_NAME:-}" == push ) ) ) &&
        "${BUILD_FLAVOR:-}" == '' &&
        ( "$VARIANT" == standard || "$VARIANT" == sos ) ]] || {
       echo 'BUILD_COMPAT: CI Linux probe context forbidden' >&2

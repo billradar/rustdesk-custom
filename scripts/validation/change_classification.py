@@ -1,142 +1,69 @@
 #!/usr/bin/env python3
-"""Classify repository changes into documentation-only or functional changes."""
+"""Conservative repository change classification and complete event diffs."""
 from __future__ import annotations
-
 import argparse
+import json
 import os
+from pathlib import Path
+import re
 import subprocess
-from pathlib import PurePosixPath
 
-NON_FUNCTIONAL_ROOT_NAMES = {
-    ".gitignore",
-    "README.md",
-    "LICENSE",
-    "CHANGELOG.md",
-    "CODE_OF_CONDUCT.md",
-    "CONTRIBUTING.md",
-}
-NON_FUNCTIONAL_GITHUB_PREFIXES = (
-    ".github/ISSUE_TEMPLATE/",
-    ".github/PULL_REQUEST_TEMPLATE/",
-)
-NON_FUNCTIONAL_GITHUB_FILES = {
-    ".github/PULL_REQUEST_TEMPLATE.md",
-    ".github/CODEOWNERS",
-    ".github/SECURITY.md",
-}
+ROOT = Path(__file__).resolve().parents[2]
+SHA = re.compile(r'[0-9a-f]{40}')
 
 
-def is_non_functional(path: str) -> bool:
-    p = PurePosixPath(path)
-    if path == "docs" or path.startswith("docs/"):
-        return True
-    if path in NON_FUNCTIONAL_GITHUB_FILES or any(
-        path.startswith(prefix) for prefix in NON_FUNCTIONAL_GITHUB_PREFIXES
-    ):
-        return True
-    if p.name in NON_FUNCTIONAL_ROOT_NAMES:
-        return True
-    if p.name.startswith("LICENSE."):
-        return True
-    if p.name.startswith("CHANGELOG."):
-        return True
-    if p.name.startswith("README.") and p.suffix.lower() == ".md":
-        return True
-    if p.name.startswith("CHANGELOG.") and p.suffix.lower() == ".md":
-        return True
-    if p.suffix.lower() == ".md":
-        return True
-    return False
+def rules():
+    data = json.loads((ROOT/'metadata/ci/impact-rules.json').read_text())
+    if data.get('schema') != 'cif-impact-v1':
+        raise ValueError('invalid CIF impact policy')
+    return data
 
 
-def changed_paths(base: str | None, head: str | None) -> list[str]:
-    if not base or not head:
-        return []
-    result = subprocess.run(
-        ["git", "diff", "--name-status", "--find-renames", f"{base}...{head}"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    paths: list[str] = []
-    for line in result.stdout.splitlines():
-        fields = line.split("\t")
-        if not fields:
-            continue
-        status = fields[0]
-        if status.startswith(("R", "C")) and len(fields) >= 3:
-            paths.extend(fields[1:3])
-        elif len(fields) >= 2:
-            paths.append(fields[1])
-    return paths
+def is_non_functional(path):
+    return path in rules()['documentation']
 
 
-def classify(event: str, force_rebuild: bool) -> tuple[str, list[str], str]:
-    if event == "workflow_dispatch":
-        return (
-            "FUNCTIONAL",
-            [],
-            "manual workflow_dispatch is an explicit functional CI request",
-        )
-
-    if event == "pull_request":
-        base = os.environ.get("GITHUB_BASE_SHA")
-        head = os.environ.get("GITHUB_HEAD_SHA")
-    else:
-        base = os.environ.get("GITHUB_EVENT_BEFORE")
-        head = os.environ.get("GITHUB_SHA")
-
-    if event == "push" and (not base or set(base) == {"0"}):
-        return (
-            "FUNCTIONAL",
-            [],
-            "push has no usable previous revision; fail closed to full CI",
-        )
-
-    if force_rebuild:
-        return (
-            "FUNCTIONAL",
-            changed_paths(base, head),
-            "force_rebuild=true explicitly requests full CI",
-        )
-
-    paths = changed_paths(base, head)
-    if paths and all(is_non_functional(path) for path in paths):
-        return (
-            "DOCS_ONLY",
-            paths,
-            "all changed paths are documentation/non-functional",
-        )
-
-    return "FUNCTIONAL", paths, "at least one changed path is functional"
+def changed_paths(base, head, event='pull_request', cwd=None):
+    """None means no trustworthy diff. Include both sides of renames/copies."""
+    if event not in {'pull_request','push'} or not all(
+            isinstance(s,str) and SHA.fullmatch(s) and s!='0'*40 for s in (base,head)):
+        return None
+    try:
+        spec = [f'{base}...{head}'] if event=='pull_request' else [base,head]
+        raw = subprocess.run(['git','diff','--name-status','-z','--find-renames',*spec,'--'],
+                             cwd=cwd,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE).stdout
+        fields=raw.split(b'\0')
+        if fields.pop()!=b'':return None
+        paths=[];i=0
+        while i<len(fields):
+            status=fields[i].decode('ascii');i+=1
+            if not re.fullmatch(r'[ACDMRTUXB]\d*',status):return None
+            n=2 if status[0] in 'RC' else 1
+            if i+n>len(fields):return None
+            for field in fields[i:i+n]:
+                if not field:return None
+                paths.append(field.decode('utf-8'))
+            i+=n
+        return sorted(set(paths))
+    except (OSError,subprocess.CalledProcessError,UnicodeError,ValueError):
+        return None
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--github-output", action="store_true")
-    parser.add_argument("--force-rebuild", action="store_true")
-    args = parser.parse_args()
+def classify(event,force_rebuild):
+    base=os.environ.get('GITHUB_BASE_SHA') if event=='pull_request' else os.environ.get('GITHUB_EVENT_BEFORE')
+    head=os.environ.get('GITHUB_HEAD_SHA') if event=='pull_request' else os.environ.get('GITHUB_SHA')
+    paths=changed_paths(base,head,event)
+    docs=not force_rebuild and bool(paths) and all(is_non_functional(p) for p in paths)
+    return ('DOCS_ONLY' if docs else 'FUNCTIONAL',paths or [],
+            'all paths explicitly safe' if docs else 'functional, forced, or unavailable diff')
 
-    event = os.environ.get("GITHUB_EVENT_NAME", "")
-    kind, paths, reason = classify(event, args.force_rebuild)
 
-    print(f"Change classification: {kind}")
-    print(f"Reason: {reason}")
-    if paths:
-        print("Changed paths:")
-        for path in paths:
-            print(f"  - {path}")
-    elif event != "workflow_dispatch":
-        print("Changed paths: (empty)")
-
-    if args.github_output:
-        output = os.environ.get("GITHUB_OUTPUT")
-        if output:
-            with open(output, "a", encoding="utf-8") as handle:
-                handle.write(f"change_class={kind}\n")
-                handle.write(f"docs_only={'true' if kind == 'DOCS_ONLY' else 'false'}\n")
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--github-output',action='store_true');p.add_argument('--force-rebuild',action='store_true');a=p.parse_args()
+    kind,paths,reason=classify(os.environ.get('GITHUB_EVENT_NAME',''),a.force_rebuild)
+    print(json.dumps(dict(change_class=kind,paths=paths,reason=reason)))
+    if a.github_output and os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write(f"change_class={kind}\ndocs_only={'true' if kind=='DOCS_ONLY' else 'false'}\n")
     return 0
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__=='__main__':raise SystemExit(main())

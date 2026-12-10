@@ -1,23 +1,9 @@
 name: Mac ARM64 Flutter recipe compatibility
 'on':
-  pull_request:
-    paths:
-    - '.github/workflows/macos-arm64-compatibility.yml'
-    - '.github/workflows/build-platform.yml'
-    - '.github/workflows/build-stable-platforms.yml'
-    - 'scripts/build/macos_arm64*'
-    - 'scripts/platform/platform_adapter.py'
-    - 'scripts/platform/platform_commands.py'
-    - 'metadata/build/macos-arm64-policy.json'
-    - 'metadata/platform/matrix.json'
-    - 'metadata/platform/runner-migrations.json'
-    - 'metadata/platform/adapter-profiles.json'
+  workflow_call: {}
   workflow_dispatch: {}
 permissions:
   contents: read
-concurrency:
-  group: macos-arm64-recipe-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   source-and-sdk:
     name: Verify native Mac ARM SDK and reviewed source helper

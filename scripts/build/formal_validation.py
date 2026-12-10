@@ -66,9 +66,11 @@ def platform_profile(profile, platform, arch):
 
 
 def context(sha):
+    from scripts.ci.native_scope import active_context
+    cif = active_context()
     require(os.environ.get('GITHUB_ACTIONS')=='true' and
             os.environ.get('GITHUB_REPOSITORY')=='billradar/rustdesk-custom' and
-            os.environ.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch') and
+            (os.environ.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch') or cif) and
             os.environ.get('BUILD_CHANNEL')=='ci' and
             (os.environ.get('BUILD_CONFIGURATION')=='TEST ONLY' or
              (os.environ.get('BUILD_CONFIGURATION')=='CI_PACKAGE_TEST' and
@@ -82,24 +84,11 @@ def context(sha):
             re.fullmatch(r'[1-9][0-9]*',os.environ.get('GITHUB_RUN_ID','')),
             'isolated CI-only dry-run context required')
     if sha in CANDIDATE_VERSIONS:
-        require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request'
-                and os.environ.get('GITHUB_HEAD_REF') in ('development', 'refactor/stable-1.5.5-unified-linux',
-                                                  'refactor/main-route-compatibility-handoff'),
-                'candidate fixture requires a pull request')
-        if sha == STABLE_CANDIDATE:
-            require(os.environ.get('GITHUB_HEAD_REF') == 'refactor/stable-1.5.5-unified-linux',
-                    '1.5.5 fixture requires the Stable migration PR')
-        if os.environ.get('GITHUB_HEAD_REF') != 'development':
-            try:
-                event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-                pr = event['pull_request']
-                require(pr['head']['repo']['full_name'] == os.environ['GITHUB_REPOSITORY']
-                        and pr['head']['ref'] == os.environ['GITHUB_HEAD_REF']
-                        and pr['base']['ref'] == 'main',
-                        'candidate migration requires same-repository PR to main')
-            except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
-                raise ValueError('FORMAL_VALIDATION: invalid candidate PR evidence') from exc
-        candidate_signature(sha)
+        if cif:
+            require(sha == STABLE_CANDIDATE, 'CIF exact reviewed native candidate required')
+            candidate_signature(sha)
+        else:
+            _legacy_candidate_context(sha)
     else:
         recipe_admission.source(sha)
     return {'schema':'formal-prepared-source-v1','release_eligible':False,
@@ -110,6 +99,28 @@ def context(sha):
                 'metadata/platform/ci-candidates.json').read_bytes().replace(b'\r\n', b'\n')
                 + candidate_signature(sha).encode()).hexdigest()
                 if sha in CANDIDATE_VERSIONS else admission_digest())}
+
+
+def _legacy_candidate_context(sha):
+    require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request'
+            and os.environ.get('GITHUB_HEAD_REF') in ('development', 'refactor/stable-1.5.5-unified-linux',
+                                              'refactor/main-route-compatibility-handoff'),
+            'candidate fixture requires a pull request')
+    if sha == STABLE_CANDIDATE:
+        require(os.environ.get('GITHUB_HEAD_REF') == 'refactor/stable-1.5.5-unified-linux',
+                '1.5.5 fixture requires the Stable migration PR')
+    if os.environ.get('GITHUB_HEAD_REF') != 'development':
+        try:
+            event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+            pr = event['pull_request']
+            require(pr['head']['repo']['full_name'] == os.environ['GITHUB_REPOSITORY']
+                    and pr['head']['ref'] == os.environ['GITHUB_HEAD_REF']
+                    and pr['base']['ref'] == 'main',
+                    'candidate migration requires same-repository PR to main')
+        except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise ValueError('FORMAL_VALIDATION: invalid candidate PR evidence') from exc
+    candidate_signature(sha)
+
 
 def verify_manifest(manifest):
     sha=manifest['upstream_sha']
