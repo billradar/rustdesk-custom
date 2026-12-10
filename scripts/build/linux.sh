@@ -74,7 +74,7 @@ fi
 triplet=$(python3 -c 'import json;print(json.load(open(".work/platform-profile.json"))["triplet"])')
 # Prepare the pinned host dependency while the reviewed Cargo manifest is still intact.
 # The CI_TEST probe does not build or package DRM.
-if [[ "$configuration" != CI_TEST && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ]]; then
+if [[ "$configuration" != CI_TEST ]] && python3 -c 'import os,sys; from scripts.platform.unified_drm import enabled; sys.exit(0 if enabled(os.environ["UPSTREAM_EXPECTED_SHA"]) else 1)'; then
   sudo apt-get update -y
   sudo apt-get install -y meson ninja-build pkg-config libdrm-dev libegl1-mesa-dev libgles2-mesa-dev
   python3 -m scripts.platform.unified_drm "$source"

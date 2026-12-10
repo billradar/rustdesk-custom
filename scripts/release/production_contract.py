@@ -51,12 +51,14 @@ class PreparedSourceCredentialTests(unittest.TestCase):
 
 class DiscoveryTests(unittest.TestCase):
     def test_official_release_metadata_controls_stability(self):
-        rows = [dict(id=1, tag_name='1.5.3', draft=False, prerelease=False, body='# Changelog\n\n- test change'),
+        rows = [dict(id=5, tag_name='1.5.3', draft=False, prerelease=False, body='# Historical release'),
+                dict(id=1, tag_name='1.5.5', draft=False, prerelease=False, body='# Changelog\n\n- test change'),
                 dict(id=2, tag_name='1.5.0', draft=False, prerelease=True, body='# Changelog\n\n- prerelease'),
                 dict(id=3, tag_name='nightly', draft=False, prerelease=False, body='# Changelog'),
                 dict(id=4, tag_name='1.6.0', draft=True, prerelease=False, body='# Changelog')]
         with patch.object(upstream, 'api', return_value=rows), patch.object(upstream, 'resolve_ref', return_value='a'*40):
-            self.assertEqual(upstream.choose_stable()['upstream_tag'], '1.5.3')
+            self.assertEqual(upstream.choose_stable()['upstream_tag'], '1.5.5')
+            with self.assertRaisesRegex(ValueError, '1.5.5 or newer'): upstream.choose_stable('1.5.3')
             with self.assertRaises(ValueError): upstream.choose_stable('1.5.0')
             with self.assertRaises(ValueError): upstream.choose_stable('a'*40)
 

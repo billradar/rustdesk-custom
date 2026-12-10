@@ -49,11 +49,13 @@ About pages derive display-only `version-custom.patch-revision` and Standard/SOS
 Windows x64 packaging stages checksum-pinned official printer driver and adapter archives through `scripts/build/windows_printer.py` before EXE/MSI generation; `scripts.validation.windows_printer_contract` covers integrity and missing payload failures. The official INF supports NTamd64 only; ARM64 records printer support as unsupported and must not ship the x64 driver as native ARM64. About variant labels follow the existing branding language resolver.
 
 
-### Wayland unattended build flavor
+### Legacy Nightly Wayland unattended build flavor
 
-- `.github/workflows/wayland.yml` is a reusable internal build called by Tag/Nightly with `include_wayland` (default true), using the same-run prepared Standard and SOS sources. No separate manual trigger remains. Tag draft/release revalidates and attaches all four DEBs; Nightly aggregates them as Actions artifacts and includes them in its signed prerelease Draft.
+Stable 1.5.5+ uses the ordinary Standard/SOS Linux targets with integrated DRM and DRM Wake; no independent build flavor or assets. Exact 1.5.5 unified DRM remains CI-only until production admission. The old split workflow and its negative/provenance contracts are retained solely for historical Nightly compatibility; do not dispatch them from Stable.
+
+- `.github/workflows/wayland.yml` is a reusable internal legacy Nightly build with `include_wayland`, using the same-run prepared Standard and SOS sources. Unified sources must not dispatch it. No separate manual trigger remains. Stable rejects dedicated Wayland aggregation.
 - `build-wayland-target.yml` reuses the matching verified Standard/SOS source and records `build_flavor: unattended-wayland` separately from the source variant.
-- Canonical x86_64/ARM64 targets remain experimental in `metadata/platform/matrix.json`, excluded from the generic planner (`enabled: false`) and explicitly opted into this workflow (`workflow_enabled: true`). Do not promote without real build evidence.
+- Canonical legacy x86_64/ARM64 targets are isolated in `metadata/platform/legacy-wayland-targets.json`, excluded from the generic matrix and explicitly opted into the historical workflow (`workflow_enabled: true`). Do not promote without real build evidence.
 - `metadata/build/wayland-policy.json` pins the DRM job, packaging interface and libdrmtap dependency. `scripts/platform/wayland.py` and `wayland_contract.py` own recipe, source, package and four-target aggregate gates.
 - `include_wayland` selects Standard/SOS × x86_64/ARM64 together. Variant-aware filenames, Actions artifacts and source-peer checks prevent collisions or a Standard binary being labeled SOS. Both variants keep the same Debian package identity and replace one another; never claim parallel installation. The native ABI probe checks the compiled `sos-mode` flag before packaging. Policy schema v2 and its digest require a fresh four-target batch; old two-package releases remain immutable.
 - Follow `docs/wayland-unattended.md`; run the new contract and affected release contracts. ARM means ARM64 here; upstream's dedicated DRM job directly defines only x86_64.

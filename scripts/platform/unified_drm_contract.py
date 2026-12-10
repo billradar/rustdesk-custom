@@ -95,7 +95,7 @@ class UnifiedDrmContract(unittest.TestCase):
         builder=(Path(drm.__file__).resolve().parents[2]/'scripts/build/linux.sh').read_text()
         self.assertLess(builder.index('python3 -m scripts.platform.unified_drm'),
                         builder.index('p.write_text(s.replace(old'))
-        self.assertIn("reviewed['signature']==current['signature']==PLATFORM_SIGNATURE",
+        self.assertIn("reviewed['signature']==current['signature']==recipe_signature(source(tree))",
                       Path(drm.__file__).read_text())
 
     def test_missing_native_payload_fails(self):

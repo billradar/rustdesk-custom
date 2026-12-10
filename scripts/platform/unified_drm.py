@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+CI_STABLE_SOURCE = 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf'
+CI_STABLE_PLATFORM_SIGNATURE = 'ec1318d8e03b9964ccaebceb09f28b73704f6e310bea2f669658116cc81ef1bb'
 BUILD_SHA256 = '8915ac961a3e7501b1e8c947fe68f3eca02c26f9c4eec98150423ddba55c3559'
 JOB_SHA256 = 'd9ce68999d57a53d520634e022c05716a5dacb9a8158e4cf0e2ee98189c32d35'
 PLATFORM_SIGNATURE = 'e0088ad3904b46512dbee723259d39c34e8abad6da7f70bd04922119a03abc30'
@@ -42,15 +44,25 @@ def source(tree):
 
 
 def enabled(upstream_sha):
+    if upstream_sha == CI_STABLE_SOURCE and os.environ.get('BUILD_CHANNEL') == 'ci':
+        from scripts.build import formal_validation
+        formal_validation.context(upstream_sha)
+        return True
     return upstream_sha == SOURCE
+
+
+def recipe_signature(upstream_sha):
+    require(enabled(upstream_sha), 'unreviewed exact packaging source')
+    return CI_STABLE_PLATFORM_SIGNATURE if upstream_sha == CI_STABLE_SOURCE else PLATFORM_SIGNATURE
 
 
 def validate_recipe(tree, profile, job):
     from scripts.platform.platform_adapter import digest
     tree = Path(tree)
-    require(source(tree)==SOURCE and sha(tree/'build.py')==BUILD_SHA256,
+    actual = source(tree)
+    require(enabled(actual) and sha(tree/'build.py')==BUILD_SHA256,
             'unreviewed exact packaging source')
-    require(profile['signature']==PLATFORM_SIGNATURE and
+    require(profile['signature']==recipe_signature(actual) and
             digest(json.loads(json.dumps(job)))==JOB_SHA256,
             'unreviewed official Linux job')
     require(not os.environ.get('BUILD_FLAVOR') and
@@ -114,7 +126,7 @@ def prepare_dependency(tree):
     # Dependency preparation must precede the official crate-type adjustment.
     reviewed=json.loads(Path('.work/platform-profile.json').read_text())
     require(reviewed['architecture']==arch and
-            reviewed['signature']==current['signature']==PLATFORM_SIGNATURE,
+            reviewed['signature']==current['signature']==recipe_signature(source(tree)),
             'missing or changed verified platform profile')
     validate_recipe(tree,reviewed,job)
     spec=importlib.util.spec_from_file_location('upstream_build',tree/'build.py')

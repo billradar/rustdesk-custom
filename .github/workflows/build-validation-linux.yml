@@ -159,9 +159,13 @@ jobs:
           assert p['release_eligible'] is False
           recipe=Path('.work/native/recipe/build.sh').read_text()
           from scripts.platform import unified_drm
-          if unified_drm.enabled(p['candidate_source_sha']):
+          if p['candidate_source_sha']==unified_drm.CI_STABLE_SOURCE:
+              assert unified_drm.enabled(p['candidate_source_sha']), 'Stable 1.5.5 must build unified DRM'
+              unified_drm.verify_rendered_recipe(recipe)
+          elif unified_drm.enabled(p['candidate_source_sha']):
               unified_drm.verify_rendered_recipe(recipe)
           else:
+              # Historical Nightly/fixture compatibility only; never a Stable 1.5.5 fallback.
               assert 'hwcodec,flutter,unix-file-copy-paste --release' in recipe
               assert 'hwcodec,flutter,unix-file-copy-paste,drm' not in recipe
               assert '--no-drm' in recipe
