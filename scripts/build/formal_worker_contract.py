@@ -119,7 +119,7 @@ class FormalWorkerContract(HistoricalRecipeFixture):
                         formal.context(formal.CANDIDATE)
 
     def test_all_supported_package_targets_unpack_formal_source(self):
-        for filename,job in [('build-validation.yml','package'),('build-validation-linux.yml','native')]:
+        for filename,job in [('dry-run.yml','package'),('build-validation-linux.yml','native')]:
             w=yaml.safe_load((ROOT/'.github/workflows'/filename).read_text())
             prepare=w['jobs']['formal-prepare']
             self.assertEqual(prepare['uses'],'./.github/workflows/prepare-source.yml')

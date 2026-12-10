@@ -67,11 +67,13 @@ def cif_context(env, event):
     repo = 'billradar/rustdesk-custom'
     ref = env.get('GITHUB_REF','')
     if (env.get('GITHUB_ACTIONS')!='true' or env.get('GITHUB_REPOSITORY')!=repo
-        or env.get('GITHUB_WORKFLOW_REF')!=f'{repo}/.github/workflows/ci.yml@{ref}'
         or env.get('BUILD_CHANNEL')!='ci' or not (env.get('BUILD_CONFIGURATION')=='TEST ONLY' or (env.get('BUILD_CONFIGURATION')=='CI_PACKAGE_TEST' and env.get('FORMAL_VALIDATION')=='true' and env.get('PLATFORM')=='linux'))
         or env.get('PATCHSET')!='v4' or env.get('CLIENT_RELEASE_IDENTITY','false')!='false'
         or env.get('CLIENT_PATCH_REVISION') or env.get('BUILD_FLAVOR')):
         return False
+    if env.get('GITHUB_WORKFLOW_REF') != f'{repo}/.github/workflows/ci.yml@{ref}':
+        from scripts.ci.dryrun_entry import dispatch_kind
+        return dispatch_kind(env, event) is not None
     kind = env.get('GITHUB_EVENT_NAME')
     if kind=='pull_request':
         try:
@@ -102,7 +104,9 @@ def native_inputs():
     if raw:
         p=json.loads(raw)
         verify_identity(p,custom_sha=os.environ['GITHUB_SHA'],run_id=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
-        if not active_context():raise ValueError('not a verified CIF-only caller')
+        if not active_context():raise ValueError('not a verified CIF/DRF-only caller')
+        from scripts.ci.dryrun_entry import verify_caller_plan
+        verify_caller_plan(p, os.environ, json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()))
         g=verify_plan(p,metadata,os.environ['GITHUB_SHA'])
     else:
         # Legacy formal dry-run callers retain their complete base scope.

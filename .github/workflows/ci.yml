@@ -690,7 +690,7 @@ jobs:
   native:
     needs: [classify, fast]
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['native'] }}
-    uses: ./.github/workflows/build-validation.yml
+    uses: ./.github/workflows/dry-run.yml
     with:
       cif_plan: ${{ needs.classify.outputs.plan }}
 

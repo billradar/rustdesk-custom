@@ -12,7 +12,7 @@ env:
       formal_source_sha:
         type: string
         default: ''
-        description: Explicit non-release v4 source SHA; requires dry-run, no Wayland, non-main branch
+        description: Exact reviewed CIF native source SHA; CI-only dry-run, no Wayland, non-main branch
       release_mode:
         type: choice
         default: draft
@@ -48,33 +48,33 @@ concurrency:
   cancel-in-progress: false
 jobs:
   formal-gate:
-    name: Validate explicit formal v4 dry-run boundary
-    if: inputs.main_route_plan == '' && inputs.formal_source_sha != ''
+    name: Validate explicit credential-free DRF boundary
+    if: inputs.formal_source_sha != ''
     runs-on: ubuntu-22.04
     permissions:
       contents: read
-    env:
-      FORMAL_ENTRY_CHANNEL: nightly
-      FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}
-      RELEASE_MODE: ${{ inputs.release_mode }}
-      INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
-      FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
-      NIGHTLY_DISPLAY_LABEL: ${{ inputs.display_label }}
-      OFFICIAL_RUN_ID: ${{ inputs.official_run_id }}
-      ROUTER_EXPECTED_SHA: ${{ inputs.expected_sha }}
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
     - run: python3 -m pip install -r requirements.txt
-    - run: python3 -m scripts.release.formal_entry gate
+    - id: plan
+      run: python3 -m scripts.ci.dryrun_entry --output .work/drf-entry-plan.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: drf-entry-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/drf-entry-plan.json
+        if-no-files-found: error
+        retention-days: 14
   formal-dry-run:
-    name: Run all 13 admitted v4 targets without release credentials
+    name: Run reviewed native DRF targets (CI only, no release authority)
     needs: formal-gate
     if: inputs.main_route_plan == '' && inputs.formal_source_sha != '' && needs.formal-gate.result == 'success'
-    uses: ./.github/workflows/build-validation.yml
+    uses: ./.github/workflows/dry-run.yml
     with:
-      include_linux: true
+      cif_plan: ${{ needs.formal-gate.outputs.plan }}
   resolve:
     if: >-
       inputs.formal_source_sha == '' &&

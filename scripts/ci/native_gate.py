@@ -59,19 +59,28 @@ def gate(p,needs,*,custom_sha,run_id,attempt):
     targets=sorted(r['id'] for r in p['targets'])
     if sorted(found)!=targets or len(set(variants.values()))!=len(variants):
         raise ValueError('native target or variant coverage mismatch')
-    return dict(schema='cif-native-receipt-v1',result='PASS',release_eligible=False,
+    result=dict(schema='cif-native-receipt-v1',result='PASS',release_eligible=False,
                 custom_sha=custom_sha,run_id=run_id,run_attempt=attempt,
                 upstream_sha=p['native_source']['sha'],plan_digest=p['plan_digest'],target_ids=targets,
                 variant_manifest_sha256=variants,reports=reports)
+    from scripts.ci.dryrun_evidence import receipt
+    from scripts.ci.planner import digest
+    result['drf_evidence']=receipt(p,result)
+    result['drf_evidence_digest']=digest(result['drf_evidence'])
+    return result
 
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('mode',choices=('summary','gate'))
     parser.add_argument('--kind',choices=('base','arm'));parser.add_argument('--report',type=Path)
+    parser.add_argument('--output',type=Path)
     a=parser.parse_args()
     if a.mode=='summary':write_output('evidence',summary(a.report,a.kind))
     else:
         r=gate(json.loads(os.environ['CIF_PLAN']),json.loads(os.environ['CIF_NEEDS']),custom_sha=os.environ['GITHUB_SHA'],run_id=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
         write_output('receipt',r);print(json.dumps(r,indent=2,sort_keys=True))
+        if a.output:
+            a.output.parent.mkdir(parents=True,exist_ok=True)
+            a.output.write_text(json.dumps(r['drf_evidence'],indent=2,sort_keys=True)+'\n')
 
 if __name__=='__main__':main()

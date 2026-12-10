@@ -561,7 +561,8 @@ class NightlyTests(unittest.TestCase):
             'official_run_id', 'expected_sha', 'formal_source_sha', 'main_route_plan'})
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['main_route_plan']['default'], '')
         self.assertNotIn('main-route-handoff', w['jobs'])
-        for name in ('formal-gate','formal-dry-run','android-sign','draft'):
+        self.assertEqual(w['jobs']['formal-gate']['if'], "inputs.formal_source_sha != ''")
+        for name in ('formal-dry-run','android-sign','draft'):
             self.assertIn("inputs.main_route_plan == ''", w['jobs'][name]['if'])
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['display_label']['type'], 'string')
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['display_label']['default'], '')

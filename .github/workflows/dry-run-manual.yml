@@ -1,0 +1,41 @@
+name: Unified Dry-run (native CI only)
+'on':
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+        default: c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
+        description: Exact reviewed CIF candidate (not a release ref)
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: drf-manual-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    name: Validate explicit native-only plan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - id: plan
+      run: python3 -m scripts.ci.dryrun_entry --output .work/drf-entry-plan.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: drf-entry-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/drf-entry-plan.json
+        if-no-files-found: error
+        retention-days: 14
+  native:
+    name: Full 15-target native Dry-run (CI only)
+    needs: plan
+    uses: ./.github/workflows/dry-run.yml
+    with:
+      cif_plan: ${{ needs.plan.outputs.plan }}

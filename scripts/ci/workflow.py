@@ -107,11 +107,14 @@ def compatibility_evidence(reports, sha, patchset):
 
 def gate(p,needs,*,custom_sha,run_id,attempt):
     verify_identity(p,custom_sha=custom_sha,run_id=run_id,attempt=attempt)
+    if 'purpose' in p or 'entry_kind' in p:
+        raise ValueError('CIF native-only plan cannot satisfy CIF Required Gate')
     require_results(p['jobs'],needs)
     if p['jobs']['compatibility']:
         c=needs['compatibility']['outputs'];r=needs['resolve']['outputs']
         if c.get('validation_result')!='PASS' or c.get('validated_sha')!=r.get('upstream_sha'):
             raise ValueError('CIF compatibility evidence missing or mismatched')
+    drf_digest=None
     if p['jobs']['native']:
         n=json.loads(needs['native']['outputs']['cif_receipt'])
         if (n.get('schema')!='cif-native-receipt-v1' or type(n.get('run_attempt')) is not int
@@ -120,9 +123,13 @@ def gate(p,needs,*,custom_sha,run_id,attempt):
             or n.get('upstream_sha')!=p['native_source']['sha'] or n.get('result')!='PASS'
             or n.get('target_ids')!=sorted(r['id'] for r in p['targets'])):
             raise ValueError('CIF native receipt missing or mismatched')
+        from scripts.ci.dryrun_evidence import verify
+        verify(p,n)
+        drf_digest=n['drf_evidence_digest']
     return dict(schema='cif-gate-v1',result='PASS',custom_sha=custom_sha,run_id=run_id,
                 run_attempt=attempt,level=p['level'],plan_digest=p['plan_digest'],
-                target_ids=sorted(r['id'] for r in p['targets']),release_eligible=False)
+                target_ids=sorted(r['id'] for r in p['targets']),release_eligible=False,
+                **({'drf_evidence_digest':drf_digest} if drf_digest else {}))
 
 
 def write_output(key,value):
