@@ -1,5 +1,6 @@
 """Fast syntax and policy checks; no upstream fetch or native build."""
 import subprocess
+import sys
 from pathlib import Path
 import yaml
 from scripts.ci.workflow import canonical_matrix
@@ -16,6 +17,8 @@ def main():
         if p.parts[0]=='.github' and p.suffix in ('.yml','.yaml'):yaml.safe_load(p.read_text())
     canonical_matrix()
     for p in Path('patchsets').glob('*/patchset.json'):patchsets.verify(p.parent.name)
-    print('CIF syntax, reviewed matrix, active patch integrity: PASS')
+    # Catch hosted environment leakage before the expensive Linux matrix.
+    subprocess.run([sys.executable, '-m', 'scripts.build.linux_ci_contract'], check=True)
+    print('CIF syntax, reviewed matrix, active patch integrity, Linux entry contracts: PASS')
 
 if __name__=='__main__':main()
