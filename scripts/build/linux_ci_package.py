@@ -42,6 +42,7 @@ def assert_native(root, arch, *, unified=False):
 
 
 def validate(tree, arch, variant):
+    from scripts.ci.native_scope import active_context
     formal_mode = os.environ.get('FORMAL_VALIDATION') == 'true'
     upstream_sha = os.environ.get('UPSTREAM_EXPECTED_SHA')
     if (
@@ -49,7 +50,7 @@ def validate(tree, arch, variant):
         or os.environ.get('BUILD_CHANNEL') != 'ci'
         or os.environ.get('PATCHSET') != 'v4'
         or os.environ.get('GITHUB_ACTIONS') != 'true'
-        or os.environ.get('GITHUB_EVENT_NAME') not in ('pull_request', 'workflow_dispatch')
+        or (os.environ.get('GITHUB_EVENT_NAME') not in ('pull_request', 'workflow_dispatch') and not (formal_mode and active_context()))
         or os.environ.get('BUILD_FLAVOR', '') != ''
         or os.environ.get('RUSTDESK_ID_SERVER') != TEST_SERVER
         or os.environ.get('RUSTDESK_API_SERVER') != 'https://api.test.invalid'

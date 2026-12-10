@@ -146,24 +146,57 @@ class SummaryContract(unittest.TestCase):
         run=next(s['run'] for s in workflow['jobs']['validation-report']['steps'] if s.get('name')=='Report generation and actual compile coverage')
         script='\n'.join(run.splitlines()[1:-1])
         folder=Path(self.temp.name)
-        for name,values in [('preflight',{'Patch Apply':'PASS','Rust real-config compile':'PASS','Build System':'WARNING'}),('flutter',{'Patch Apply':'PASS','Flutter Analyze':'PASS'})]:
-            path=folder/'diagnostics'/f'{name}-standard-report-42-attempt-2'/'report.json';path.parent.mkdir(parents=True)
-            path.write_text(json.dumps(dict(upstream_sha='a'*40,patchset='v2',variants={'standard':values,'sos':values})))
-        env=dict(os.environ,GITHUB_RUN_ID='42',GITHUB_RUN_ATTEMPT='2',SOURCE_SUFFIX='',GITHUB_STEP_SUMMARY=str(self.path),PYTHONPATH=str(ROOT),SELECTED='v2',UPSTREAM_EXPECTED_SHA='a'*40,UPSTREAM_VERSION='1.5.1',CONTRACT_RESULT='success',PREFLIGHT_RESULT='success',BRIDGE_RESULT='success',FLUTTER_RESULT='success',HELPER_RESULT='skipped',CHANNEL='ci',ANDROID_SIGNING_SMOKE='false')
-        result=subprocess.run([sys.executable,'-c',script],cwd=folder,env=env,text=True,capture_output=True)
-        self.assertEqual(result.returncode,0,result.stderr)
-        report=json.loads((folder/'compatibility-report.json').read_text())
-        self.assertEqual(report['overall'],'PASS')
-        self.assertEqual(report['full_compatibility'],'COMPATIBLE')
+        reports={}
+        for variant in ('standard','sos'):
+            for stage,checks in [('preflight',{'Patch Apply':'PASS','Rust real-config compile':'PASS','Flutter Analyze':'NOT RUN','Build System':'WARNING'}),('flutter',{'Patch Apply':'PASS','Rust real-config compile':'NOT RUN','Flutter Analyze':'WARNING'})]:
+                path=folder/'diagnostics'/f'{stage}-{variant}-report-42-attempt-2'/'report.json'
+                path.parent.mkdir(parents=True)
+                value=dict(upstream_sha='a'*40,patchset='v2',Overall='PASS',variants={variant:checks})
+                path.write_text(json.dumps(value))
+                reports[(stage,variant)]=(path,value)
+        output=folder/'github-output.txt'
+        env=dict(os.environ,GITHUB_RUN_ID='42',GITHUB_RUN_ATTEMPT='2',SOURCE_SUFFIX='',GITHUB_STEP_SUMMARY=str(self.path),GITHUB_OUTPUT=str(output),PYTHONPATH=str(ROOT),SELECTED='v2',UPSTREAM_EXPECTED_SHA='a'*40,UPSTREAM_VERSION='1.5.1',CONTRACT_RESULT='success',PREFLIGHT_RESULT='success',BRIDGE_RESULT='success',FLUTTER_RESULT='success',HELPER_RESULT='skipped',CHANNEL='ci',ANDROID_SIGNING_SMOKE='false')
+
+        def generate(expected):
+            output.write_text('')
+            result=subprocess.run([sys.executable,'-c',script],cwd=folder,env=env,text=True,capture_output=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            report=json.loads((folder/'compatibility-report.json').read_text())
+            self.assertEqual(report['overall'],expected)
+            status='COMPATIBLE' if expected=='PASS' else 'NOT VALIDATED'
+            if 'patchsets' in report:
+                selected=next(p for p in report['patchsets'] if p['patchset']=='v2')
+                self.assertEqual(selected['full_compatibility'],status)
+            else:
+                self.assertEqual(report['full_compatibility'],status)
+            self.assertEqual(output.read_text(),f"result={expected}\nsha={'a'*40}\n")
+            self.assertEqual(self.path.read_text().count('<pre>'),1)
+            return report
+
+        report=generate('PASS')
         self.assertEqual(report['variants']['standard']['Rust Compile'],'PASS')
-        self.assertEqual(report['variants']['sos']['Flutter Analyze'],'PASS')
+        self.assertEqual(report['variants']['sos']['Flutter Analyze'],'WARNING')
         self.assertEqual(report['variants']['sos']['SDK Preflight'],'NOT RUN')
-        self.assertEqual(self.path.read_text().count('<pre>'),1)
         env['FLUTTER_RESULT']='failure'
-        result=subprocess.run([sys.executable,'-c',script],cwd=folder,env=env,text=True,capture_output=True)
-        self.assertEqual(result.returncode,0,result.stderr)
-        self.assertEqual(json.loads((folder/'compatibility-report.json').read_text())['overall'],'FAIL')
-        self.assertEqual(self.path.read_text().count('<pre>'),1)
+        generate('FAIL')
+        env['FLUTTER_RESULT']='success'
+        # Even green job statuses cannot qualify incomplete or mismatched evidence.
+        path,value=reports[('flutter','sos')]
+        path.unlink()
+        path.parent.rmdir()
+        generate('FAIL')
+        path.parent.mkdir()
+        path.write_text(json.dumps(dict(value,upstream_sha='b'*40)))
+        generate('FAIL')
+        path.write_text(json.dumps(dict(value,simulated=True)))
+        generate('FAIL')
+        path.write_text(json.dumps(value))
+        selection=folder/'diagnostics'/'selection'/'patchset-selection.json'
+        selection.parent.mkdir()
+        selection.write_text(json.dumps(dict(patchsets=[dict(patchset='v2',full_compatibility='COMPATIBLE')])))
+        generate('PASS')
+        path.write_text(json.dumps(dict(value,Overall='FAIL')))
+        generate('FAIL')
 
     def test_repeated_section_is_replaced_and_other_sections_preserved(self):
         with patch.dict(os.environ,GITHUB_STEP_SUMMARY=str(self.path)):

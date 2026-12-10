@@ -24,6 +24,10 @@ env:
         type: boolean
         default: false
     outputs:
+      validation_result:
+        value: ${{ jobs.validation-report.outputs.result }}
+      validated_sha:
+        value: ${{ jobs.validation-report.outputs.sha }}
       patchset:
         value: ${{ jobs.resolve.outputs.patchset }}
       upstream_version:
@@ -526,6 +530,9 @@ jobs:
     - bridge
     - flutter-analyze
     - windows-helper
+    outputs:
+      result: ${{ steps.report.outputs.result }}
+      sha: ${{ steps.report.outputs.sha }}
     if: always()
     runs-on: ubuntu-22.04
     steps:
@@ -534,14 +541,15 @@ jobs:
         persist-credentials: false
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
-        pattern: ${{ inputs.isolate_artifacts && format('*report-{0}-{1}-attempt-*', github.run_id, inputs.upstream_sha) || format('*report-{0}*', github.run_id) }}
+        pattern: ${{ inputs.isolate_artifacts && format('*report-{0}-{1}-attempt-*', github.run_id, inputs.upstream_sha) || format('*report-{0}-attempt-*', github.run_id) }}
         path: diagnostics
     - name: Download latest same-run patchset-selection report
       env:
         GH_TOKEN: ${{ github.token }}
         SOURCE_SUFFIX: ${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}
       run: python3 -m scripts.release.artifacts --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --base "patchset-selection-$GITHUB_RUN_ID$SOURCE_SUFFIX" --destination diagnostics/selection
-    - name: Report generation and actual compile coverage
+    - id: report
+      name: Report generation and actual compile coverage
       env:
         SELECTED: ${{ needs.resolve.outputs.patchset }}
         SOURCE_SUFFIX: ${{ inputs.isolate_artifacts && format('-{0}', inputs.upstream_sha) || '' }}
@@ -561,6 +569,13 @@ jobs:
         roots=list(Path('diagnostics').rglob('patchset-selection.json'))
         report=json.loads(roots[0].read_text()) if roots else {'selected':None}
         passed=(os.environ['CONTRACT_RESULT']=='success' and os.environ['PREFLIGHT_RESULT']=='success' and os.environ['BRIDGE_RESULT']=='success' and os.environ['FLUTTER_RESULT']=='success' and (os.environ['CHANNEL']=='ci' or os.environ['ANDROID_SIGNING_SMOKE']=='true' or os.environ['HELPER_RESULT']=='success'))
+        from scripts.validation.summary import merge_compatibility, compatibility_cards, details, publish
+        from scripts.release.artifacts import compatibility_reports
+        reports=compatibility_reports(Path('diagnostics'),os.environ['GITHUB_RUN_ID'],int(os.environ['GITHUB_RUN_ATTEMPT']), source_suffix=os.environ['SOURCE_SUFFIX'])
+        if os.environ['CHANNEL']=='ci':
+            # A successful job without its source-bound report is not evidence.
+            from scripts.ci.workflow import compatibility_evidence
+            passed=passed and compatibility_evidence(reports,os.environ['UPSTREAM_EXPECTED_SHA'],os.environ['SELECTED'])
         report['overall']='PASS' if passed else 'FAIL'
         report['Rust fast check']='PASS' if os.environ['PREFLIGHT_RESULT']=='success' else 'NOT PASSED'
         report['Flutter Analyze']='PASS' if os.environ['FLUTTER_RESULT']=='success' else 'NOT PASSED'
@@ -573,9 +588,8 @@ jobs:
         else:
             report['selected']=os.environ['SELECTED']
             report['full_compatibility']='COMPATIBLE' if passed else 'NOT VALIDATED'
-        from scripts.validation.summary import merge_compatibility, compatibility_cards, details, publish
-        from scripts.release.artifacts import compatibility_reports
-        reports=compatibility_reports(Path('diagnostics'),os.environ['GITHUB_RUN_ID'],int(os.environ['GITHUB_RUN_ATTEMPT']), source_suffix=os.environ['SOURCE_SUFFIX'])
+        with open(os.environ['GITHUB_OUTPUT'],'a') as output:
+            output.write('result='+report['overall']+'\nsha='+os.environ['UPSTREAM_EXPECTED_SHA']+'\n')
         report['upstream_sha']=os.environ.get('UPSTREAM_EXPECTED_SHA','')
         report['upstream_version']=os.environ.get('UPSTREAM_VERSION','')
         report['patchset']=os.environ['SELECTED']

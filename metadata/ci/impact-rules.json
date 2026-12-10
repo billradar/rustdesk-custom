@@ -1,0 +1,11 @@
+{
+  "schema": "cif-impact-v1",
+  "documentation": ["README.md", "README.zh-CN.md", "docs/README.md"],
+  "platform_files": {
+    "windows": ["scripts/build/windows.sh", "scripts/build/ensure_windows_unzip.sh", "scripts/build/windows_printer.py", "scripts/build/windows_arm64_fixture.py", "scripts/build/windows_arm64_native.py"],
+    "linux": ["scripts/build/linux.sh", "scripts/build/linux_ci_package.py", "scripts/build/linux_ci_runtime.sh", "scripts/build/linux_ci_session.py", "scripts/build/linux_ci_session.sh"],
+    "macos": ["scripts/build/macos.sh"],
+    "android": ["scripts/build/android.sh", "scripts/build/maven_fallback.gradle", "scripts/build/maven_fallback.py", "scripts/platform/android_sdk.py"]
+  },
+  "sos_pattern": "patchsets/v[0-9]+/sos/[^/]+\\.patch"
+}

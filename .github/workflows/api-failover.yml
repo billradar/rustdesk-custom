@@ -1,14 +1,7 @@
 name: API failover transport compatibility
 'on':
-  pull_request:
-    paths:
-    - patchsets/v3/**
-    - scripts/source/api_policy.py
-    - .github/workflows/prepare-source.yml
-    - scripts/validation/api_failover_transport.py
-    - scripts/validation/fixtures/api-failover/**
-    - .github/workflows/api-failover.yml
-  workflow_dispatch:
+  workflow_call: {}
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:

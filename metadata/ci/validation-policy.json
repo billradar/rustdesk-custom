@@ -1,0 +1,8 @@
+{
+  "schema": "cif-validation-v1",
+  "native_source": {"version": "1.5.5", "sha": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf", "patchset": "v4"},
+  "full_required_targets": 13,
+  "full_supplemental_targets": 2,
+  "post_merge_native": false,
+  "release_eligible": false
+}

@@ -12,6 +12,10 @@ env:
         type: boolean
         description: Force rebuild
         default: false
+      full_validation:
+        type: boolean
+        description: Full reviewed native matrix (false for exact-ref compatibility only)
+        default: true
       automation_source:
         type: string
         description: Internal source marker for Action-created CI
@@ -19,6 +23,8 @@ env:
   # Ordinary repository CI uses the immutable SHA from metadata/build/ci-upstream-baseline.json.
   # The separate upstream-main-compatibility workflow monitors the moving HEAD.
   pull_request:
+  schedule:
+    - cron: '27 3 * * 0'
   push:
     branches:
     - main
@@ -26,13 +32,14 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: ${{ inputs.automation_source == 'upstream-stable-router' && 'action-created-ci' || format('normal-ci-{0}', github.ref) }}
-  cancel-in-progress: ${{ inputs.automation_source != 'upstream-stable-router' }}
+  group: ${{ github.event_name == 'pull_request' && format('cif-pr-{0}', github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && inputs.automation_source == 'upstream-stable-router' && 'action-created-ci') || format('cif-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   stable-155-patch-probe:
+    needs: classify
     name: Apply v4.2 to official Stable 1.5.5 (${{ matrix.variant }}, no release)
-    if: github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['stable-155-patch-probe'] }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     strategy:
@@ -92,8 +99,9 @@ jobs:
         if-no-files-found: warn
         retention-days: 14
   nightly-v4-candidate:
+    needs: classify
     name: Nightly v4 candidate compatibility (no publication)
-    if: github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['nightly-v4-candidate'] }}
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
@@ -106,26 +114,34 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       change_class: ${{ steps.classify.outputs.change_class }}
+      plan: ${{ steps.classify.outputs.plan }}
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
         fetch-depth: 0
+    - run: python3 -m pip install -r requirements.txt
     - id: classify
-      name: Detect documentation-only changes
+      name: Compute complete CIF validation plan
       env:
         GITHUB_EVENT_NAME: ${{ github.event_name }}
         GITHUB_EVENT_BEFORE: ${{ github.event.before }}
         GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         GITHUB_SHA: ${{ github.sha }}
+        CIF_SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        CIF_AUTOMATION_SOURCE: ${{ inputs.automation_source || 'manual' }}
+        CIF_FULL_VALIDATION: ${{ inputs.full_validation || false }}
+        CIF_UPSTREAM_REF: ${{ inputs.upstream_ref || '' }}
         FORCE_REBUILD: ${{ inputs.force_rebuild || false }}
-      run: |
-        set -euo pipefail
-        args=()
-        [[ "$FORCE_REBUILD" != "true" ]] || args+=(--force-rebuild)
-        python3 scripts/validation/change_classification.py --github-output "${args[@]}"
+      run: python3 -m scripts.ci.workflow plan --output .work/cif-plan.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: cif-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/cif-plan.json
+        if-no-files-found: error
+        retention-days: 14
 
   docs-only-summary:
     name: Documentation-only validation
@@ -141,7 +157,7 @@ jobs:
         python3 - <<'PY'
         from scripts.validation.summary import publish, card, badge
         publish('documentation',card,'📄 Documentation-only change',[
-            (label,badge('SKIPPED')) for label in ('Repository contracts','Build','Compatibility','Release qualification','Signing')])
+            (label,badge('SKIPPED')) for label in ('Native build','Compatibility','Release qualification','Signing')])
         PY
 
   resolve:
@@ -186,7 +202,7 @@ jobs:
   qualification:
     name: Publish CI qualification record
     needs: [resolve, compatibility]
-    if: needs.compatibility.result == 'success'
+    if: needs.compatibility.result == 'success' && needs.compatibility.outputs.validation_result == 'PASS' && needs.compatibility.outputs.validated_sha == needs.resolve.outputs.upstream_sha
     runs-on: ubuntu-22.04
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -281,7 +297,7 @@ jobs:
   # but do not run them in the production router or documentation-only CI.
 
   historical-patch-applicability:
-    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL'
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-patch-applicability'] }}
     needs: classify
     name: Check v4 ${{ matrix.variant }} (no publish)
     runs-on: ubuntu-22.04
@@ -348,7 +364,7 @@ jobs:
           echo 'Patch application and upstream TCP error preservation: PASS'
 
   historical-hbb-compile:
-    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL'
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-hbb-compile'] }}
     name: Check v4 hbb_common native Rust compilation (no publish)
     needs: [classify, historical-patch-applicability]
     runs-on: ubuntu-22.04
@@ -378,7 +394,7 @@ jobs:
           cargo check --manifest-path .work/v4/source/Cargo.toml --package hbb_common --lib --locked
 
   admitted-source-patch-probe:
-    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL'
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['admitted-source-patch-probe'] }}
     needs: classify
     name: Probe v4 patches against 51f94394 (${{ matrix.variant }})
     runs-on: ubuntu-22.04
@@ -432,7 +448,7 @@ jobs:
   historical-linux-interface:
     # The 1.5.5 migration already tests the exact unified recipe in its delta
     # probe and full native matrix; do not replay the obsolete split DRM audit.
-    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL' && !(github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-linux-interface'] }}
     needs: classify
     name: Inspect official source and Linux DRM policy (no approval)
     runs-on: ubuntu-22.04
@@ -578,7 +594,7 @@ jobs:
           retention-days: 14
 
   historical-platform-interface:
-    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL'
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-platform-interface'] }}
     needs: classify
     name: Review official ${{ matrix.platform }} interfaces (CI only)
     runs-on: ubuntu-22.04
@@ -619,3 +635,85 @@ jobs:
           path: .work/platform-review/reports/*.json
           if-no-files-found: warn
           retention-days: 14
+
+  fast:
+    name: CIF Fast CI
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - run: |
+        python3 -m scripts.ci.fast
+        python3 scripts/validation/repository_contract.py
+        python3 -m scripts.upstream.patch_profiles_contract
+        python3 -m scripts.validation.action_runtime_contract
+        python3 -m unittest discover -s scripts/ci/contracts
+
+  action-runtime:
+    needs: classify
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['action-runtime'] }}
+    uses: ./.github/workflows/action-runtime.yml
+
+  api-failover:
+    needs: classify
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['api-failover'] }}
+    uses: ./.github/workflows/api-failover.yml
+
+  diagnostic-logs:
+    needs: classify
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['diagnostic-logs'] }}
+    uses: ./.github/workflows/diagnostic-logs.yml
+
+  macos-recipe:
+    needs: classify
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['macos-recipe'] }}
+    uses: ./.github/workflows/macos-arm64-compatibility.yml
+
+  nightly-audit:
+    needs: classify
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['nightly-audit'] }}
+    uses: ./.github/workflows/nightly-admission-audit.yml
+
+  release-audit:
+    needs: classify
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['release-audit'] }}
+    runs-on: ubuntu-22.04
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m scripts.release.audit_release_assets_contract
+
+  native:
+    needs: [classify, fast]
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['native'] }}
+    uses: ./.github/workflows/build-validation.yml
+    with:
+      cif_plan: ${{ needs.classify.outputs.plan }}
+
+  cif-required-gate:
+    name: CIF Required Gate
+    if: always()
+    needs: [classify, fast, docs-only-summary, resolve, compatibility, qualification, stable-155-patch-probe, nightly-v4-candidate, historical-patch-applicability, historical-hbb-compile, admitted-source-patch-probe, historical-linux-interface, historical-platform-interface, action-runtime, api-failover, diagnostic-logs, macos-recipe, nightly-audit, release-audit, native]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - name: Require exact planned jobs and native target evidence
+      env:
+        CIF_PLAN: ${{ needs.classify.outputs.plan }}
+        CIF_NEEDS: ${{ toJSON(needs) }}
+      run: python3 -m scripts.ci.workflow gate --output .work/cif-gate.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: cif-gate-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/cif-gate.json
+        if-no-files-found: error
+        retention-days: 14

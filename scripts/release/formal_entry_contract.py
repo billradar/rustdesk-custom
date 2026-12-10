@@ -49,10 +49,11 @@ class EntryContract(HistoricalRecipeFixture):
                 self.assertIn("inputs.formal_source_sha == ''",jobs[key]['if'])
         desktop=yaml.safe_load((ROOT/'.github/workflows/build-validation.yml').read_text())
         linux=yaml.safe_load((ROOT/'.github/workflows/build-validation-linux.yml').read_text())
-        self.assertEqual(set(desktop['on']),{'pull_request','workflow_call'})
+        self.assertEqual(set(desktop['on']),{'workflow_call'})
+        self.assertEqual(desktop['on']['workflow_call']['inputs']['cif_plan']['default'],'')
         self.assertEqual(set(linux['on']),{'workflow_call'})
-        self.assertIn("github.event_name == 'pull_request'",desktop['jobs']['linux']['if'])
-        self.assertIn("github.event_name == 'pull_request'",desktop['jobs']['formal-summary']['if'])
+        self.assertIn("has_linux",desktop['jobs']['linux']['if'])
+        self.assertIn("has_base",desktop['jobs']['formal-summary']['if'])
         self.assertEqual(desktop['jobs']['linux']['uses'],'./.github/workflows/build-validation-linux.yml')
         self.assertEqual(desktop['jobs']['linux']['with']['reuse_prepared'],True)
         self.assertIn('formal-prepare.outputs.standard_artifact',desktop['jobs']['linux']['with']['prepared_standard'])
@@ -68,8 +69,8 @@ class EntryContract(HistoricalRecipeFixture):
                     'admitted-source-patch-probe','historical-linux-interface',
                     'historical-platform-interface'):
             row=ci['jobs'][job]
-            self.assertIn("github.event_name == 'pull_request'",row['if'])
-            self.assertIn("needs.classify.outputs.change_class == 'FUNCTIONAL'",row['if'])
+            self.assertIn(f"fromJSON(needs.classify.outputs.plan).jobs['{job}']",row['if'])
+            self.assertIn(job,ci['jobs']['cif-required-gate']['needs'])
             self.assertIn('classify',row['needs'])
             self.assertNotIn('secrets.',json.dumps(row))
         self.assertIn('historical-patch-applicability',ci['jobs']['historical-hbb-compile']['needs'])

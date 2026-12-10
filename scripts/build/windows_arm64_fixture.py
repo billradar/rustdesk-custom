@@ -222,13 +222,19 @@ def report(tree):
         indent=2,sort_keys=True)+'\n')
 
 
-def aggregate(root, output):
+def aggregate(root, output, *, selected_variants=None):
     marker=formal.context(fixture_source())
     root=Path(root)
-    names={'supplemental-windows-arm64-'+v+'-report' for v in ('standard','sos')}
+    variants=('standard','sos')
+    if selected_variants is not None:
+        from scripts.ci.native_scope import active_context
+        require(active_context() and fixture_source()==formal.STABLE_CANDIDATE,'scoped aggregate requires isolated CIF context')
+        require(isinstance(selected_variants,list) and bool(selected_variants) and len(set(selected_variants))==len(selected_variants) and set(selected_variants)<=set(variants),'invalid scoped variant set')
+        variants=selected_variants
+    names={'supplemental-windows-arm64-'+v+'-report' for v in variants}
     require({p.name for p in root.iterdir()}==names,'incomplete or extra supplemental reports')
     results={}
-    for v in ('standard','sos'):
+    for v in variants:
         folder=root/('supplemental-windows-arm64-'+v+'-report')
         r=read(folder/'report.json')
         m=read(folder/'source-manifest.json')
@@ -247,12 +253,11 @@ def aggregate(root, output):
                         and re.fullmatch('[0-9a-f]{64}',p['sha256']) for p in r['packages']),
                 'package metadata mismatch')
         results[v]=r
-    require(results['standard']['source_evidence']['source_manifest_sha256'] !=
-            results['sos']['source_evidence']['source_manifest_sha256'],'variants share one manifest')
+    require(len({r['source_evidence']['source_manifest_sha256'] for r in results.values()})==len(results),'variants share one manifest')
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
-    output.write_text(json.dumps(dict(schema='windows-arm64-supplemental-v1',
-        result='PASS',release_eligible=False,target_count=2,targets=results),indent=2)+'\n')
-    print('Supplemental Windows ARM64: 2/2 package targets verified (no release authority)')
+    output.write_text(json.dumps(dict(schema='windows-arm64-supplemental-v1' if selected_variants is None else 'cif-native-windows-arm64-v1',
+        result='PASS',release_eligible=False,target_count=len(results),targets=results),indent=2)+'\n')
+    print(f'Supplemental Windows ARM64: {len(results)} planned package targets verified (no release authority)')
 
 
 def main():
@@ -261,6 +266,7 @@ def main():
     a.add_argument('tree',type=Path)
     a.add_argument('--bridge',type=Path)
     a.add_argument('--output',type=Path)
+    a.add_argument('--selected-variants',help='JSON variants; CIF-only scoped evidence')
     args=a.parse_args()
     if args.mode=='transform':
         transform(args.tree,args.bridge)
@@ -271,7 +277,7 @@ def main():
     elif args.mode=='report':
         report(args.tree)
     elif args.mode=='aggregate':
-        aggregate(args.tree,args.output)
+        aggregate(args.tree,args.output,selected_variants=json.loads(args.selected_variants) if args.selected_variants else None)
     else:
         p=profile(args.tree)
         if os.environ.get('GITHUB_OUTPUT'):

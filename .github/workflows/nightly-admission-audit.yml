@@ -1,29 +1,11 @@
 name: Nightly 1.5.4 admission audit (read only)
 'on':
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/nightly-admission-audit.yml'
-      - 'scripts/validation/nightly_admission_audit.py'
-      - 'scripts/build/windows_arm64*.py'
-      - 'scripts/build/macos_arm64.py'
-      - 'scripts/build/build_adapter.py'
-      - 'scripts/build/nightly_recipe_review*.py'
-      - 'scripts/build/nightly_admission*.py'
-      - 'scripts/release/nightly.py'
-      - '.github/workflows/nightly.yml'
-      - 'metadata/patch-profiles.json'
-      - 'scripts/platform/unified_drm*.py'
-      - 'scripts/platform/platform_adapter.py'
-      - 'scripts/build/linux*.py'
-      - 'scripts/build/linux.sh'
-      - '.github/workflows/build-stable-windows.yml'
-      - 'docs/audits/nightly-1.5.4/**'
+  workflow_call: {}
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
   audit:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'development'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     env:

@@ -1,18 +1,6 @@
 name: Action runtime compatibility
 'on':
-  pull_request:
-    paths:
-      - '.github/**'
-      - 'scripts/validation/action_runtime_contract.py'
-      - 'scripts/build/prepare_windows_arm64_flutter.ps1'
-      - 'scripts/build/ensure_windows_unzip.sh'
-  push:
-    branches: [main]
-    paths:
-      - '.github/**'
-      - 'scripts/validation/action_runtime_contract.py'
-      - 'scripts/build/prepare_windows_arm64_flutter.ps1'
-      - 'scripts/build/ensure_windows_unzip.sh'
+  workflow_call: {}
   workflow_dispatch: {}
 permissions:
   contents: read

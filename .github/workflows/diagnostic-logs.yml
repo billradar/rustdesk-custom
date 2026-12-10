@@ -1,13 +1,7 @@
 name: Unified diagnostic logs compatibility
 'on':
-  pull_request:
-    paths:
-    - patchsets/v3/**
-    - scripts/validation/diagnostic_logs.py
-    - scripts/validation/dependency_inventories.py
-    - scripts/validation/fixtures/api-failover/**
-    - scripts/validation/fixtures/diagnostic-logs/**
-    - .github/workflows/diagnostic-logs.yml
+  workflow_call: {}
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:

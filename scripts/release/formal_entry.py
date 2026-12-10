@@ -47,7 +47,7 @@ def read(path):
 def hex_digest(value):
     return isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value) is not None
 
-def aggregate(reports,receipts):
+def aggregate(reports,receipts, *, selected_targets=None):
     reports,receipts=Path(reports),Path(receipts)
     marker=formal.context(os.environ['UPSTREAM_EXPECTED_SHA'])
     if marker['upstream_sha'] in formal.CANDIDATE_VERSIONS:
@@ -59,6 +59,11 @@ def aggregate(reports,receipts):
     else:
         record=recipe_admission.validate(recipe_admission.read())
         expected=record['targets']
+    if selected_targets is not None:
+        from scripts.ci.native_scope import active_context
+        require(active_context() and marker['upstream_sha']==formal.STABLE_CANDIDATE, 'scoped aggregate requires isolated CIF context')
+        require(isinstance(selected_targets,list) and bool(selected_targets) and len(set(selected_targets))==len(selected_targets) and set(selected_targets)<=set(expected),'invalid scoped target set')
+        expected={k:expected[k] for k in selected_targets}
     require({p.name for p in reports.iterdir()}=={t['report_artifact_name'] for t in expected.values()},
             'missing, extra or duplicate target report directory')
     result={};variants={}
@@ -103,9 +108,10 @@ def aggregate(reports,receipts):
         result[target]={'report_sha256':digest(path),'source_manifest_sha256':manifest_sha,'packages':packages}
         if platform=='linux' and 'drm' in report:
             result[target]['drm']=report['drm']
-    require(set(variants)=={'standard','sos'} and variants['standard']!=variants['sos'],
-            'two distinct formal variant manifests required')
-    return {'schema':'formal-v4-dry-run-v1','result':'PASS','release_eligible':False,
+    required_variants={'standard','sos'} if selected_targets is None else {t.rsplit('-',1)[1] for t in selected_targets}
+    require(set(variants)==required_variants and len(set(variants.values()))==len(variants),
+            'distinct planned formal variant manifests required')
+    return {'schema':'formal-v4-dry-run-v1' if selected_targets is None else 'cif-native-base-v1','result':'PASS','release_eligible':False,
             'formal_validation':marker,'target_count':len(result),'targets':result,
             'variant_manifest_sha256':variants,'production_signing':'NOT_TESTED',
             'runtime_ui':'NOT_TESTED','real_remote_session':'NOT_TESTED'}
@@ -116,15 +122,16 @@ def main():
     parser.add_argument('--reports',type=Path)
     parser.add_argument('--receipts',type=Path)
     parser.add_argument('--output',type=Path)
+    parser.add_argument('--selected-targets',help='JSON target IDs; CIF-only scoped evidence')
     a=parser.parse_args()
     if a.mode=='gate':
         print('Formal dry-run source accepted: '+gate(os.environ)+' (no release authority)')
     else:
         require(a.reports and a.receipts and a.output,'aggregate paths required')
-        result=aggregate(a.reports,a.receipts)
+        result=aggregate(a.reports,a.receipts,selected_targets=json.loads(a.selected_targets) if a.selected_targets else None)
         a.output.parent.mkdir(parents=True,exist_ok=True)
         a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
-        print('Formal dry-run: '+str(result['target_count'])+'/13 package targets verified (no release authority)')
+        print('Formal dry-run: '+str(result['target_count'])+' planned package targets verified (no release authority)')
 
 if __name__=='__main__':
     main()

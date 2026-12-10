@@ -1,10 +1,5 @@
 name: Read-only release asset verification
 'on':
-  pull_request:
-    paths:
-      - 'scripts/release/audit_release_assets.py'
-      - '.github/workflows/release-asset-verification.yml'
-      - 'scripts/release/audit_release_assets_contract.py'
   workflow_dispatch: {}
 permissions:
   contents: read
