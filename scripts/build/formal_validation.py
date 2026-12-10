@@ -83,7 +83,8 @@ def context(sha):
             'isolated CI-only dry-run context required')
     if sha in CANDIDATE_VERSIONS:
         require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request'
-                and os.environ.get('GITHUB_HEAD_REF') in ('development', 'refactor/stable-1.5.5-unified-linux'),
+                and os.environ.get('GITHUB_HEAD_REF') in ('development', 'refactor/stable-1.5.5-unified-linux',
+                                                  'refactor/main-route-compatibility-handoff'),
                 'candidate fixture requires a pull request')
         if sha == STABLE_CANDIDATE:
             require(os.environ.get('GITHUB_HEAD_REF') == 'refactor/stable-1.5.5-unified-linux',

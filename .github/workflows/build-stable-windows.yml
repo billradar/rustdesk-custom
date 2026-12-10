@@ -143,6 +143,8 @@ jobs:
     - uses: ./.github/actions/install-llvm
       with:
         version: ${{ steps.profile.outputs.llvm }}
+    - name: Verify Flutter ZIP extraction support
+      run: bash scripts/build/ensure_windows_unzip.sh
     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
       with:
         flutter-version: ${{ steps.profile.outputs.flutter }}

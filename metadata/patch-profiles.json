@@ -45,6 +45,10 @@
     "rd-1.5.5-c8fcee54-candidate": {
       "patchset": "v4",
       "stable_allowed": false
+    },
+    "rd-1.5.5-ci-family": {
+      "patchset": "v4",
+      "stable_allowed": false
     }
   },
   "exact_versions": {
@@ -86,5 +90,8 @@
       "version": "1.5.5",
       "profile": "rd-1.5.5-c8fcee54-candidate"
     }
+  },
+  "ci_version_profiles": {
+    "1.5.5": "rd-1.5.5-ci-family"
   }
 }

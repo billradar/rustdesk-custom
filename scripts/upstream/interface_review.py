@@ -66,6 +66,20 @@ def collect(source, upstream_sha, out, channel='ci'):
     build_known=bool(profile and any(p['signature']==profile['signature'] for p in known))
     if build_known and not platform_unknown:
         output('review_needed','false');return None
+    # A reviewed CI family can avoid repeating static interface reports on
+    # every compatible HEAD. This does not grant native or release admission.
+    if channel == 'ci' and profile and profile.get('upstream_version'):
+        from scripts.build.ci_recipe_family import match
+        try:
+            family = match(source, profile, upstream_sha, ROOT)
+        except ValueError as exc:
+            print('CI interface family not reusable: ' + str(exc))
+            family = None
+        if family is not None:
+            print('Reviewed CI interface family matched: ' + family['id'] +
+                  '; native worker and release admission remain separate')
+            output('review_needed','false')
+            return None
     base=known[-1]
     # Public diagnostics only; the read job never loads production configuration.
     packet={'schema':SCHEMA,'approval':'REQUIRED / NOT APPROVED','upstream_repository':'rustdesk/rustdesk',
@@ -216,13 +230,13 @@ def recover_report(current, head, signature):
 
 
 def publish(packet):
-    # Even an edited workflow cannot accidentally use this path from a PR or another branch.
+    # Only Main Route may open report-only drafts; retain historical Nightly report recovery.
     if (os.environ.get('GITHUB_REPOSITORY')!=REPOSITORY or os.environ.get('GITHUB_REF')!='refs/heads/main'
-            or os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch'
-            or os.environ.get('GITHUB_WORKFLOW_REF')!=REPOSITORY+'/.github/workflows/nightly.yml@refs/heads/main'):
-        raise ValueError('Review PR writes require protected main Nightly context')
+            or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule','workflow_dispatch')
+            or os.environ.get('GITHUB_WORKFLOW_REF')!=REPOSITORY+'/.github/workflows/upstream-main-compatibility.yml@refs/heads/main'):
+        raise ValueError('Review PR writes require protected Main Route context')
     validate_packet(packet)
-    if packet.get('channel')!='nightly':raise ValueError('Only Nightly discovery may propose interface reviews')
+    if packet.get('channel')!='ci':raise ValueError('Only Main Route CI discovery may propose interface reviews')
     signature=report_identity(packet)
     if not re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}',signature):raise ValueError('Invalid review identity')
     branch='automation/upstream-interface-'+signature

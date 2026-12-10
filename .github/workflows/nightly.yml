@@ -5,6 +5,10 @@ env:
 'on':
   workflow_dispatch:
     inputs:
+      main_route_plan:
+        type: string
+        default: ''
+        description: 'Verified Main Route plan: run_id:attempt:plan_id; maintained-profile dry-run only'
       formal_source_sha:
         type: string
         default: ''
@@ -45,7 +49,7 @@ concurrency:
 jobs:
   formal-gate:
     name: Validate explicit formal v4 dry-run boundary
-    if: inputs.formal_source_sha != ''
+    if: inputs.main_route_plan == '' && inputs.formal_source_sha != ''
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -67,7 +71,7 @@ jobs:
   formal-dry-run:
     name: Run all 13 admitted v4 targets without release credentials
     needs: formal-gate
-    if: inputs.formal_source_sha != '' && needs.formal-gate.result == 'success'
+    if: inputs.main_route_plan == '' && inputs.formal_source_sha != '' && needs.formal-gate.result == 'success'
     uses: ./.github/workflows/build-validation.yml
     with:
       include_linux: true
@@ -107,6 +111,10 @@ jobs:
       run: python3 -m scripts.release.nightly_contract
     - id: resolve
       env:
+        MAIN_ROUTE_PLAN: ${{ inputs.main_route_plan }}
+        FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
+        FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}
+        ROUTER_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
         RELEASE_MODE: ${{ inputs.release_mode }}
         GH_TOKEN: ${{ github.token }}
         INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
@@ -134,69 +142,6 @@ jobs:
         name: nightly-discovery-${{ github.run_id }}-attempt-${{ github.run_attempt }}
         path: .work/nightly-discovery.json
         if-no-files-found: warn
-  interface-review:
-    name: Record unknown build interface without approving it
-    needs: resolve
-    if: needs.resolve.outputs.dedup_skip != 'true'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
-    outputs:
-      review_needed: ${{ steps.review.outputs.review_needed }}
-    env:
-      PYTHONPATH: .
-      UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
-    steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with:
-        ref: ${{ github.sha }}
-        persist-credentials: false
-    - run: python3 -m pip install -r requirements.txt
-    - name: Fetch immutable official source for static inspection only
-      run: bash scripts/source/prepare.sh "$UPSTREAM_SHA" .work/review-source
-    - id: review
-      name: Record differences and independently check both patch variants
-      run: python3 scripts/upstream/interface_review.py collect --source .work/review-source --sha "$UPSTREAM_SHA" --out .work/interface-review --channel nightly
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: steps.review.outputs.review_needed == 'true'
-      with:
-        name: upstream-interface-review-${{ github.run_id }}
-        path: .work/interface-review/proposal.json
-        if-no-files-found: error
-        retention-days: 30
-
-  propose-interface-review:
-    name: Propose report-only review draft
-    needs: interface-review
-    if: >-
-      inputs.formal_source_sha == '' &&
-      github.repository == 'billradar/rustdesk-custom' &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' &&
-      github.workflow_ref == format('{0}/.github/workflows/nightly.yml@refs/heads/main', github.repository) &&
-      needs.interface-review.result == 'success' &&
-      needs.interface-review.outputs.review_needed == 'true'
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: read
-    env:
-      PYTHONPATH: .
-    steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with:
-        ref: ${{ github.sha }}
-        persist-credentials: false
-    - run: python3 -m pip install -r requirements.txt
-    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
-      with:
-        name: upstream-interface-review-${{ github.run_id }}
-        path: .work/interface-review
-    - name: Create or deduplicate review draft; never change approved profiles
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 scripts/upstream/interface_review.py publish --packet .work/interface-review/proposal.json
-
   prepare:
     needs: resolve
     if: needs.resolve.outputs.dedup_skip != 'true'
@@ -271,6 +216,7 @@ jobs:
     name: 'Sign Nightly Android production artifacts (YubiKey PIV 9C)'
     needs: [resolve, android-build]
     if: >-
+      inputs.main_route_plan == '' &&
       inputs.formal_source_sha == '' &&
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == format('{0}/.github/workflows/nightly.yml@refs/heads/main', github.repository) &&
@@ -346,6 +292,7 @@ jobs:
   aggregate:
     needs: [resolve, windows-build, platforms-build, android-build, wayland-build, android-sign]
     if: >-
+      (inputs.main_route_plan == '' || inputs.release_mode == 'dry-run') &&
       inputs.formal_source_sha == '' &&
       always() && needs.resolve.outputs.dedup_skip != 'true' && needs.windows-build.result == 'success' &&
       needs.platforms-build.result == 'success' && needs.android-build.result == 'success' &&
@@ -354,6 +301,13 @@ jobs:
       (inputs.release_mode == 'dry-run' || vars.ANDROID_PRODUCTION_SIGNING_ENABLED != 'true' || needs.android-sign.result == 'success')
     runs-on: ubuntu-22.04
     env:
+      MAIN_ROUTE_PLAN: ${{ inputs.main_route_plan }}
+      MAIN_ROUTE_INPUT_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+      FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
+      FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}
+      OFFICIAL_RUN_ID: ${{ inputs.official_run_id || '' }}
+      ROUTER_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
+      NIGHTLY_DISPLAY_LABEL: ${{ inputs.display_label || '' }}
       INCLUDE_WAYLAND: ${{ needs.resolve.outputs.separate_wayland }}
       BUILD_CHANNEL: nightly
       UPSTREAM_EXPECTED_SHA: ${{ needs.resolve.outputs.upstream_sha }}
@@ -435,6 +389,7 @@ jobs:
       group: rustdesk-nightly-release-write
       cancel-in-progress: false
     if: >-
+      inputs.main_route_plan == '' &&
       inputs.formal_source_sha == '' &&
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == format('{0}/.github/workflows/nightly.yml@refs/heads/main', github.repository) &&

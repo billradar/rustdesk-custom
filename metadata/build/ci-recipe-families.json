@@ -1,0 +1,36 @@
+{
+  "schema": "ci-recipe-families-v1",
+  "families": [
+    {
+      "id": "rd-155-reviewed-interface-ci",
+      "upstream_version": "1.5.5",
+      "reviewed_reference_sha": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf",
+      "evidence": {
+        "repository": "billradar/rustdesk-custom",
+        "pr": 291,
+        "head_sha": "4a3fd15c7213d93b177ae1ab25d50dbcc21fd98f",
+        "validation_merge_sha": "8dfe6ee1271e08b49b2504c0608eae945e068793",
+        "run_id": "48315001611",
+        "run_attempt": 1,
+        "job_id": "148341931062",
+        "scope": "STATIC_INTERFACE_AND_PATCH_TRANSFORM_ONLY"
+      },
+      "common_signature": "f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4",
+      "platform_signatures": {
+        "android": "65d6d514d7015d298c16b458fd8b5d561371c53fd2e9a5b54fbc6ec9719a00e2",
+        "linux": "ec1318d8e03b9964ccaebceb09f28b73704f6e310bea2f669658116cc81ef1bb",
+        "macos": "0b56823564f7e75506fe9db8aa406e6e111dd363731c4eb08a2a5f5348b0f4d5",
+        "windows": "7a835f1b6d13ac7027ebe0c06196be9f6e0cbdc6a3e582c6aba6430a580dd0f0"
+      },
+      "patchset": "v4",
+      "patch_revision": 2,
+      "patch_hashes": {
+        "common": "7cd6ac399f1c3e5b68bedd730c7b0dd541d5bfa10b0fe549cf0ae95b6fd81eea",
+        "sos": "076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813"
+      },
+      "ci_only": true,
+      "stable_allowed": false,
+      "nightly_build_admitted": false
+    }
+  ]
+}

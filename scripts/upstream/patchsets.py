@@ -60,7 +60,10 @@ def profile_for_version(version, channel='ci', source_sha=None):
                   None if unknown_source else registry['exact_versions'].get(normalized))
     fallback = profile_id is None and numeric >= V2_BOUNDARY
     if profile_id is None:
-        profile_id = 'legacy-pre-1.5' if numeric < V2_BOUNDARY else registry['latest_maintained']
+        ci_profile = registry.get('ci_version_profiles', {}).get(normalized) if channel == 'ci' else None
+        if ci_profile is not None and registry['profiles'][ci_profile]['stable_allowed'] is not False:
+            raise ValueError('CI-only version Profile must not grant Stable approval')
+        profile_id = ci_profile or ('legacy-pre-1.5' if numeric < V2_BOUNDARY else registry['latest_maintained'])
     profile = registry['profiles'][profile_id]
     require_active(profile['patchset'])
     if type(profile['stable_allowed']) is not bool:

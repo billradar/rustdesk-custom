@@ -16,10 +16,10 @@ class ReviewContract(unittest.TestCase):
     def setUp(self):
         self.env={'GITHUB_REPOSITORY':review.REPOSITORY,'GITHUB_REF':'refs/heads/main',
             'GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_SHA':'a'*40,'GITHUB_RUN_ID':'17',
-            'GITHUB_WORKFLOW_REF':review.REPOSITORY+'/.github/workflows/nightly.yml@refs/heads/main'}
+            'GITHUB_WORKFLOW_REF':review.REPOSITORY+'/.github/workflows/upstream-main-compatibility.yml@refs/heads/main'}
         self.packet={'schema':review.SCHEMA,'approval':'REQUIRED / NOT APPROVED',
             'upstream_repository':'rustdesk/rustdesk','upstream_sha':'b'*40,'custom_repository_sha':'a'*40,
-            'workflow_run':'17','channel':'nightly','observed_profile':None,'critical':None,
+            'workflow_run':'17','channel':'ci','observed_profile':None,'critical':None,
             'checks':{'interface':'UNKNOWN / BLOCKED','rust_compile':'NOT RUN','bridge':'NOT RUN','flutter_analyze':'NOT RUN','runtime':'NOT TESTED'}}
 
     def test_rejects_foreign_context_stale_packets_and_fabricated_validation(self):
@@ -31,8 +31,8 @@ class ReviewContract(unittest.TestCase):
             p=copy.deepcopy(self.packet);p['checks']['rust_compile']='PASS'
             with self.assertRaises(ValueError):review.validate_packet(p)
             for key,value in [('GITHUB_REF','refs/heads/development'),('GITHUB_EVENT_NAME','pull_request'),
-                              ('GITHUB_EVENT_NAME','schedule'),('GITHUB_REPOSITORY','other/repo'),
-                              ('GITHUB_WORKFLOW_REF',review.REPOSITORY+'/.github/workflows/upstream-main-compatibility.yml@refs/heads/main')]:
+                              ('GITHUB_EVENT_NAME','push'),('GITHUB_REPOSITORY','other/repo'),
+                              ('GITHUB_WORKFLOW_REF',review.REPOSITORY+'/.github/workflows/nightly.yml@refs/heads/main')]:
                 with patch.dict(os.environ,{key:value}),patch.object(review,'request') as api:
                     with self.assertRaises(ValueError):review.publish(self.packet)
                     api.assert_not_called()
@@ -62,6 +62,11 @@ class ReviewContract(unittest.TestCase):
 
     def test_existing_review_deduplicates_without_writes(self):
         with patch.dict(os.environ,self.env),patch.object(review,'request',return_value=[{'html_url':'existing'}]) as api:
+            self.assertEqual(review.publish(self.packet),'existing')
+            self.assertEqual(api.call_count,1)
+
+    def test_scheduled_main_route_can_deduplicate_existing_report(self):
+        with patch.dict(os.environ,dict(self.env,GITHUB_EVENT_NAME='schedule')),patch.object(review,'request',return_value=[{'html_url':'existing'}]) as api:
             self.assertEqual(review.publish(self.packet),'existing')
             self.assertEqual(api.call_count,1)
 
@@ -175,11 +180,11 @@ class ReviewContract(unittest.TestCase):
             self.assertEqual(review.publish(current),'recovered-draft')
         self.assertEqual([(p,m) for p,m,_ in calls if m!='GET'],[('pulls','POST')])
 
-    def test_ci_reports_cannot_create_prs_even_in_nightly_context(self):
+    def test_nightly_and_unlabelled_reports_cannot_create_prs_in_main_route(self):
         with patch.dict(os.environ,self.env),patch.object(review,'request') as api:
-            for channel in ('ci',None):
+            for channel in ('nightly',None):
                 packet=dict(self.packet,channel=channel) if channel else {k:v for k,v in self.packet.items() if k!='channel'}
-                with self.assertRaisesRegex(ValueError,'Only Nightly'):
+                with self.assertRaisesRegex(ValueError,'Only Main Route'):
                     review.publish(packet)
             api.assert_not_called()
 
@@ -260,21 +265,27 @@ class ReviewContract(unittest.TestCase):
     def test_workflow_separates_read_only_inspection_and_writer(self):
         w=yaml.safe_load((review.ROOT/'.github/workflows/upstream-main-compatibility.yml').read_text())
         self.assertEqual(w['permissions'],{'contents':'read','actions':'read'})
-        self.assertEqual(set(w['jobs']),{'resolve','compatibility'})
+        self.assertEqual(set(w['jobs']),{'resolve','compatibility','compatibility-receipt','interface-review','propose-interface-review'})
         self.assertEqual(w['jobs']['compatibility']['with']['channel'],'ci')
-        self.assertNotIn('interface_review.py',json.dumps(w))
-        w=yaml.safe_load((review.ROOT/'.github/workflows/nightly.yml').read_text())
-        self.assertEqual(w['permissions'],{'contents':'read','actions':'read'})
+        decision=w['jobs']['compatibility-receipt']
+        self.assertEqual(set(decision['needs']),{'resolve','compatibility','interface-review'})
+        self.assertEqual(decision['permissions'],{'contents':'read','actions':'read'})
+        self.assertNotIn('secrets.',json.dumps(decision))
+        nightly=yaml.safe_load((review.ROOT/'.github/workflows/nightly.yml').read_text())
+        self.assertNotIn('interface_review.py',json.dumps(nightly))
+        self.assertNotIn('interface-review',nightly['jobs'])
+        self.assertNotIn('propose-interface-review',nightly['jobs'])
         read=w['jobs']['interface-review'];writer=w['jobs']['propose-interface-review']
         self.assertEqual(read['needs'],'resolve')
-        self.assertEqual(read['if'],"needs.resolve.outputs.dedup_skip != 'true'")
+        self.assertEqual(read['if'],"needs.resolve.result == 'success'")
         self.assertEqual(read['env']['UPSTREAM_SHA'],'${{ needs.resolve.outputs.upstream_sha }}')
-        self.assertIn('--channel nightly',next(s['run'] for s in read['steps'] if s.get('id')=='review'))
+        self.assertIn('--channel ci',next(s['run'] for s in read['steps'] if s.get('id')=='review'))
         self.assertNotIn('permissions',read)
         self.assertEqual(writer['permissions'],{'contents':'write','pull-requests':'write','actions':'read'})
         self.assertIn("github.ref == 'refs/heads/main'",writer['if'])
         self.assertIn("github.event_name == 'workflow_dispatch'",writer['if'])
-        self.assertIn("format('{0}/.github/workflows/nightly.yml@refs/heads/main', github.repository)",writer['if'])
+        self.assertIn("github.event_name == 'schedule'",writer['if'])
+        self.assertIn("format('{0}/.github/workflows/upstream-main-compatibility.yml@refs/heads/main', github.repository)",writer['if'])
         self.assertIn("needs.interface-review.result == 'success'",writer['if'])
         self.assertEqual(writer['needs'],'interface-review')
         self.assertNotIn('continue-on-error',json.dumps(read)+json.dumps(writer))

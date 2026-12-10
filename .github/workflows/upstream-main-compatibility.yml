@@ -77,3 +77,100 @@ jobs:
       upstream_ref: ${{ needs.resolve.outputs.upstream_branch }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: ci
+
+  compatibility-receipt:
+    name: Decide Main Route dry-run build plan (dispatch disabled)
+    needs: [resolve, compatibility, interface-review]
+    if: always() && !cancelled() && needs.resolve.result == 'success'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PYTHONPATH: .
+      UPSTREAM_BRANCH: ${{ needs.resolve.outputs.upstream_branch }}
+      UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
+      UPSTREAM_VERSION: ${{ needs.compatibility.outputs.upstream_version }}
+      SELECTED_PATCHSET: ${{ needs.compatibility.outputs.patchset }}
+      BUILD_SIGNATURE: ${{ needs.compatibility.outputs.signature }}
+      COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
+      INTERFACE_REVIEW_RESULT: ${{ needs.interface-review.result }}
+      REVIEW_NEEDED: ${{ needs.interface-review.outputs.review_needed }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - name: Test Main Route receipt contract
+      run: python3 -m unittest scripts.upstream.main_route_receipt_contract
+    - name: Decide admission plan and bind immutable build inputs
+      run: python3 -m scripts.upstream.main_route_receipt
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: main-route-compatibility-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/main-route-compatibility.json
+        if-no-files-found: error
+        retention-days: 14
+
+  interface-review:
+    name: Record unknown build interface without approving it
+    needs: resolve
+    if: needs.resolve.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    outputs:
+      review_needed: ${{ steps.review.outputs.review_needed }}
+    env:
+      PYTHONPATH: .
+      UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - name: Fetch immutable official source for static inspection only
+      run: bash scripts/source/prepare.sh "$UPSTREAM_SHA" .work/review-source
+    - id: review
+      name: Record differences and independently check both patch variants
+      run: python3 scripts/upstream/interface_review.py collect --source .work/review-source --sha "$UPSTREAM_SHA" --out .work/interface-review --channel ci
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: steps.review.outputs.review_needed == 'true'
+      with:
+        name: upstream-interface-review-${{ github.run_id }}
+        path: .work/interface-review/proposal.json
+        if-no-files-found: error
+        retention-days: 30
+
+  propose-interface-review:
+    name: Propose report-only review draft
+    needs: interface-review
+    if: >-
+      github.repository == 'billradar/rustdesk-custom' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.workflow_ref == format('{0}/.github/workflows/upstream-main-compatibility.yml@refs/heads/main', github.repository) &&
+      needs.interface-review.result == 'success' &&
+      needs.interface-review.outputs.review_needed == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    env:
+      PYTHONPATH: .
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      with:
+        name: upstream-interface-review-${{ github.run_id }}
+        path: .work/interface-review
+    - name: Create or deduplicate review draft; never change approved profiles
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 scripts/upstream/interface_review.py publish --packet .work/interface-review/proposal.json

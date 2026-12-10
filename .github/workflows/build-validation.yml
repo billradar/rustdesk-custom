@@ -29,16 +29,16 @@ jobs:
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
-      upstream_ref: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
-      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
+      upstream_ref: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
       channel: ci
   formal-prepare:
     name: Validate existing formal prepared-source pipeline (no production credentials)
     uses: ./.github/workflows/prepare-source.yml
     with:
       formal_validation: true
-      upstream_ref: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
-      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
+      upstream_ref: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
       patchset: v4
       channel: ci
   macos-arm64-bridge:
@@ -50,7 +50,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -160,9 +160,9 @@ jobs:
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
       FORMAL_VALIDATION: 'true'
-      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
-      UPSTREAM_VERSION: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3') }}
-      ARTIFACT_IDENTITY: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3') }}
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
+      UPSTREAM_VERSION: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3') }}
+      ARTIFACT_IDENTITY: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3') }}
       PLATFORM: ${{ matrix.platform }}
       PLATFORM_ARCH: ${{ matrix.arch }}
       VARIANT: ${{ matrix.variant }}
@@ -214,6 +214,9 @@ jobs:
         if: matrix.platform == 'windows'
         with:
           version: ${{ steps.windows-profile.outputs.llvm }}
+      - name: Verify Flutter ZIP extraction support
+        if: matrix.platform == 'windows'
+        run: bash scripts/build/ensure_windows_unzip.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: ${{ steps.profile.outputs.flutter }}
@@ -339,7 +342,7 @@ jobs:
     uses: ./.github/workflows/build-validation-linux.yml
     with:
       reuse_prepared: true
-      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
+      upstream_sha: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
       prepared_standard: ${{ needs.formal-prepare.outputs.standard_artifact }}
       prepared_sos: ${{ needs.formal-prepare.outputs.sos_artifact }}
   formal-summary:
@@ -355,7 +358,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
+      UPSTREAM_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f') }}
     steps:
       - name: Reject incomplete target execution
         env:
@@ -393,7 +396,7 @@ jobs:
           retention-days: 7
   windows-arm64-fixture:
     name: Supplemental Windows ARM64 ${{ matrix.variant }} (no publication)
-    if: github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main') || (github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository
     needs: [compatibility, formal-prepare, macos-arm64-bridge]
     runs-on: windows-11-arm
     timeout-minutes: 240
@@ -514,7 +517,7 @@ jobs:
           retention-days: 7
   windows-arm64-summary:
     name: Verify both supplemental Windows ARM64 reports (no release authority)
-    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main') || (github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository }}
     needs: [windows-arm64-fixture]
     runs-on: ubuntu-22.04
     env:

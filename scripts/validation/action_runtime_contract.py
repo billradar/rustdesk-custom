@@ -31,6 +31,30 @@ class RuntimeContract(unittest.TestCase):
             self.assertNotIn('flutter-action@2783a3f', text, path)
             self.assertNotIn('KyleMayes/install-llvm-action@', text, path)
 
+    def test_windows_flutter_requires_zip_preflight(self):
+        workflows = ROOT / '.github/workflows'
+        cases = (
+            ('build-validation.yml', 'package', "matrix.platform == 'windows'"),
+            ('build-validation.yml', 'windows-arm64-fixture', None),
+            ('build-stable-windows.yml', 'build', None),
+            ('build-stable-windows.yml', 'build-arm64', None),
+            ('build.yml', 'build', None),
+            ('action-runtime.yml', 'windows-arm64-flutter', None),
+            ('action-runtime.yml', 'windows-tools', None),
+        )
+        for filename, job, condition in cases:
+            with self.subTest(workflow=filename, job=job):
+                steps = yaml.safe_load((workflows / filename).read_text())['jobs'][job]['steps']
+                probes = [i for i, step in enumerate(steps)
+                          if step.get('run') == 'bash scripts/build/ensure_windows_unzip.sh']
+                self.assertEqual(len(probes), 1)
+                self.assertEqual(steps[probes[0]].get('if'), condition)
+                if job != 'windows-tools':
+                    installs = [i for i, step in enumerate(steps)
+                                if step.get('uses', '').startswith('subosito/flutter-action@')]
+                    self.assertEqual(len(installs), 1)
+                    self.assertLess(probes[0], installs[0])
+
     def test_arm64_sdk_setup_uses_real_root_and_shared_smoke_recipe(self):
         workflow=yaml.safe_load((ROOT/'.github/workflows/build-stable-windows.yml').read_text())
         setup=next(s for s in workflow['jobs']['build-arm64']['steps']

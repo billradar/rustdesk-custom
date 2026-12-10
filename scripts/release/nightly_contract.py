@@ -558,7 +558,11 @@ class NightlyTests(unittest.TestCase):
         self.assertIn("format('latest / {0}', github.sha)", w['run-name'])
         self.assertEqual(set(w['on']['workflow_dispatch']['inputs']), {
             'release_mode', 'include_wayland', 'force_retry', 'display_label',
-            'official_run_id', 'expected_sha', 'formal_source_sha'})
+            'official_run_id', 'expected_sha', 'formal_source_sha', 'main_route_plan'})
+        self.assertEqual(w['on']['workflow_dispatch']['inputs']['main_route_plan']['default'], '')
+        self.assertNotIn('main-route-handoff', w['jobs'])
+        for name in ('formal-gate','formal-dry-run','android-sign','draft'):
+            self.assertIn("inputs.main_route_plan == ''", w['jobs'][name]['if'])
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['display_label']['type'], 'string')
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['display_label']['default'], '')
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['force_retry']['type'], 'boolean')
@@ -567,6 +571,9 @@ class NightlyTests(unittest.TestCase):
         self.assertIn('inputs.force_retry', dedup_step['env']['FORCE_RETRY'])
         self.assertEqual(dedup_step['env']['UPSTREAM_VERSION'], '${{ steps.resolve.outputs.upstream_version }}')
         resolve_step = next(s for s in w['jobs']['resolve']['steps'] if s.get('id') == 'resolve')
+        self.assertEqual(resolve_step['env']['MAIN_ROUTE_PLAN'], '${{ inputs.main_route_plan }}')
+        self.assertEqual(w['jobs']['aggregate']['env']['MAIN_ROUTE_PLAN'], '${{ inputs.main_route_plan }}')
+        self.assertIn("inputs.main_route_plan == '' || inputs.release_mode == 'dry-run'", w['jobs']['aggregate']['if'])
         self.assertIn('inputs.display_label', resolve_step['env']['NIGHTLY_DISPLAY_LABEL'])
         self.assertIn('inputs.official_run_id', resolve_step['env']['OFFICIAL_RUN_ID'])
         self.assertIn('inputs.expected_sha', resolve_step['env']['UPSTREAM_EXPECTED_SHA'])
@@ -592,7 +599,7 @@ class NightlyTests(unittest.TestCase):
             self.assertEqual(set(j['secrets']),{'RUSTDESK_KEY','RUSTDESK_PASSWORD'})
         for name,j in w['jobs'].items():
             if name!='android-sign':self.assertNotIn('environment',j)
-            if name not in ('draft','propose-interface-review','aggregate'):self.assertNotIn('write',json.dumps(j.get('permissions',{})))
+            if name not in ('draft','aggregate'):self.assertNotIn('write',json.dumps(j.get('permissions',{})))
             if name=='aggregate':self.assertEqual(j['permissions'],{'contents':'read','actions':'read','id-token':'write','attestations':'write'})
             if name!='android-sign':self.assertNotIn('YUBIKEY_PIV_PIN',json.dumps(j))
         signer=w['jobs']['android-sign'];tag=yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())['jobs']['android-sign']
@@ -614,8 +621,8 @@ class NightlyTests(unittest.TestCase):
         self.assertIn("vars.ANDROID_PRODUCTION_SIGNING_ENABLED != 'true'",unsigned['if'])
         draft=w['jobs']['draft']
         self.assertEqual(draft['permissions'],{'contents':'write','actions':'read'})
-        self.assertEqual(w['jobs']['propose-interface-review']['permissions'],
-                         {'contents':'write','pull-requests':'write','actions':'read'})
+        self.assertNotIn('propose-interface-review',w['jobs'])
+        self.assertNotIn('interface-review',w['jobs'])
         self.assertEqual(draft['concurrency'],{'group':'rustdesk-nightly-release-write','cancel-in-progress':False})
         self.assertIn('aggregate',draft['needs'])
         self.assertTrue(any('nightly.py draft' in s.get('run','') for s in draft['steps']))
