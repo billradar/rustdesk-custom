@@ -301,3 +301,5 @@ RustDesk-derived patches and customized clients remain subject to the applicable
 When distributing customized binaries, provide access to their complete Corresponding Source as required by the license, including the exact upstream revision, custom modifications and necessary build scripts; a link to unmodified upstream source alone is insufficient.
 
 <!-- Temporary CIF acceptance fixture: docs-only A. Never merge. -->
+
+<!-- Temporary CIF acceptance fixture: superseding docs-only B. -->
