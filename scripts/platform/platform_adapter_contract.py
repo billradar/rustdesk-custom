@@ -65,8 +65,9 @@ class RecipeTests(unittest.TestCase):
                           '51f94394ce61e1f3d26229565c326b2862cbdd1f',
                           'a0c0963c483fc8f1aeed4547787d1673adcb583c',
                           '45e34a69239c2c2467fd02af8ee97263ff26ef23',
-                          '7c980dfa24fedfc700df196adfe2d6db1912a7d8'})
-        self.assertEqual(len(registry['candidates']), 20)
+                          '7c980dfa24fedfc700df196adfe2d6db1912a7d8',
+                          'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf'})
+        self.assertEqual(len(registry['candidates']), 24)
         self.assertEqual({(r['source_sha'],r['platform']) for r in registry['candidates']},
                          {(sha,platform) for sha in {r['source_sha'] for r in registry['candidates']}
                           for platform in adapter.CI_PLATFORM_RUNNERS})

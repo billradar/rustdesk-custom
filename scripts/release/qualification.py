@@ -11,6 +11,8 @@ def entries():
     rows=json.loads((ROOT/'metadata/platform/matrix.json').read_text())['entries'];seen=set()
     reviewed=json.loads((ROOT/'metadata/platform/adapter-profiles.json').read_text())['audited']
     for e in rows:
+        if e.get('build_flavor') or e['variant'] not in ('standard','sos'):
+            raise ValueError('Dedicated build flavors are not generic matrix targets')
         name=target(e)
         if name in seen:raise ValueError('Duplicate matrix target')
         seen.add(name)
@@ -62,6 +64,8 @@ def aggregate(root,channel,experimental, *, release_context=None, report_only=Fa
     from scripts.platform.platform_package import validate
     from scripts.release.github import validate as windows_validate
     from scripts.release.channel import validate_prepared
+    if channel == 'stable' and os.environ.get('INCLUDE_WAYLAND','false').lower() != 'false':
+        raise ValueError('Stable uses unified Linux packages; dedicated Wayland aggregation forbidden')
     p=plan(channel,experimental);expected={e['id']:e for e in p['selected']};found={};folders={};errors=[]
     diagnostics={}
     for path in root.rglob('diagnostic.json'):
@@ -164,7 +168,7 @@ def aggregate(root,channel,experimental, *, release_context=None, report_only=Fa
                         staged.append((package,filename))
                         asset_infos[filename]=info
             stage_assets(staged,assets)
-            if os.environ.get('INCLUDE_WAYLAND') == 'true':
+            if channel == 'nightly' and os.environ.get('INCLUDE_WAYLAND') == 'true':
                 from scripts.platform.wayland import attach_assets
                 peers = {(i['variant'], i['architecture']): i for i in found.values() if i['platform'] == 'linux'}
                 report['wayland'] = attach_assets(ROOT / '.work/wayland-targets', assets, peers, channel)

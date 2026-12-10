@@ -12,6 +12,9 @@ BRIDGE_FILES = ['src/bridge_generated.rs', 'src/bridge_generated.io.rs',
 # Historical receipt schema remains valid for previously reviewed recipes.
 TRANSFORMS = ['flutter/lib/common.dart', 'flutter/pubspec.yaml']
 LOCKED_SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
+# Test-only successor; the production check still binds LOCKED_SOURCE.
+CI_STABLE_SOURCE = 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf'
+LOCKED_TRANSFORM_SOURCES = frozenset((LOCKED_SOURCE, CI_STABLE_SOURCE))
 LOCKED_HELPER_SHA256 = 'eac264ffd703f656c80e2aeddf3311c6fce6c4a553f63e3e77f98e3283bc32ee'
 LOCKED_DIFF = '.github/patches/flutter_3.44_pubspec.lock.diff'
 LOCKED_DIFF_BLOB = 'd6dd9f3d8c2ea1207619fad27cde992135dd08be'
@@ -24,7 +27,7 @@ LOCKED_TRANSFORMS = TRANSFORMS + [
 
 def transform_inputs(source_sha):
     """Exact-source inventory, independent of production recipe approval."""
-    return list(LOCKED_TRANSFORMS if source_sha == LOCKED_SOURCE else TRANSFORMS)
+    return list(LOCKED_TRANSFORMS if source_sha in LOCKED_TRANSFORM_SOURCES else TRANSFORMS)
 
 
 def source_sha(tree):
@@ -34,7 +37,7 @@ def source_sha(tree):
 
 def locked_inputs(tree, upstream_sha):
     """Validate both the helper and lock diff before running a new recipe."""
-    if upstream_sha != LOCKED_SOURCE:
+    if upstream_sha not in LOCKED_TRANSFORM_SOURCES:
         return
     if source_sha(tree) != upstream_sha or sha(Path(tree)/PATCH) != LOCKED_HELPER_SHA256:
         raise ValueError('ARM64 exact source/helper mismatch')
@@ -48,7 +51,7 @@ def receipt_inventory(receipt, upstream_sha):
     names = set(transform_inputs(upstream_sha) + BRIDGE_FILES)
     if set(receipt['before']) != names or set(receipt['after']) != names:
         raise ValueError('ARM transform inventory mismatch')
-    if upstream_sha == LOCKED_SOURCE:
+    if upstream_sha in LOCKED_TRANSFORM_SOURCES:
         if any(receipt['before'][name] == receipt['after'][name]
                for name in LOCKED_TRANSFORMS):
             raise ValueError('ARM64 incomplete locked transformation')

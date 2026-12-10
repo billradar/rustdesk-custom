@@ -22,12 +22,26 @@ class MatrixTests(unittest.TestCase):
         self.assertFalse(any(e['platform'] in ('android','ios','web') and e['variant']=='sos' for e in stable['selected']))
         stable_ids={e['id'] for e in stable['selected']}
         self.assertEqual(len(stable_ids),len(stable['selected']))
+        self.assertEqual(len(stable_ids),15)
+        self.assertTrue(all(e['variant'] in ('standard','sos') and not e.get('build_flavor')
+                            for e in qualification.entries()))
+        self.assertEqual({e['id'] for e in stable['selected'] if e['platform']=='linux'},
+                         {f'linux-{arch}-{variant}' for arch in ('x86_64','aarch64')
+                          for variant in ('standard','sos')})
         self.assertEqual(stable_ids, {e['id'] for e in qualification.plan('nightly')['selected']})
+    def test_stable_rejects_dedicated_wayland_fan_in(self):
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, INCLUDE_WAYLAND='true'):
+            with self.assertRaisesRegex(ValueError,'dedicated Wayland aggregation forbidden'):
+                qualification.aggregate(Path(td),'stable',False)
+        from scripts.platform import wayland
+        self.assertEqual(len(wayland.policy()['targets']),4)
+
     def test_duplicate_forbidden_and_false_promotion_block(self):
         good=json.loads((ROOT/'metadata/platform/matrix.json').read_text())
-        for edit in ('duplicate','android-sos','fake-supported','experimental-required'):
+        for edit in ('duplicate','android-sos','fake-supported','experimental-required','dedicated-flavor'):
             d=json.loads(json.dumps(good));e=d['entries'][4]
             if edit=='duplicate':d['entries'].append(d['entries'][0])
+            if edit=='dedicated-flavor':e['build_flavor']='unattended-wayland'
             if edit=='android-sos':e.update(platform='android',variant='sos')
             if edit=='fake-supported':e.update(support_status='SUPPORTED',evidence_run=None)
             if edit=='experimental-required':e.update(support_status='EXPERIMENTAL',required=True)
@@ -322,7 +336,7 @@ class ParallelGateTests(unittest.TestCase):
         self.assertEqual(tag['draft']['needs'],'aggregate')
         self.assertNotIn('release',tag)
         self.assertNotIn('publish-existing',tag)
-        self.assertEqual(tag['aggregate']['needs'],['resolve','draft-preflight','windows-build','platforms-build','android-build','android-sign','wayland-build'])
+        self.assertEqual(tag['aggregate']['needs'],['resolve','draft-preflight','windows-build','platforms-build','android-build','android-sign'])
         for name in ('draft',):
             self.assertIn("github.ref == 'refs/heads/main'",tag[name]['if'])
         self.assertIn('build_needed',tag['aggregate']['outputs'])

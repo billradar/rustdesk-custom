@@ -1,0 +1,247 @@
+{
+  "schema": "stable-155-native-recipe-review-v1",
+  "upstream_repository": "rustdesk/rustdesk",
+  "upstream_version": "1.5.5",
+  "upstream_sha": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf",
+  "official_release": {
+    "id": 473646319,
+    "tag_name": "1.5.5",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-08T11:40:02Z",
+    "html_url": "https://github.com/rustdesk/rustdesk/releases/tag/1.5.5"
+  },
+  "official_tag": {
+    "ref": "refs/tags/1.5.5",
+    "object": {
+      "type": "commit",
+      "sha": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf"
+    }
+  },
+  "hbb_common_sha": "4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae",
+  "patchset": "v4",
+  "patch_revision": 2,
+  "patch_hashes": {
+    "common": "7cd6ac399f1c3e5b68bedd730c7b0dd541d5bfa10b0fe549cf0ae95b6fd81eea",
+    "sos": "076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813"
+  },
+  "common_signature": "f52672c4f2739dac6cd7881d8678e4eba3a604294dfdb721274d656cdde179d4",
+  "platform_signatures": {
+    "linux": "ec1318d8e03b9964ccaebceb09f28b73704f6e310bea2f669658116cc81ef1bb",
+    "windows": "7a835f1b6d13ac7027ebe0c06196be9f6e0cbdc6a3e582c6aba6430a580dd0f0",
+    "android": "65d6d514d7015d298c16b458fd8b5d561371c53fd2e9a5b54fbc6ec9719a00e2",
+    "macos": "0b56823564f7e75506fe9db8aa406e6e111dd363731c4eb08a2a5f5348b0f4d5"
+  },
+  "evidence": {
+    "repository": "billradar/rustdesk-custom",
+    "custom_head_sha": "744650883b63eb40d6245e3ed572cbc89a50835c",
+    "base_sha": "de4fd4bc4b43fb8f2ae41e9b08c01cc92db53611",
+    "pull_request": 291,
+    "run_id": 48357028053,
+    "run_attempt": 2,
+    "workflow": ".github/workflows/build-validation.yml",
+    "conclusion": "success",
+    "job_counts": {
+      "success": 29,
+      "skipped": 3
+    },
+    "aggregates": {
+      "base": {
+        "attempt": 2,
+        "targets": 13,
+        "job_id": 148728316517,
+        "artifact": {
+          "id": 16342737581,
+          "name": "formal-v4-dry-run-48357028053-attempt-2",
+          "digest": "sha256:509801441ec10c01d2b86e99ed7b4199ba5287bd8f0fc13fa664c2ea5b332077",
+          "size_in_bytes": 2906
+        }
+      },
+      "windows_arm64": {
+        "attempt": 1,
+        "targets": 2,
+        "job_id": 148696616072,
+        "artifact": {
+          "id": 16312904420,
+          "name": "supplemental-windows-arm64-48357028053-attempt-1",
+          "digest": "sha256:d0721ae123e3cbbda6b1b8024c946cb126c69946924426aa78049d491fa3fec0",
+          "size_in_bytes": 1103
+        }
+      }
+    },
+    "targets": {
+      "windows-x86_64-standard": {
+        "runner": "windows-2022",
+        "required": true,
+        "report": {
+          "id": 16314109925,
+          "name": "v4-fixture-windows-x86_64-standard-report",
+          "digest": "sha256:162723d4b3c6b2b55c61672a2b01354c2f1be4cd5ca321dfca8448162220219f",
+          "size_in_bytes": 792
+        }
+      },
+      "windows-x86_64-sos": {
+        "runner": "windows-2022",
+        "required": true,
+        "report": {
+          "id": 16314438825,
+          "name": "v4-fixture-windows-x86_64-sos-report",
+          "digest": "sha256:b51e8fc5115d154335ace4052d26712c94553c035ea940a24073e44adc951c81",
+          "size_in_bytes": 789
+        }
+      },
+      "windows-aarch64-standard": {
+        "runner": "windows-11-arm",
+        "required": false,
+        "report": {
+          "id": 16315177475,
+          "name": "supplemental-windows-arm64-standard-report",
+          "digest": "sha256:88af448da6bfd6f8b8cdef7e0e7786c611165b0c80b60a7a01b7341d9f091af6",
+          "size_in_bytes": 59219
+        }
+      },
+      "windows-aarch64-sos": {
+        "runner": "windows-11-arm",
+        "required": false,
+        "report": {
+          "id": 16315317449,
+          "name": "supplemental-windows-arm64-sos-report",
+          "digest": "sha256:c1c34ba83be509fd1d8ffcefd18c913f4d48eb83cbbfd6583f84eacdd29ce7e0",
+          "size_in_bytes": 59243
+        }
+      },
+      "linux-x86_64-standard": {
+        "runner": "ubuntu-22.04",
+        "required": true,
+        "report": {
+          "id": 16314953917,
+          "name": "v4-linux-deb-rpm-x86_64-standard-smoke-report",
+          "digest": "sha256:d6626bba9bbe034d9ce359c25022e98ce254a39b802c7f91c767189135b77c3a",
+          "size_in_bytes": 1056
+        }
+      },
+      "linux-x86_64-sos": {
+        "runner": "ubuntu-22.04",
+        "required": true,
+        "report": {
+          "id": 16318040176,
+          "name": "v4-linux-deb-rpm-x86_64-sos-smoke-report",
+          "digest": "sha256:c6d0c12a7ddec2e8fb9d23e9e433e7ddd056cf32b69ed9fa60236637870689f0",
+          "size_in_bytes": 1053
+        }
+      },
+      "linux-aarch64-standard": {
+        "runner": "ubuntu-22.04-arm",
+        "required": true,
+        "report": {
+          "id": 16316267753,
+          "name": "v4-linux-deb-rpm-aarch64-standard-smoke-report",
+          "digest": "sha256:45e106fa989f322bf3335c026cc2b92fc3f5bd5e08a3dbc10c55c4ec6f7b6b41",
+          "size_in_bytes": 1056
+        }
+      },
+      "linux-aarch64-sos": {
+        "runner": "ubuntu-22.04-arm",
+        "required": true,
+        "report": {
+          "id": 16322677331,
+          "name": "v4-linux-deb-rpm-aarch64-sos-smoke-report",
+          "digest": "sha256:114d460bb506383eb9e1498e114e0136245bb8ee433e7fbe1d92184708888ce0",
+          "size_in_bytes": 1054
+        }
+      },
+      "macos-x86_64-standard": {
+        "runner": "macos-26-intel",
+        "required": true,
+        "report": {
+          "id": 16318477162,
+          "name": "v4-fixture-macos-x86_64-standard-report",
+          "digest": "sha256:7a8b58a6e20ef66c4272251c9b6e0c8cdb5c1ae8ddf83e63e77b48cc693fc8a9",
+          "size_in_bytes": 732
+        }
+      },
+      "macos-x86_64-sos": {
+        "runner": "macos-26-intel",
+        "required": true,
+        "report": {
+          "id": 16318560860,
+          "name": "v4-fixture-macos-x86_64-sos-report",
+          "digest": "sha256:ad26c07c8109a60118899a4b539eb7f754603075d7499b04441e40d9c0ba82ca",
+          "size_in_bytes": 728
+        }
+      },
+      "macos-aarch64-standard": {
+        "runner": "macos-26",
+        "required": true,
+        "report": {
+          "id": 16316895585,
+          "name": "v4-fixture-macos-aarch64-standard-report",
+          "digest": "sha256:50514a8113bac6066dea422a0a0d9eae47c469e1c7e62043e22d81729a408ac7",
+          "size_in_bytes": 785
+        }
+      },
+      "macos-aarch64-sos": {
+        "runner": "macos-26",
+        "required": true,
+        "report": {
+          "id": 16342272924,
+          "name": "v4-fixture-macos-aarch64-sos-report",
+          "digest": "sha256:b937aec3b54ff9492a9f06f4da702a9d3d737ee87c1f47769bddd7a232541c01",
+          "size_in_bytes": 781
+        }
+      },
+      "android-aarch64-standard": {
+        "runner": "ubuntu-24.04",
+        "required": true,
+        "report": {
+          "id": 16314567461,
+          "name": "v4-fixture-android-aarch64-standard-report",
+          "digest": "sha256:e4dc52d96b2fb586d5491f775894f77edaf16de19975b2548268b1e77a2ecff5",
+          "size_in_bytes": 727
+        }
+      },
+      "android-armv7-standard": {
+        "runner": "ubuntu-24.04",
+        "required": true,
+        "report": {
+          "id": 16315928134,
+          "name": "v4-fixture-android-armv7-standard-report",
+          "digest": "sha256:ed3da10909315bcfb43a4cd23153589eddf26464ed598ea03ed427dfc5f2c0b7",
+          "size_in_bytes": 727
+        }
+      },
+      "android-x86_64-standard": {
+        "runner": "ubuntu-24.04",
+        "required": true,
+        "report": {
+          "id": 16315320553,
+          "name": "v4-fixture-android-x86_64-standard-report",
+          "digest": "sha256:086cb64c9370a48f8d3a5845e2cb3680a5fa70553a1cf65c6ebd459fd03b0a10",
+          "size_in_bytes": 727
+        }
+      }
+    },
+    "mac_receipts": {
+      "standard": {
+        "id": 16312243440,
+        "name": "v4-formal-mac-arm64-standard-receipt",
+        "digest": "sha256:9290fa0cc7fd41ae79dffe279e95fd7f1b70defc8c3b9167ef95e4e22de1d27b",
+        "size_in_bytes": 59306
+      },
+      "sos": {
+        "id": 16338468176,
+        "name": "v4-formal-mac-arm64-sos-receipt",
+        "digest": "sha256:4ef48cd0096e73edee3b6cc8fd1680f143d946095b6ea723b8ddcecbcda7c0da",
+        "size_in_bytes": 59332
+      }
+    }
+  },
+  "evidence_scope": "GITHUB_REPORTED_ARCHIVE_DIGESTS_AND_SUCCESSFUL_AGGREGATE_JOBS",
+  "configuration": "TEST ONLY",
+  "stable_allowed": false,
+  "release_eligible": false,
+  "production_configuration": "NOT_TESTED",
+  "production_signing": "NOT_TESTED",
+  "runtime_ui": "NOT_TESTED",
+  "real_remote_session": "NOT_TESTED"
+}

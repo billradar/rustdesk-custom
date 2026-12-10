@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reviewed DRM recipes and same-run four-target qualification for Tag/Nightly parents."""
+"""Legacy split DRM recipes; current Stable builds use unified Linux packages."""
 import argparse
 import hashlib
 import json
@@ -24,7 +24,10 @@ def policy():
             or p.get('package_name') != 'rustdesk-unattended-wayland'
             or p.get('asset_naming') != 'rustdesk-unattended-wayland-{variant}-{version}-{arch}.deb'):
         raise ValueError('PACKAGE: unreviewed Wayland package identity')
-    rows = json.loads((ROOT/'metadata/platform/matrix.json').read_text())['entries']
+    legacy = json.loads((ROOT/'metadata/platform/legacy-wayland-targets.json').read_text())
+    if legacy.get('schema') != 'legacy-wayland-targets-v1':
+        raise ValueError('ARCH: unknown legacy Wayland target schema')
+    rows = legacy['entries']
     p['targets'] = [dict(t, runtime=t['real_remote_session_validation'], status=t['support_status']) for t in rows if t['id'] in p['target_ids']]
     expected = {(v, a) for v in ('standard', 'sos') for a in ('x86_64', 'aarch64')}
     actual = {(t['source_variant'], t['arch']) for t in p['targets']}

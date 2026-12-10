@@ -376,4 +376,43 @@ class MacWorkflowContract(unittest.TestCase):
             self.assertTrue(any('Workaround' in s for s in scripts))
 
 
+    def test_locked_native_build_covers_both_exact_candidates(self):
+        from scripts.build import formal_validation as formal
+        from scripts.platform import platform_adapter
+        from unittest.mock import patch
+        import os
+        import runpy
+        job={'steps':[{'name':'Build rustdesk','run':'flutter build macos --release'}]}
+        for upstream in (formal.CANDIDATE, formal.STABLE_CANDIDATE):
+            with self.subTest(upstream=upstream), tempfile.TemporaryDirectory() as tmp:
+                tree=Path(tmp)
+                lock=tree/'flutter/pubspec.lock'
+                lock.parent.mkdir()
+                lock.write_bytes(b'locked')
+                profile={'candidate_source_sha':upstream,'official_matrix':{},'tools':{},'rust':'1.81'}
+                def run(args, **kwargs):
+                    if args[0]=='/fake/flutter':
+                        self.assertEqual(args,['/fake/flutter','pub','get','--enforce-lockfile'])
+                        self.assertEqual(kwargs['cwd'],lock.parent)
+                    else:
+                        wrapper=Path(kwargs['env']['PATH'].split(os.pathsep)[0])/'flutter'
+                        self.assertIn('build macos --no-pub',wrapper.read_text())
+                with patch.object(platform_adapter,'check',return_value=(profile,job)), \
+                     patch('sys.argv',['platform_commands.py',str(tree),'macos','aarch64','build']), \
+                     patch('shutil.which',return_value='/fake/flutter'), \
+                     patch('subprocess.run',side_effect=run) as command:
+                    runpy.run_path(str(ROOT/'scripts/platform/platform_commands.py'),run_name='__main__')
+                    self.assertEqual(command.call_count,2)
+                self.assertEqual(lock.read_bytes(),b'locked')
+                def drift(args, **kwargs):
+                    if args[0]!='/fake/flutter':
+                        lock.write_bytes(b'unexpected')
+                with patch.object(platform_adapter,'check',return_value=(profile,job)), \
+                     patch('sys.argv',['platform_commands.py',str(tree),'macos','aarch64','build']), \
+                     patch('shutil.which',return_value='/fake/flutter'), \
+                     patch('subprocess.run',side_effect=drift):
+                    with self.assertRaisesRegex(ValueError,'Locked Flutter build changed'):
+                        runpy.run_path(str(ROOT/'scripts/platform/platform_commands.py'),run_name='__main__')
+
+
 if __name__=='__main__':unittest.main()

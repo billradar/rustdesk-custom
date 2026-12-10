@@ -30,6 +30,67 @@ concurrency:
   cancel-in-progress: ${{ inputs.automation_source != 'upstream-stable-router' }}
 
 jobs:
+  stable-155-patch-probe:
+    name: Apply v4.2 to official Stable 1.5.5 (${{ matrix.variant }}, no release)
+    if: github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, sos]
+    permissions:
+      contents: read
+    env:
+      UPSTREAM_EXPECTED_SHA: c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
+      BUILD_CHANNEL: ci
+      PATCHSET: v4
+      VARIANT: ${{ matrix.variant }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - name: Validate pinned candidate remains CI-only
+      run: |
+        python3 - <<'PY'
+        import os
+        from scripts.upstream import patchsets
+        sha = os.environ['UPSTREAM_EXPECTED_SHA']
+        profile = patchsets.require_selection('1.5.5', 'v4', channel='ci', source_sha=sha)
+        assert profile['source_match'] and profile['compatibility_test_only'] and not profile['stable_allowed']
+        assert patchsets.verify('v4')['revision'] == 2
+        PY
+    - name: Fetch exact official release source and submodules
+      run: bash scripts/source/prepare.sh 1.5.5 .work/stable-155-probe
+    - name: Install reviewed workflow parser
+      run: python3 -m pip install -r requirements.txt
+    - name: Reuse reviewed 1.5.4 recipe and calculate 1.5.5 interface signatures
+      if: matrix.variant == 'standard'
+      run: python3 -m scripts.validation.stable_155_delta review .work/stable-155-probe .work/stable-155-interface.json
+    - name: Verify historical native evidence and current exact Stable recipes
+      if: matrix.variant == 'standard'
+      run: |
+        python3 -m scripts.build.stable_recipe_review_contract
+        python3 -m scripts.build.stable_recipe_review .work/stable-155-probe --output .work/stable-155-recipe-review.json
+    - name: Check and apply all variant patches sequentially
+      run: bash scripts/source/apply_patches.sh .work/stable-155-probe "$VARIANT"
+    - name: Record applied source and submodule diff checks
+      run: |
+        git -C .work/stable-155-probe diff --check
+        git -C .work/stable-155-probe/libs/hbb_common diff --check
+        printf '%s\n' 'Stable 1.5.5 patch application only: PASS (no build or release authority)'
+    - name: Exercise reviewed Flutter 3.44 transforms on patched variant
+      run: python3 -m scripts.validation.stable_155_delta transform .work/stable-155-probe .work/stable-155-transform.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: stable-155-delta-${{ matrix.variant }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: |
+          .work/stable-155-interface.json
+          .work/stable-155-recipe-review.json
+          .work/stable-155-transform.json
+        if-no-files-found: warn
+        retention-days: 14
   nightly-v4-candidate:
     name: Nightly v4 candidate compatibility (no publication)
     if: github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository
@@ -369,7 +430,9 @@ jobs:
           echo "Exact SHA v4 Candidate source validation: PASS; no build or release permitted"
 
   historical-linux-interface:
-    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL'
+    # The 1.5.5 migration already tests the exact unified recipe in its delta
+    # probe and full native matrix; do not replay the obsolete split DRM audit.
+    if: github.event_name == 'pull_request' && needs.classify.outputs.change_class == 'FUNCTIONAL' && !(github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)
     needs: classify
     name: Inspect official source and Linux DRM policy (no approval)
     runs-on: ubuntu-22.04

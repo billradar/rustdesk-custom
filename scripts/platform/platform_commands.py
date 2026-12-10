@@ -3,7 +3,7 @@
 import os,shutil,subprocess,sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from scripts.build.formal_validation import CANDIDATE
+from scripts.build.formal_validation import CANDIDATE_VERSIONS
 from scripts.platform.platform_adapter import check,render
 root,platform,arch,phase=sys.argv[1:];root=Path(root).resolve();profile,job=check(root,platform,arch)
 names={('macos','setup'):['Install build runtime','Install NASM','Patch flutter','Workaround for flutter issue'],('macos','build'):['Build rustdesk'],('android','deps'):['Install vcpkg dependencies'],('android','native'):['Build rustdesk lib'],('android','package'):['Build rustdesk']}
@@ -34,7 +34,7 @@ flutter() {
   args=['bash','-euo','pipefail','-c','RUSTDESK_MAVEN_FALLBACK_SCRIPT="$1"\n'+bash_wrapper+script,'android-package',str(script_path)]
  else:
   args=['bash','-euo','pipefail','-c',script]
- if (platform,arch,phase)==('macos','aarch64','build') and profile.get('candidate_source_sha')==CANDIDATE:
+ if (platform,arch,phase)==('macos','aarch64','build') and profile.get('candidate_source_sha') in CANDIDATE_VERSIONS:
   # Resolve the reviewed Flutter 3.44 lock once. The implicit pub get in
   # flutter build can rewrite the lockfile covered by the Mac receipt.
   flutter=shutil.which('flutter')
@@ -58,5 +58,7 @@ exec "$RUSTDESK_LOCKED_FLUTTER" "$@"
    wrapper.chmod(0o755)
    env=dict(os.environ,PATH=directory+os.pathsep+os.environ['PATH'],RUSTDESK_LOCKED_FLUTTER=flutter)
    subprocess.run(args,cwd=root,env=env,check=True)
+  if lock.read_bytes()!=expected_lock:
+   raise ValueError('Locked Flutter build changed flutter/pubspec.lock')
  else:
   subprocess.run(args,cwd=root,check=True)
