@@ -1,0 +1,36 @@
+name: CIF isolated source snapshot
+'on':
+  push:
+    branches: [automation/cif-source-bootstrap]
+    paths: ['.github/workflows/cif-bootstrap-export.yml']
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    if: github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/automation/cif-source-bootstrap'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 8a77e1802fea4001927b341309dd8985cae79e13
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Export only the exact public main Git history
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "8a77e1802fea4001927b341309dd8985cae79e13"
+          git branch cif-main-snapshot "8a77e1802fea4001927b341309dd8985cae79e13"
+          git bundle create "$RUNNER_TEMP/cif-main.bundle" refs/heads/cif-main-snapshot
+          git bundle verify "$RUNNER_TEMP/cif-main.bundle"
+          cd "$RUNNER_TEMP"
+          sha256sum cif-main.bundle > cif-main.bundle.sha256
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: cif-main-source-8a77e180
+          path: |
+            ${{ runner.temp }}/cif-main.bundle
+            ${{ runner.temp }}/cif-main.bundle.sha256
+          if-no-files-found: error
+          retention-days: 1
