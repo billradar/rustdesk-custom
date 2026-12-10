@@ -1,0 +1,38 @@
+name: CIF A isolated dry-run acceptance dispatcher
+on:
+  push:
+    branches: [acceptance/cif-a-dryrun-dispatch]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    if: github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/acceptance/cif-a-dryrun-dispatch'
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check immutable test ref and dispatch only credential-free formal dry-runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=billradar/rustdesk-custom
+          ref=acceptance/cif-a-base
+          source=51f94394ce61e1f3d26229565c326b2862cbdd1f
+          expected=75e72a801c022598bde8066f7170e06a079f94de
+          actual=$(gh api "repos/$repo/branches/$ref" --jq .commit.sha)
+          test "$actual" = "$expected"
+          # Do not contend with an existing Stable/Nightly run or dispatch twice.
+          for wf in tag.yml nightly.yml; do
+            gh api --paginate "repos/$repo/actions/workflows/$wf/runs?per_page=100" --jq '.workflow_runs[] | select(.status != "completed" or .head_branch == "acceptance/cif-a-base") | .id' > /tmp/active
+            if test -s /tmp/active; then
+              echo "Existing release pipeline or acceptance run; refusing dispatch: $wf"
+              cat /tmp/active
+              exit 1
+            fi
+          done
+          gh api --method POST "repos/$repo/actions/workflows/tag.yml/dispatches" -f ref="$ref" -f 'inputs[release_mode]=dry-run' -f "inputs[formal_source_sha]=$source" -f 'inputs[force_retry]=false'
+          echo "Stable formal dry-run dispatch accepted"
+          gh api --method POST "repos/$repo/actions/workflows/nightly.yml/dispatches" -f ref="$ref" -f 'inputs[release_mode]=dry-run' -f "inputs[formal_source_sha]=$source" -f 'inputs[include_wayland]=false' -f 'inputs[force_retry]=false'
+          echo "Nightly formal dry-run dispatch accepted"
