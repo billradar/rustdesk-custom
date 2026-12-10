@@ -67,6 +67,11 @@ jobs:
     - name: Reuse reviewed 1.5.4 recipe and calculate 1.5.5 interface signatures
       if: matrix.variant == 'standard'
       run: python3 -m scripts.validation.stable_155_delta review .work/stable-155-probe .work/stable-155-interface.json
+    - name: Verify historical native evidence and current exact Stable recipes
+      if: matrix.variant == 'standard'
+      run: |
+        python3 -m scripts.build.stable_recipe_review_contract
+        python3 -m scripts.build.stable_recipe_review .work/stable-155-probe --output .work/stable-155-recipe-review.json
     - name: Check and apply all variant patches sequentially
       run: bash scripts/source/apply_patches.sh .work/stable-155-probe "$VARIANT"
     - name: Record applied source and submodule diff checks
@@ -82,6 +87,7 @@ jobs:
         name: stable-155-delta-${{ matrix.variant }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
         path: |
           .work/stable-155-interface.json
+          .work/stable-155-recipe-review.json
           .work/stable-155-transform.json
         if-no-files-found: warn
         retention-days: 14
