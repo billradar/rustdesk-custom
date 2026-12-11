@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/build/linux.sh'
@@ -12,8 +13,14 @@ SCRIPT = ROOT / 'scripts/build/linux.sh'
 class LinuxCoreContracts(unittest.TestCase):
     def invoke(self, **changes):
         with tempfile.TemporaryDirectory() as td:
-            env = os.environ.copy()
+            # The probe is a synthetic worker, not the calling hosted job. In
+            # particular, a main-push formal worker must not lend its context
+            # to a test that intentionally exercises a forbidden legacy push.
+            env = {key: os.environ[key] for key in
+                   ('PATH', 'HOME', 'SYSTEMROOT', 'TMPDIR', 'LANG', 'LC_ALL')
+                   if key in os.environ}
             env.update({
+                'PYTHONPATH': str(ROOT),
                 'PLATFORM_ARCH': 'x86_64',
                 'VARIANT': 'standard',
                 'PREPARED_SOURCE_DIR': str(Path(td) / 'source'),
@@ -24,6 +31,9 @@ class LinuxCoreContracts(unittest.TestCase):
                 'GITHUB_ACTIONS': 'true',
                 'GITHUB_EVENT_NAME': 'pull_request',
                 'GITHUB_RUN_ID': '123',
+                'GITHUB_REPOSITORY': 'billradar/rustdesk-custom',
+                'GITHUB_WORKFLOW_REF': '',
+                'FORMAL_VALIDATION': 'false',
             })
             env.update(changes)
             return subprocess.run(['bash', str(SCRIPT)], cwd=ROOT, env=env,
@@ -46,6 +56,38 @@ class LinuxCoreContracts(unittest.TestCase):
                 result = self.invoke(**values)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('CI Linux probe context forbidden', result.stdout)
+
+    def test_inherited_formal_context_does_not_authorize_legacy_push(self):
+        with patch.dict(os.environ, {
+            'FORMAL_VALIDATION': 'true',
+            'GITHUB_REPOSITORY': 'billradar/rustdesk-custom',
+            'GITHUB_WORKFLOW_REF': 'billradar/rustdesk-custom/.github/workflows/ci.yml@refs/heads/main',
+            'GITHUB_EVENT_NAME': 'push',
+        }):
+            for mode in ('CI_TEST', 'CI_PACKAGE_TEST'):
+                with self.subTest(mode=mode):
+                    result = self.invoke(BUILD_CONFIGURATION=mode, GITHUB_EVENT_NAME='push')
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('CI Linux probe context forbidden', result.stdout)
+
+    def test_formal_main_push_and_schedule_require_isolated_source(self):
+        for event in ('push', 'schedule'):
+            context = dict(BUILD_CONFIGURATION='CI_PACKAGE_TEST',
+                           PLATFORM='linux', FORMAL_VALIDATION='true',
+                           GITHUB_EVENT_NAME=event,
+                           GITHUB_WORKFLOW_REF='billradar/rustdesk-custom/.github/workflows/ci.yml@refs/heads/main',
+                           UPSTREAM_EXPECTED_SHA='c8fcee54fa301850cbe22190e0c2dc38ba4f67bf')
+            with self.subTest(event=event):
+                result = self.invoke(**context)
+                self.assertNotEqual(result.returncode, 0)
+                # Entry is permitted; an arbitrary source still fails closed.
+                self.assertIn('CI source must be the isolated staging tree', result.stdout)
+                for invalid in ({'FORMAL_VALIDATION': 'false'},
+                                {'GITHUB_WORKFLOW_REF': 'billradar/rustdesk-custom/.github/workflows/ci.yml@refs/heads/development'},
+                                {'GITHUB_WORKFLOW_REF': 'billradar/rustdesk-custom/.github/workflows/tag.yml@refs/heads/main'}):
+                    denied = self.invoke(**dict(context, **invalid))
+                    self.assertNotEqual(denied.returncode, 0)
+                    self.assertIn('CI Linux probe context forbidden', denied.stdout)
 
     def test_unsupported_mode_rejected(self):
         result = self.invoke(BUILD_CONFIGURATION='UNREVIEWED')
