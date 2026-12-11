@@ -18,7 +18,7 @@ from scripts.upstream import patchsets
 
 
 CALLERS = {'stable': 'tag.yml', 'nightly': 'nightly.yml'}
-RECIPE_FILES = ('scripts/ci/release_dryrun.py', 'scripts/ci/release_execution.py',
+RECIPE_FILES = ('scripts/ci/release_dryrun.py', 'scripts/ci/release_execution.py', 'scripts/ci/release_completion.py',
                 '.github/workflows/release-execution.yml', 'scripts/release/stable_lock.py',
                 'scripts/release/channel.py', 'scripts/release/nightly.py',
                 'scripts/release/main_route_handoff.py', 'scripts/release/qualification.py',

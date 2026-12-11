@@ -59,6 +59,14 @@ def verify_plan(plan, metadata, custom_sha):
     return partition(metadata, ids)
 
 
+# Explicit, same-repository stack edges; never admit arbitrary non-main PRs.
+STACK_EDGES = {
+    ('stack/cif-release-completion', 'refactor/cif-unified-dryrun'),
+    ('stack/cif-evidence-admission', 'stack/cif-release-completion'),
+    ('stack/cif-retire-validation', 'stack/cif-evidence-admission'),
+}
+
+
 def cif_context(env, event):
     """Restrict an eventual new CI-only candidate path to its explicit caller.
 
@@ -79,8 +87,12 @@ def cif_context(env, event):
         try:
             pr=event['pull_request']; n=event['number']
             return (type(n) is int and n>0 and ref==f'refs/pull/{n}/merge'
-                    and pr['head']['repo']['full_name']==repo and pr['base']['ref']=='main'
-                    and pr['head']['ref']==env.get('GITHUB_HEAD_REF'))
+                    and pr['head']['repo']['full_name']==repo
+                    and pr['head']['ref']==env.get('GITHUB_HEAD_REF')
+                    and (pr['base']['ref']=='main' or
+                         ((pr['head']['ref'], pr['base']['ref']) in STACK_EDGES
+                          and pr['base']['repo']['full_name']==repo
+                          and env.get('GITHUB_BASE_REF')==pr['base']['ref'])))
         except (KeyError,TypeError):
             return False
     if kind in ('schedule','push'):

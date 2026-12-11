@@ -50,4 +50,17 @@ class NativeScopeTests(unittest.TestCase):
             e={**env,'GITHUB_EVENT_NAME':name,'GITHUB_REF':ref,'GITHUB_WORKFLOW_REF':f'{repo}/.github/workflows/ci.yml@{ref}'}
             self.assertEqual(cif_context(e,{}),expected)
             if name=='workflow_dispatch':self.assertFalse(cif_context(e,{'inputs':{'automation_source':'upstream-stable-router'}}))
+    def test_explicit_same_repo_stack_only(self):
+        from scripts.ci.native_scope import STACK_EDGES
+        repo='billradar/rustdesk-custom';ref='refs/pull/8/merge'
+        for head,base in STACK_EDGES:
+            env=dict(GITHUB_ACTIONS='true',GITHUB_REPOSITORY=repo,GITHUB_REF=ref,GITHUB_WORKFLOW_REF=f'{repo}/.github/workflows/ci.yml@{ref}',BUILD_CHANNEL='ci',BUILD_CONFIGURATION='TEST ONLY',PATCHSET='v4',GITHUB_EVENT_NAME='pull_request',GITHUB_HEAD_REF=head,GITHUB_BASE_REF=base)
+            event={'number':8,'pull_request':{'head':{'repo':{'full_name':repo},'ref':head},'base':{'repo':{'full_name':repo},'ref':base}}}
+            self.assertTrue(cif_context(env,event))
+            for change in ({'GITHUB_BASE_REF':'other'},{'BUILD_CHANNEL':'stable'},{'BUILD_CONFIGURATION':'PRODUCTION'},{'GITHUB_HEAD_REF':'random'}):
+                self.assertFalse(cif_context(dict(env,**change),event))
+            foreign=copy.deepcopy(event);foreign['pull_request']['base']['repo']['full_name']='fork/repo'
+            self.assertFalse(cif_context(env,foreign))
+            foreign=copy.deepcopy(event);foreign['pull_request']['base']['ref']='unreviewed'
+            self.assertFalse(cif_context(dict(env,GITHUB_BASE_REF='unreviewed'),foreign))
 if __name__=='__main__':unittest.main()

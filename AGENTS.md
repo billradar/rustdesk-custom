@@ -84,6 +84,8 @@ Ordinary PR validation is orchestrated by `ci.yml` and `scripts/ci/` from `metad
 
 The local PR B candidate adds explicit native-only dispatch through `dry-run-manual.yml` and isolated non-main Stable/Nightly Formal calls. All use the reviewed exact CIF candidate and full matrix, bind caller purpose in the plan, and cannot satisfy the full CIF gate or production release admission. Never renew historical approvals to make a test green. Ordinary Stable/Nightly dry-run invokes the shared `scripts/ci/release_dryrun.py` plan check inside the read-only resolve job, before dedup and native workers. Its `drf-release-plan-v1` artifact is a configuration plan only, never a build or release receipt. Ordinary CD dry-run and draft still own credential-bearing production configuration; do not pass these secrets to DRF. The shared read-only `release-execution.yml` entry must succeed before ordinary source preparation: validate exact same-run selectors before downloads and recompute the complete plan for dry-run; draft accepts no dry-run planning evidence and retains existing main/preflight/release gates.
 
+Ordinary CD dry-run completion is recorded only after the existing full package qualification using `scripts/ci/release_completion.py`. Its metadata receipt binds the exact same-run plan, package and manifest digests to the qualification inventory; no producer-attempt attestation, cross-run reuse, or production eligibility is granted. Only the explicitly reviewed same-repository stack edges may run non-main CI-only native fixtures.
+
 ## 3. Repository map: where to look first
 
 | Path | What it owns | Start here when... |

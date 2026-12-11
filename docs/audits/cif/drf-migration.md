@@ -39,3 +39,5 @@ The two ordinary channel workflows now call `release-execution.yml` before prepa
 ### Completion checkpoint
 
 CI-only workers now collect per-target completion records after existing package checks and before fixture cleanup. Linux observes the host plus exact built image ID, not effective compiler versions inside Docker. Optional host probes fail to null; no version is inferred from pins. Same-run aggregate and CIF receipt bind target coverage and actual producing attempt; failed/missing or wrong-source/target evidence is rejected. Full provenance, production CD receipts, cross-run authorization and hosted observation validation remain outstanding.
+
+Stack 1: ordinary CD completion now records the post-qualification metadata receipt, verifies package and manifest digests against existing aggregate evidence, and supports explicitly allowlisted same-repository stack edges for CI-only native validation. No new native build is triggered by receipt generation. Actual Stable/Nightly dry-run acceptance and complete effective toolchain/producer-attempt provenance remain outstanding. Cross-run and production reuse stay disabled.
