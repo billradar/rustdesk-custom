@@ -57,6 +57,28 @@ def keys(tree, platform, arch, host, host_arch, vcpkg):
     return cargo, native
 
 
+def gradle_key(tree):
+    """Portable dependency downloads only, never Gradle scripts or transforms.
+
+    Use the reviewed project dependency configuration, not target ABI or a
+    hand-maintained Gradle/SDK version list. Gradle still resolves dependencies.
+    """
+    root = tree/'flutter/android'
+    if not root.is_dir() or root.is_symlink():
+        return ''
+    names = ['flutter/pubspec.lock']
+    for path in root.rglob('*'):
+        if path.is_symlink():
+            continue
+        if path.is_file() and (path.name.endswith(('.gradle','.gradle.kts','.lockfile'))
+                or path.name in ('gradle.properties','gradle-wrapper.properties','libs.versions.toml','verification-metadata.xml')):
+            if path.resolve().is_relative_to(root.resolve()):
+                names.append(path.relative_to(tree).as_posix())
+    if len(names)==1:
+        return ''
+    return 'bfp-ci-gradle-downloads-v1-Linux-X64-'+hash_inputs(tree,sorted(names))
+
+
 def binary_sources(directory):
     path = str(directory.resolve())
     if any(c in path for c in ',;\r\n'):
@@ -128,6 +150,16 @@ def main():
         # vcpkg owns ABI matching; a miss always compiles dependencies normally.
         with open(env['GITHUB_ENV'], 'a', encoding='utf-8') as out:
             out.write('VCPKG_BINARY_SOURCES='+binary_sources(directory)+'\n')
+    gradle = ''
+    if platform == 'android':
+        home = Path.home().resolve()
+        gradle_home = Path(env.get('GRADLE_USER_HOME') or home/'.gradle').resolve()
+        directory = gradle_home/'caches/modules-2/files-2.1'
+        if gradle_home.is_relative_to(home) and directory.resolve()==directory:
+            gradle = gradle_key(tree)
+            if gradle:
+                write_output('gradle_path', str(directory))
+    write_output('gradle_key', gradle)
     write_output('cargo_key', cargo)
     write_output('vcpkg_key', native)
 
