@@ -32,9 +32,17 @@ def canonical_matrix():
 
 def workflow_plan(metadata, paths, *, event, custom_sha, run_id, attempt, head_ref='',
                   base_ref='', same_repo=False, automation_source='manual',
-                  full_validation=True, upstream_ref='', force=False, stack=None):
+                  full_validation=True, upstream_ref='', force=False, stack=None, branch_ci=None):
     policy=read(POLICY)
+    if branch_ci is not None:
+        if stack is not None or type(branch_ci.get('inherit_full')) is not bool:
+            raise ValueError('invalid branch scheduling context')
+        force = force or branch_ci['inherit_full']
+        if paths is not None:
+            paths = sorted(set(paths) | set(branch_ci['pending_paths']))
     p=plan(metadata,paths,event=event,custom_sha=custom_sha,force=force or bool(stack))
+    if branch_ci is not None:
+        p['branch_ci']=branch_ci
     if type(run_id) is not int or run_id<1 or type(attempt) is not int or attempt<1:
         raise ValueError('invalid run identity')
     # Keep exact-main compatibility after a reviewed platform-local merge.
@@ -126,6 +134,8 @@ def gate(p,needs,*,custom_sha,run_id,attempt,stack=None):
     verify_identity(p,custom_sha=custom_sha,run_id=run_id,attempt=attempt)
     if 'purpose' in p or 'entry_kind' in p:
         raise ValueError('CIF native-only plan cannot satisfy CIF Required Gate')
+    if p.get('branch_ci',{}).get('inherit_full') and p['validation_mode']!='FULL':
+        raise ValueError('CIF unfinished FULL cannot downgrade')
     if p['validation_mode']=='NONE':
         raise ValueError('CIF deferred plan has no validation authority')
     if p.get('stack') != stack:
@@ -153,7 +163,8 @@ def gate(p,needs,*,custom_sha,run_id,attempt,stack=None):
                 run_attempt=attempt,level=p['level'],validation_mode=p['validation_mode'],plan_digest=p['plan_digest'],
                 target_ids=sorted(r['id'] for r in p['targets']),release_eligible=False,
                 **({'drf_evidence_digest':drf_digest} if drf_digest else {}),
-                **({'stack':stack} if stack is not None else {}))
+                **({'stack':stack} if stack is not None else {}),
+                **({'branch_ci':p['branch_ci']} if 'branch_ci' in p else {}))
 
 
 def write_output(key,value):
@@ -172,14 +183,21 @@ def main():
         stack=live()
         if stack:
             base=stack['root_sha']
-        p=workflow_plan(canonical_matrix(),changed_paths(base,head,event),event=event,**identity,stack=stack,
+        from scripts.ci.branch_ci import live as branch_live, verify_current
+        branch_ci=None if stack else branch_live()
+        verify_current(branch_ci, stack=stack)
+        p=workflow_plan(canonical_matrix(),changed_paths(base,head,event),event=event,**identity,stack=stack,branch_ci=branch_ci,
                         head_ref=env.get('GITHUB_HEAD_REF',''),base_ref=env.get('GITHUB_BASE_REF',''),
                         same_repo=env.get('CIF_SAME_REPO')=='true',automation_source=env.get('CIF_AUTOMATION_SOURCE','manual'),
                         full_validation=env.get('CIF_FULL_VALIDATION')=='true',upstream_ref=env.get('CIF_UPSTREAM_REF',''),force=env.get('FORCE_REBUILD')=='true')
         write_output('validation_mode',p['validation_mode']);write_output('plan',p);write_output('change_class','DEFERRED' if p['level']=='DEFERRED' else ('DOCS_ONLY' if p['level']=='L0' else 'FUNCTIONAL'));write_output('docs_only','true' if p['level']=='L0' else 'false')
     else:
         from scripts.ci.stack_ci import live
-        p=gate(json.loads(env['CIF_PLAN']),json.loads(env['CIF_NEEDS']),**identity,stack=live())
+        from scripts.ci.branch_ci import verify_current
+        plan_data=json.loads(env['CIF_PLAN'])
+        stack=live()
+        verify_current(plan_data.get('branch_ci'), stack=stack)
+        p=gate(plan_data,json.loads(env['CIF_NEEDS']),**identity,stack=stack)
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(p,indent=2,sort_keys=True)+'\n')
     print(json.dumps(p,indent=2,sort_keys=True))

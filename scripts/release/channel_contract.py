@@ -390,9 +390,9 @@ class ChannelPolicyTests(unittest.TestCase):
         concurrency=ci['concurrency']
         self.assertIn("inputs.automation_source == 'upstream-stable-router'",concurrency['group'])
         self.assertIn("'action-created-ci'",concurrency['group'])
-        self.assertIn("format('cif-pr-{0}', github.event.pull_request.number)",concurrency['group'])
-        self.assertEqual(concurrency['cancel-in-progress'],"${{ github.event_name == 'pull_request' }}")
-        self.assertIn("format('cif-snapshot-{0}', github.sha)",concurrency['group'])
+        self.assertIn("format('cif-branch-{0}-{1}', github.event.pull_request.head.repo.full_name, github.head_ref)",concurrency['group'])
+        self.assertIn("!(github.event_name == 'workflow_dispatch'",concurrency['cancel-in-progress'])
+        self.assertIn("format('cif-branch-{0}-{1}', github.repository, github.ref_name)",concurrency['group'])
         self.assertIn('workflow_dispatch',ci['on'])
         self.assertIn('automation_source',ci['on']['workflow_dispatch']['inputs'])
         self.assertNotIn('qualification_mode',ci['on']['workflow_dispatch']['inputs'])

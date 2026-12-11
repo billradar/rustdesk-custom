@@ -28,10 +28,12 @@ class Tests(unittest.TestCase):
     def test_force(self): self.assertEqual(self.p(['README.md'],force=True)['level'],'L3')
     def test_determinism(self): self.assertEqual(self.p(['README.md','scripts/build/linux.sh']),self.p(['scripts/build/linux.sh','README.md']))
     def test_concurrency(self):
-        self.assertEqual(concurrency('pull_request','a/b',pr_number=2),('cif-pr-a/b-2',True))
-        self.assertNotEqual(concurrency('pull_request','a/b',pr_number=2),concurrency('pull_request','a/b',pr_number=3))
-        self.assertNotEqual(concurrency('workflow_dispatch','a/b',run_id=2),concurrency('workflow_dispatch','a/b',run_id=3))
-        self.assertFalse(concurrency('schedule','a/b',run_id=2)[1])
+        for event in ('pull_request','push','workflow_dispatch','schedule'):
+            self.assertEqual(concurrency(event,'a/b',branch='topic'),('cif-branch-a/b-topic',True))
+        self.assertNotEqual(concurrency('pull_request','a/b',branch='topic'),concurrency('pull_request','a/b',branch='other'))
+        self.assertNotEqual(concurrency('pull_request','a/b',branch='topic'),concurrency('pull_request','fork/b',branch='topic'))
+        self.assertEqual(concurrency('workflow_dispatch','a/b',branch='main',router=True),('action-created-ci',False))
+        self.assertFalse(concurrency('workflow_dispatch','a/b',branch='main',upstream_ref='1.5.3',custom_sha=SHA)[1])
     def test_gate(self):
         p=self.p(['scripts/build/windows.sh']); args=dict(custom_sha=SHA,run_id=5,run_attempt=1)
         receipts=[dict(job=j,result='success',plan_digest=p['plan_digest'],**args) for j in p['required']]

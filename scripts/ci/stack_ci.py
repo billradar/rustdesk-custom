@@ -22,6 +22,7 @@ BRANCHES = (
     'stack/cif-retire-validation',
     'stack/cif-bfp-linux',
     'stack/cif-tip-ci',
+    'stack/cif-branch-ci',
 )
 EDGES = set(zip(BRANCHES, ('main', *BRANCHES[:-1])))
 ACTIVE = {'queued', 'in_progress', 'pending', 'waiting', 'requested'}

@@ -8,7 +8,7 @@ from scripts.ci.planner import digest
 REPO={'full_name':s.REPO}
 IDENTITY=dict(custom_sha='a'*40,run_id=7,attempt=1)
 
-def chain(count=6):
+def chain(count=len(s.BRANCHES)):
     rows=[]
     for i,branch in enumerate(s.BRANCHES[:count]):
         rows.append(dict(number=298+i,state='open',draft=True,
@@ -32,10 +32,10 @@ class StackTests(unittest.TestCase):
         for paths,mode in [(['README.md'],'NORMAL'),(['scripts/build/linux.sh'],'NORMAL'),(None,'FULL')]:
             p=self.plan(paths);self.assertEqual(p['validation_mode'],mode)
             self.assertTrue(p['jobs']['fast'])
-        for i in range(6):
+        for i in range(len(s.BRANCHES)):
             snap=snapshot(chain(),i);p=self.plan(['README.md'],stack=snap)
-            self.assertEqual(p['validation_mode'],'FULL' if i==5 else 'NONE')
-            if i<5:
+            self.assertEqual(p['validation_mode'],'FULL' if i==len(s.BRANCHES)-1 else 'NONE')
+            if i<len(s.BRANCHES)-1:
                 self.assertEqual(p['required'],['classify']);self.assertEqual(p['targets'],[])
                 with self.assertRaisesRegex(ValueError,'deferred'):gate(p,{},stack=snap,**IDENTITY)
             else:self.assertEqual(len(p['targets']),15)
