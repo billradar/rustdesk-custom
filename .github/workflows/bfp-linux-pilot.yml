@@ -1,0 +1,151 @@
+name: BFP Linux paired dependency-image pilot (CI only)
+'on':
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+        default: c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
+      arch:
+        type: choice
+        required: true
+        default: x86_64
+        options: [x86_64, aarch64]
+      mode:
+        type: choice
+        required: true
+        default: paired
+        options: [paired, fresh]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bfp-linux-pilot-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      runner: ${{ steps.plan.outputs.runner }}
+      source_sha: ${{ steps.plan.outputs.source_sha }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - id: plan
+      run: python3 -m scripts.ci.bfp_linux plan
+  prepare:
+    needs: plan
+    uses: ./.github/workflows/prepare-source.yml
+    with:
+      formal_validation: true
+      upstream_ref: ${{ needs.plan.outputs.source_sha }}
+      upstream_sha: ${{ needs.plan.outputs.source_sha }}
+      patchset: v4
+      channel: ci
+  paired:
+    needs: [plan, prepare]
+    runs-on: ${{ needs.plan.outputs.runner }}
+    timeout-minutes: 240
+    env:
+      PYTHONPATH: .
+      BFP_LINUX_PILOT: 'true'
+      BFP_PLAN: ${{ needs.plan.outputs.plan }}
+      PATCHSET: v4
+      BUILD_CHANNEL: ci
+      BUILD_CONFIGURATION: CI_PACKAGE_TEST
+      FORMAL_VALIDATION: 'true'
+      PLATFORM: linux
+      PLATFORM_ARCH: ${{ inputs.arch }}
+      UPSTREAM_EXPECTED_SHA: ${{ needs.plan.outputs.source_sha }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      VCPKG_ROOT: /opt/artifacts/vcpkg
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - name: Validate explicit isolated pilot plan and prerequisites
+      run: |
+        set -euo pipefail
+        python3 -m pip install -r requirements.txt
+        python3 -m scripts.ci.bfp_linux verify-worker
+        python3 -m scripts.build.linux_ci_contract
+        sudo rm -rf /opt/ghc /usr/local/lib/android /usr/share/dotnet
+        sudo apt-get update -y
+        sudo apt-get install -y --no-install-recommends build-essential clang cmake libclang-dev libssl-dev pkg-config libunwind-dev libgtk-3-dev libx11-dev libxfixes-dev libxi-dev libxtst-dev libxdo-dev libpulse-dev libasound2-dev libva-dev libdrm-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev protobuf-compiler nasm ninja-build libdbus-1-dev
+    - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+      with:
+        toolchain: '1.75.0'
+        targets: ${{ inputs.arch }}-unknown-linux-gnu
+        components: rustfmt
+    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      with:
+        name: ${{ needs.prepare.outputs.standard_artifact }}
+        path: .work/bfp/standard-bundle
+    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      with:
+        name: ${{ needs.prepare.outputs.sos_artifact }}
+        path: .work/bfp/sos-bundle
+    - name: Resolve reviewed Standard source and immutable tool pins
+      id: profile
+      env:
+        VARIANT: standard
+        EXPECTED_RUNNER: ${{ needs.plan.outputs.runner }}
+      run: |
+        set -euo pipefail
+        source scripts/validation/test_config.sh
+        python3 scripts/source/prepared_source.py unpack --bundle .work/bfp/standard-bundle --destination .work/native --variant standard --sha "$UPSTREAM_EXPECTED_SHA" --patchset v4 --formal-validation
+        python3 scripts/source/verify_source.py .work/native/source standard --automation
+        python3 scripts/platform/platform_adapter.py .work/native/source --platform linux --arch "$PLATFORM_ARCH" --channel ci --linux-scripts .work/bfp/reviewed-recipe --output .work/bfp/standard-profile.json
+        python3 - <<'PY'
+        import json,os
+        p=json.load(open('.work/bfp/standard-profile.json'))
+        assert p['runner']==os.environ['EXPECTED_RUNNER'] and p['ci_candidate_only'] is True and p['release_eligible'] is False
+        assert p['stable_allowed'] is False and p['candidate_source_sha']==os.environ['UPSTREAM_EXPECTED_SHA']
+        assert p['platform_review_status']=='CI_CANDIDATE_NOT_RELEASE_APPROVED'
+        from pathlib import Path
+        from scripts.platform import unified_drm
+        assert unified_drm.enabled(p['candidate_source_sha'])
+        unified_drm.verify_rendered_recipe(Path('.work/bfp/reviewed-recipe/build.sh').read_text())
+        PY
+        bash -n .work/bfp/reviewed-recipe/build.sh
+    - name: Official ARM64 vcpkg CMake prerequisite
+      if: inputs.arch == 'aarch64'
+      env:
+        CMAKE_VERSION: ${{ steps.profile.outputs.cmake }}
+      run: test -n "$CMAKE_VERSION" && python3 -m pip install "cmake==$CMAKE_VERSION"
+    - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+      with:
+        vcpkgDirectory: /opt/artifacts/vcpkg
+        vcpkgGitCommitId: ${{ steps.profile.outputs.vcpkg }}
+        doNotCache: true
+    - name: Compile both variants independently using optional local image sharing
+      env:
+        EXPECTED_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+      run: bash scripts/build/bfp_linux_pair.sh
+    - name: Require both real package reports and image measurements
+      if: always() && !cancelled()
+      run: python3 -m scripts.ci.bfp_linux summary
+    - name: Delete all fictional source, packages and variant dependency directories
+      if: always()
+      run: |
+        sudo rm -rf -- .work/native .work/bfp/standard .work/bfp/sos .work/bfp/standard-bundle .work/bfp/sos-bundle
+    - name: Retain metadata only (no installable packages)
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: bfp-linux-pilot-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: |
+          .work/bfp/standard-report.json
+          .work/bfp/sos-report.json
+          .work/bfp/standard-image.json
+          .work/bfp/sos-image.json
+          .work/bfp/standard-timing.json
+          .work/bfp/sos-timing.json
+          .work/bfp/pilot-result.json
+        if-no-files-found: warn
+        retention-days: 7

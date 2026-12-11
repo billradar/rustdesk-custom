@@ -86,6 +86,8 @@ The local PR B candidate adds explicit native-only dispatch through `dry-run-man
 
 Ordinary CD dry-run completion is recorded only after the existing full package qualification using `scripts/ci/release_completion.py`. Its metadata receipt binds the exact same-run plan, package and manifest digests to the qualification inventory; no producer-attempt attestation, cross-run reuse, or production eligibility is granted. Only the explicitly reviewed same-repository stack edges may run non-main CI-only native fixtures.
 
+The optional `bfp-linux-pilot.yml` manual CI-only trial compares fresh versus paired dependency images using two independent Linux variant builds on one hosted runner. Share only the pinned local install image; never share variant workspaces, native artifacts, mutable vcpkg state or production credentials. Keep all 15 normal targets and their gates unchanged. Trial evidence cannot authorize a release, build skip or cross-run reuse. Require both real package reports and compare hosted cost/elapsed-time results before rollout (#289).
+
 ## 3. Repository map: where to look first
 
 | Path | What it owns | Start here when... |

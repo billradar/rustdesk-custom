@@ -64,6 +64,7 @@ STACK_EDGES = {
     ('stack/cif-release-completion', 'refactor/cif-unified-dryrun'),
     ('stack/cif-evidence-admission', 'stack/cif-release-completion'),
     ('stack/cif-retire-validation', 'stack/cif-evidence-admission'),
+    ('stack/cif-bfp-linux', 'stack/cif-retire-validation'),
 }
 
 
@@ -81,7 +82,8 @@ def cif_context(env, event):
         return False
     if env.get('GITHUB_WORKFLOW_REF') != f'{repo}/.github/workflows/ci.yml@{ref}':
         from scripts.ci.dryrun_entry import dispatch_kind
-        return dispatch_kind(env, event) is not None
+        from scripts.ci.bfp_linux import context as bfp_context
+        return dispatch_kind(env, event) is not None or bfp_context(env, event)
     kind = env.get('GITHUB_EVENT_NAME')
     if kind=='pull_request':
         try:

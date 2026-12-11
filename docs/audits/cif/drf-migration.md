@@ -47,3 +47,7 @@ The BRF workflow's separate `drf-observe` job reads trusted-main successful-run 
 
 ### Retirement candidate (stack 3)
 Current workflow call-site inventory contains exactly four direct callers of `dry-run.yml`: CIF, standalone manual, Stable Formal and Nightly Formal. The compatibility forwarder is deleted in this candidate; the shared Linux fixture worker, historical record and immutable approval interpretation remain unchanged. A mandatory explicit plan replaces the legacy no-plan fallback and conditional evidence capture. A regression contract enumerates live workflow callers and rejects a missing plan. Hosted migration/dispatch acceptance is still required before merge; no release or cross-run authority is introduced.
+
+### BFP measurement candidate (stack 4)
+
+The Linux trial exercises the existing native build core twice on one hosted runner with either separate uncached install-image builds or a single exact-image pool. `scripts/ci/bfp_linux.py` binds the real image ID and base/recipe identity, and requires both independent package receipts; the two variants must have distinct prepared manifests. No variant-native or cross-run artifact reuse, no CI/CD matrix reduction, and no release authority. This is a local implementation checkpoint, not evidence of savings. Real cold/warm and independent-versus-paired runner measurements, complete effective SDK identity, variant-only recovery and later Windows/macOS rollout remain open (#289).
