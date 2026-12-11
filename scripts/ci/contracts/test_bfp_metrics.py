@@ -6,14 +6,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 import zipfile
 import yaml
 
 from scripts.ci import bfp_linux as pilot, bfp_metrics as m
 from scripts.ci.planner import ROOT
 import test_bfp_linux as fixtures
-from test_bfp_linux import context, IMAGE_ID
+from test_bfp_linux import context
 
 
 class ComparisonTests(unittest.TestCase):
@@ -39,20 +38,30 @@ class ComparisonTests(unittest.TestCase):
             for field in ('custom_sha','upstream_sha','runner','arch'):
                 bad=copy.deepcopy(p);bad[0]['plan'][field]='other'
                 with self.assertRaisesRegex(ValueError,'drift'):m.compare(f,bad)
-            for field in ('dependency_inventory_sha256','build_recipe_sha256'):
-                bad=copy.deepcopy(p);bad[0]['images'][1][field]='0'*64
-                with self.assertRaisesRegex(ValueError,'drift'):m.compare(f,bad)
+            bad=copy.deepcopy(p);bad[0]['images'][1]['build_recipe_sha256']='0'*64
+            with self.assertRaisesRegex(ValueError,'drift'):m.compare(f,bad)
             bad=copy.deepcopy(p);bad[0]['environments'][0]['image_version']=None
-            with self.assertRaisesRegex(ValueError,'missing host'):m.compare(f,bad)
+            notes=m.compare(f,bad)['environment_observations']
+            self.assertIn('host',notes['observed_drift']);self.assertTrue(notes['host_observation_incomplete'])
             bad=copy.deepcopy(p);bad[0]['plan']['run_id']=42
             with self.assertRaisesRegex(ValueError,'distinct'):m.compare(f,bad)
 
-    def test_actual_package_fingerprint_is_order_independent(self):
-        with patch('subprocess.check_output',side_effect=[b'foo\t1\nbar\t2\n',b'bar\t2\nfoo\t1\n',b'foo\t2\nbar\t2\n']) as cmd:
-            a=pilot.package_inventory(IMAGE_ID);b=pilot.package_inventory(IMAGE_ID);c=pilot.package_inventory(IMAGE_ID)
-            self.assertEqual(a,b);self.assertNotEqual(a,c)
-            self.assertIn('none',cmd.call_args.args[0]);self.assertIn('dpkg-query',cmd.call_args.args[0])
-        with patch('subprocess.check_output',return_value=b'bad row\n'),self.assertRaises(ValueError):pilot.package_inventory(IMAGE_ID)
+    def test_rolling_environment_drift_is_diagnostic_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp);f=self.fixture(d/'f','fresh',42);p=self.fixture(d/'p','paired',43)
+            for e in p[0]['environments']:
+                e['image_version']='2026.12.12';e['tools']['cmake']='4.0.0';e['tools']['rustc']=None
+            for i in p[0]['images']:
+                i['key']['base_id']='sha256:'+'e'*64
+                i['key']['base_ref']='amd64/ubuntu@sha256:'+'e'*64
+            result=m.compare(f,p);notes=result['environment_observations']
+            self.assertEqual(notes['observed_drift'],['host','base'])
+            self.assertTrue(notes['host_observation_incomplete'])
+            self.assertFalse(notes['dependency_inventory_required'])
+            self.assertEqual(notes['interpretation'],'DESCRIPTIVE_ONLY')
+            self.assertFalse(result['rollout_authorized'])
+            self.assertFalse(result['cross_run_reusable'])
+            self.assertTrue(all(i.get('dependency_inventory_sha256') is None for i in f[0]['images']))
 
     def test_job_metrics_count_parallel_time_separately(self):
         def job(id,name,start,end,conclusion='success'):

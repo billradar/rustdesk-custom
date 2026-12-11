@@ -111,17 +111,6 @@ def select(pool, key, mode, variant):
     return pool['image_id']
 
 
-def package_inventory(image_id):
-    """Fingerprint installed Debian package versions, not mutable image tags."""
-    require(IMAGE.fullmatch(image_id), 'invalid image identity')
-    raw=subprocess.check_output(['docker','run','--rm','--network','none','--entrypoint','dpkg-query',
-        image_id,'-W','-f=${binary:Package}\t${Version}\n'], timeout=60)
-    require(0<len(raw)<=4*1024*1024, 'invalid dependency inventory size')
-    rows=raw.decode('utf-8').splitlines()
-    require(all(re.fullmatch(r'[^\s]+\t[^\s]+',r) for r in rows) and len(rows)==len(set(rows)), 'invalid package inventory')
-    return digest(sorted(rows))
-
-
 def prepare_image(recipe):
     p=worker_plan(); variant=os.environ['VARIANT']; require(variant in ('standard','sos'),'bad variant')
     require(recipe.resolve()==(ROOT/'.work/linux-recipe').resolve(), 'unexpected recipe path')
@@ -161,13 +150,12 @@ def prepare_image(recipe):
         check_image(inspect(image_id),p['arch'],image_id)
         if variant=='standard':
             pool_path.write_text(json.dumps(dict(schema='bfp-linux-local-image-v1',producer='standard',key=key,key_digest=digest(key),image_id=image_id))+'\n')
-    inventory=package_inventory(image_id)
     tag=f"rustdesk-build-{p['arch']}-{variant}-{p['run_id']}"
     subprocess.run(['docker','tag',image_id,tag],check=True)
     check_image(inspect(tag),p['arch'],image_id)
     report_path.write_text(json.dumps(dict(schema='bfp-linux-image-observation-v1', key=key,key_digest=digest(key),
         variant=variant,image_id=image_id,reused=reused,seconds=round(time.monotonic()-started,3),
-        dependency_inventory_sha256=inventory,build_recipe_sha256=sha(recipe/'build.sh'),release_eligible=False),indent=2)+'\n')
+        build_recipe_sha256=sha(recipe/'build.sh'),release_eligible=False),indent=2)+'\n')
     print(image_id)
 
 
@@ -187,7 +175,8 @@ def summarize(p, directory):
                 and isinstance(image['image_id'],str) and IMAGE.fullmatch(image['image_id'])
                 and image['image_id']==c['tools']['docker_image'] and type(image['reused']) is bool
                 and type(image['seconds']) in (int,float) and math.isfinite(image['seconds']) and image['seconds']>=0
-                and all(isinstance(image.get(x),str) and HEX.fullmatch(image[x]) for x in ('dependency_inventory_sha256','build_recipe_sha256')), 'invalid image measurement')
+                and isinstance(image.get('build_recipe_sha256'),str) and HEX.fullmatch(image['build_recipe_sha256'])
+                and ('dependency_inventory_sha256' not in image or (isinstance(image['dependency_inventory_sha256'],str) and HEX.fullmatch(image['dependency_inventory_sha256']))), 'invalid image measurement')
         elapsed=json.loads((directory/(variant+'-timing.json')).read_text())
         require(type(elapsed) is int and elapsed>=0, 'invalid build duration')
         require(image['seconds']<=elapsed+1, 'image measurement exceeds inclusive build duration')

@@ -98,15 +98,30 @@ def identity(r):
     require(r.get('schema')=='bfp-linux-pilot-result-v2' and r.get('result')=='PASS'
         and all(r.get(k) is False for k in ('release_eligible','cross_run_reusable','build_skip_authorized')),'ineligible pilot receipt')
     require(len(images)==len(envs)==2 and [x['variant'] for x in images]==[x['variant'] for x in envs]==['standard','sos'],'invalid measurement coverage')
-    require(all(x.get('image_os') and x.get('image_version') and all(x['tools'].values()) for x in envs),'missing host identity')
-    dep=[{k:i[k] for k in ('variant','dependency_inventory_sha256','build_recipe_sha256')} | {k:i['key'][k] for k in ('base_ref','base_id','install_sha256','dockerfile_template_sha256')} for i in images]
-    return {k:p[k] for k in ('custom_sha','upstream_sha','arch','runner','targets')} | dict(dependencies=dep,host_observations=envs)
+    # Exact reviewed inputs and target architecture remain mandatory. Runtime
+    # versions are observations, not a second maintained approval database.
+    recipes=[{k:i[k] for k in ('variant','build_recipe_sha256')} | {k:i['key'][k] for k in ('install_sha256','dockerfile_template_sha256')} for i in images]
+    return {k:p[k] for k in ('custom_sha','upstream_sha','arch','runner','targets')} | dict(recipes=recipes)
+
+
+def observations(r):
+    return dict(host=r['environments'], base=[{k:i['key'][k] for k in ('base_ref','base_id')} for i in r['images']],
+                legacy_dependency_inventory=[i.get('dependency_inventory_sha256') for i in r['images']])
+
+
+def comparison_notes(f, p):
+    a,b=observations(f),observations(p)
+    drift=[k for k in ('host','base','legacy_dependency_inventory') if a[k]!=b[k]]
+    missing=any(not e.get('image_os') or not e.get('image_version') or any(v is None for v in e['tools'].values())
+                for r in (f,p) for e in r['environments'])
+    return dict(fresh=a,paired=b,observed_drift=drift,host_observation_incomplete=missing,
+                dependency_inventory_required=False, interpretation='DESCRIPTIVE_ONLY')
 
 
 def compare(fresh,paired):
     f,fj,fd=fresh; p,pj,pd=paired
     require(f['plan']['mode']=='fresh' and p['plan']['mode']=='paired' and f['plan']['run_id']!=p['plan']['run_id'],'distinct fresh and paired runs required')
-    common=identity(f);require(common==identity(p),'source, runner, tool or dependency drift; trials not comparable')
+    common=identity(f);require(common==identity(p),'source, target, runner label or reviewed recipe drift; trials not comparable')
     require(f['image_builds']==2 and p['image_builds']==1,'unexpected image reuse')
     def values(r,j):
         return dict(image_prepare_seconds=sum(i['seconds'] for i in r['images']),
@@ -114,11 +129,12 @@ def compare(fresh,paired):
     fv,pv=values(f,fj),values(p,pj)
     rows={k:dict(fresh_seconds=v,paired_seconds=pv[k],saved_seconds=round(v-pv[k],3),
         saved_percent=round(100*(v-pv[k])/v,2) if v else None) for k,v in fv.items()}
-    return dict(schema='bfp-linux-comparison-v1',result='OBSERVED',identity_digest=digest(common),identity=common,
+    return dict(schema='bfp-linux-comparison-v2',result='OBSERVED',identity_digest=digest(common),identity=common,
+        environment_observations=comparison_notes(f,p),
         fresh=dict(run_id=f['plan']['run_id'],attempt=f['plan']['run_attempt'],archive_digest=fd),
         paired=dict(run_id=p['plan']['run_id'],attempt=p['plan']['run_attempt'],archive_digest=pd),metrics=rows,
         samples_per_mode=1,billed_minutes=None,release_eligible=False,cross_run_reusable=False,build_skip_authorized=False,
-        rollout_authorized=False,limitations=['one observation per mode; no variance or causal claim','image preparation is included in variant build time','job duration is not actual billed minutes','host observations do not attest container compiler identity'])
+        rollout_authorized=False,limitations=['one observation per mode; no variance or causal claim','image preparation is included in variant build time','job duration is not actual billed minutes','host observations are optional diagnostics, not toolchain attestations','dependency versions are not pinned or fingerprinted by this comparison; environment drift may confound measured differences'])
 
 
 def main():
@@ -133,6 +149,9 @@ def main():
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
             out.write('## BFP Linux pilot comparison (seconds)\n\n| Metric | Fresh | Paired | Saved |\n|---|---:|---:|---:|\n')
             for k,v in result['metrics'].items():out.write(f"| {k} | {v['fresh_seconds']:.2f} | {v['paired_seconds']:.2f} | {v['saved_seconds']:.2f} |\n")
-            out.write('\nSingle observation only; not billed time, rollout, release or reuse authority.\n')
+            notes=result['environment_observations']
+            out.write('\nObserved environment drift: '+(', '.join(notes['observed_drift']) or 'none in available observations')+'.\n')
+            if notes['host_observation_incomplete']:out.write('Some host observations are unavailable.\n')
+            out.write('\nDescriptive measurements only; environment updates may confound differences. Not billed time, rollout, release or reuse authority.\n')
 
 if __name__=='__main__':main()
