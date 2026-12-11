@@ -34,6 +34,23 @@ class Tests(unittest.TestCase):
         self.assertNotEqual(concurrency('pull_request','a/b',branch='topic'),concurrency('pull_request','fork/b',branch='topic'))
         self.assertEqual(concurrency('workflow_dispatch','a/b',branch='main',router=True),('action-created-ci',False))
         self.assertFalse(concurrency('workflow_dispatch','a/b',branch='main',upstream_ref='1.5.3',custom_sha=SHA)[1])
+    def test_selected_stack_concurrency(self):
+        from scripts.ci.stack_ci import BRANCHES, EDGES, REPO
+        for branch, base in EDGES:
+            args=dict(branch=branch,stack_tip=branch,draft=True,base_ref=base,base_repository=REPO)
+            self.assertEqual(concurrency('pull_request',REPO,**args),('cif-stack-drf-tip',True))
+            for changes in ({'stack_tip':''},{'stack_tip':'other'},{'draft':False},{'base_ref':'wrong'},{'base_repository':'fork/repo'}):
+                self.assertEqual(concurrency('pull_request',REPO,**dict(args,**changes)),(f'cif-branch-{REPO}-{branch}',True))
+            self.assertNotEqual(concurrency('pull_request','fork/repo',**args)[0],'cif-stack-drf-tip')
+            self.assertNotEqual(concurrency('push',REPO,**args)[0],'cif-stack-drf-tip')
+        import re
+        import yaml
+        group=yaml.safe_load((Path(__file__).resolve().parents[3]/'.github/workflows/ci.yml').read_text())['concurrency']['group']
+        registered=json.loads(re.search(r"contains\(fromJSON\('([^']+)'\)",group).group(1))
+        self.assertEqual(set(registered),{f'{head}:{base}' for head,base in EDGES})
+        for clause in ("vars.CIF_STACK_TIP == github.head_ref", "github.event.pull_request.draft == true", "github.event.pull_request.head.repo.full_name == github.repository", "github.event.pull_request.base.repo.full_name == github.repository"):
+            self.assertIn(clause,group)
+        self.assertLess(group.index('cif-stack-drf-tip'),group.index("format('cif-branch-"))
     def test_gate(self):
         p=self.p(['scripts/build/windows.sh']); args=dict(custom_sha=SHA,run_id=5,run_attempt=1)
         receipts=[dict(job=j,result='success',plan_digest=p['plan_digest'],**args) for j in p['required']]
