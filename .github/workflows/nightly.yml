@@ -122,6 +122,21 @@ jobs:
         OFFICIAL_RUN_ID: ${{ inputs.official_run_id || '' }}
         UPSTREAM_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
       run: python3 scripts/release/nightly.py resolve
+    - name: Plan ordinary Release Dry-run without build credentials
+      if: inputs.release_mode == 'dry-run'
+      env:
+        DRF_EXPECTED_UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
+        DRF_EXPECTED_VERSION: ${{ steps.resolve.outputs.upstream_version }}
+        DRF_EXPECTED_PATCHSET: ${{ steps.resolve.outputs.patchset }}
+        DRF_EXPECTED_WAYLAND: ${{ steps.resolve.outputs.separate_wayland }}
+      run: python3 -m scripts.ci.release_dryrun --channel nightly --resolved .work/nightly-discovery.json --output .work/drf-release-plan.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: inputs.release_mode == 'dry-run'
+      with:
+        name: drf-release-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/drf-release-plan.json
+        if-no-files-found: error
+        retention-days: 14
     - id: dedup
       name: Skip an active or completed identical Nightly batch
       env:
