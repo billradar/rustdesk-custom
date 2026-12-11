@@ -29,7 +29,7 @@ class WorkflowTests(unittest.TestCase):
         marker=dict(release_eligible=False,upstream_sha=p['native_source']['sha'],custom_repository_sha=IDENTITY['custom_sha'],workflow_run=str(IDENTITY['run_id']))
         for key,rows in [('formal-summary',g['package']+g['linux']),('windows-arm64-summary',g['windows_arm64'])]:
             if rows:
-                needs[key]['outputs']['cif_evidence']=json.dumps(dict(target_ids=sorted(r['id'] for r in rows),formal_validation=marker,variants={r['variant']:('a' if r['variant']=='standard' else 'b')*64 for r in rows},report_sha256='c'*64))
+                needs[key]['outputs']['cif_evidence']=json.dumps(dict(target_ids=sorted(r['id'] for r in rows),formal_validation=marker,variants={r['variant']:('a' if r['variant']=='standard' else 'b')*64 for r in rows},report_sha256='c'*64,completions={r['id']:dict(sha256='d'*64,run_attempt=p['planning_attempt']) for r in rows}))
         return needs
 
     def test_yaml_gate_exact_dependency_set(self):
@@ -90,6 +90,14 @@ class WorkflowTests(unittest.TestCase):
         for field,val in [('target_ids',[]),('report_sha256','bad'),('variants',{'sos':'e'*64,'standard':'d'*64})]:
             bad=copy.deepcopy(n);r=json.loads(bad['windows-arm64-summary']['outputs']['cif_evidence']);r[field]=val;bad['windows-arm64-summary']['outputs']['cif_evidence']=json.dumps(r)
             with self.assertRaises(ValueError):native_gate(p,bad,**IDENTITY)
+        for change in ('missing','future','invalid_digest'):
+            bad=copy.deepcopy(n);r=json.loads(bad['formal-summary']['outputs']['cif_evidence'])
+            target=next(iter(r['completions']))
+            if change=='missing':del r['completions'][target]
+            elif change=='future':r['completions'][target]['run_attempt']=IDENTITY['attempt']+1
+            else:r['completions'][target]['sha256']='bad'
+            bad['formal-summary']['outputs']['cif_evidence']=json.dumps(r)
+            with self.assertRaises(ValueError):native_gate(p,bad,**IDENTITY)
         with self.assertRaises(ValueError):native_gate(p,n,**dict(IDENTITY,run_id=43))
 
     def test_drf_binds_configured_recipe_and_scope(self):
@@ -103,7 +111,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(i['patch_revision'],patchsets.verify('v4')['revision'])
                 self.assertEqual(i['mode'],'full' if paths is None else 'scoped')
                 self.assertEqual(set(i['targets']),set(e['target_ids']))
-                self.assertEqual(i['toolchain_observation'],'NOT_CAPTURED')
+                self.assertEqual(i['toolchain_observation'],'PARTIAL_WORKER_OBSERVATIONS')
                 self.assertFalse(e['cross_run_reusable']);self.assertFalse(e['production_reusable'])
                 for t in i['targets'].values():
                     self.assertEqual(t['configuration'],'CI_PACKAGE_TEST' if t['platform']=='linux' else 'TEST ONLY')

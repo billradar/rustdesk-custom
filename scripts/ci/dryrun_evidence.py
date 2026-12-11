@@ -1,7 +1,7 @@
 """DRF configured build identity for verified same-run CI-only receipts.
 
 This is deliberately NOT a cache key for production or cross-run reuse. The
-actual runner image and toolchain observations are not yet captured. A digest
+actual worker observations are partial and not a compiler attestation. A digest
 here binds reviewed inputs, not an assertion that package bytes were retained
 or independently downloaded from a historical run.
 """
@@ -34,7 +34,7 @@ def policy():
             and p.get('release_eligible') is False
             and p.get('configuration') == 'TEST ONLY'
             and p.get('linux_configuration') == 'CI_PACKAGE_TEST'
-            and p.get('toolchain_observation') == 'NOT_CAPTURED', 'unsupported policy')
+            and p.get('toolchain_observation') == 'PARTIAL_WORKER_OBSERVATIONS', 'unsupported policy')
     files = p.get('recipe_files')
     require(isinstance(files, list) and len(files) == len(set(files)) and files,
             'invalid recipe inventory')
@@ -116,10 +116,15 @@ def receipt(plan, native):
             and len(set(variants.values())) == len(variants), 'variant evidence incomplete or shared')
     require(set(reports) == expected_reports and all(sha256(x) for x in reports.values()),
             'aggregate evidence incomplete')
+    completions = native.get('completions', {})
+    require(set(completions) == set(ids) and all(isinstance(c,dict) and set(c)=={'sha256','run_attempt'}
+            and sha256(c['sha256']) and type(c['run_attempt']) is int
+            and plan['planning_attempt'] <= c['run_attempt'] <= native['run_attempt']
+            for c in completions.values()), 'completion coverage or attempt mismatch')
     return dict(schema='drf-ci-evidence-v1', identity=identity, identity_digest=digest(identity),
                 run_id=native['run_id'], run_attempt=native['run_attempt'], result='PASS',
                 variant_manifest_sha256=variants, aggregate_report_sha256=reports,
-                target_ids=ids, release_eligible=False, cross_run_reusable=False,
+                target_ids=ids, completions=completions, release_eligible=False, cross_run_reusable=False,
                 production_reusable=False)
 
 

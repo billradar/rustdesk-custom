@@ -9,7 +9,7 @@
   "release_reuse": false,
   "configuration": "TEST ONLY",
   "linux_configuration": "CI_PACKAGE_TEST",
-  "toolchain_observation": "NOT_CAPTURED",
+  "toolchain_observation": "PARTIAL_WORKER_OBSERVATIONS",
   "release_eligible": false,
   "recipe_files": [
     ".github/workflows/dry-run.yml",
@@ -27,6 +27,7 @@
     ".github/workflows/tag.yml",
     ".github/workflows/nightly.yml",
     "scripts/ci/dryrun_entry.py",
-    "scripts/ci/native_scope.py"
+    "scripts/ci/native_scope.py",
+    "scripts/ci/native_completion.py"
   ]
 }

@@ -106,6 +106,8 @@ def aggregate(reports,receipts, *, selected_targets=None):
             from scripts.build import macos_arm64
             macos_arm64.receipt_checks(receipt,manifest,manifest_sha,formal_validation=True)
         result[target]={'report_sha256':digest(path),'source_manifest_sha256':manifest_sha,'packages':packages}
+        if 'native_completion' in report:
+            result[target]['native_completion']=report['native_completion']
         if platform=='linux' and 'drm' in report:
             result[target]['drm']=report['drm']
     required_variants={'standard','sos'} if selected_targets is None else {t.rsplit('-',1)[1] for t in selected_targets}

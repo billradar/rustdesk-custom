@@ -8,6 +8,9 @@ name: Linux package validation (no publication)
       upstream_sha:
         type: string
         default: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      observe_completion:
+        type: boolean
+        default: false
       reuse_prepared:
         type: boolean
         default: false
@@ -200,6 +203,11 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/build/linux.sh
+      - name: Bind completed Linux package to actual worker and image observations
+        if: inputs.observe_completion
+        env:
+          PLATFORM_ARCH: ${{ matrix.arch }}
+        run: python3 -m scripts.ci.native_completion .work/native/package-report.json linux "$PLATFORM_ARCH" "$VARIANT"
       - name: Open verified Linux fixture in an isolated virtual display
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-linux-runtime' && github.event.pull_request.head.repo.full_name == github.repository && matrix.arch == 'x86_64' && matrix.variant == 'standard' }}
         run: |

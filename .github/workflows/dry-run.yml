@@ -335,6 +335,11 @@ jobs:
           else
             bash "scripts/build/$PLATFORM.sh"
           fi
+      - name: Bind completed package to actual worker observations
+        if: inputs.cif_plan != ''
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: python3 -m scripts.ci.native_completion .work/native/package-report.json "$PLATFORM" "$PLATFORM_ARCH" "$VARIANT"
       - name: Remove installable fixture packages and source from runner
         if: always()
         run: rm -rf -- .work/native/source .work/formal-bundle .work/native/mac-arm-bridge artifacts
@@ -354,6 +359,7 @@ jobs:
     uses: ./.github/workflows/build-validation-linux.yml
     with:
       reuse_prepared: true
+      observe_completion: ${{ inputs.cif_plan != '' }}
       matrix_json: ${{ needs.matrix-plan.outputs.linux }}
       upstream_sha: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
       prepared_standard: ${{ needs.formal-prepare.outputs.standard_artifact }}
@@ -535,6 +541,9 @@ jobs:
           export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")"
           bash "scripts/build/$VARIANT.sh" "$UPSTREAM_EXPECTED_SHA"
           python3 -m scripts.build.windows_arm64_fixture report .work/native/source
+      - name: Bind completed ARM64 package to actual worker observations
+        if: inputs.cif_plan != ''
+        run: python3 -m scripts.ci.native_completion .work/native/windows-arm64-report/report.json windows aarch64 "$VARIANT"
       - name: Remove installable test packages and scratch source
         if: always()
         run: rm -rf -- .work/native/source .work/native/arm-bridge .work/formal-bundle artifacts
