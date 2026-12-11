@@ -50,6 +50,15 @@ class NativeScopeTests(unittest.TestCase):
             e={**env,'GITHUB_EVENT_NAME':name,'GITHUB_REF':ref,'GITHUB_WORKFLOW_REF':f'{repo}/.github/workflows/ci.yml@{ref}'}
             self.assertEqual(cif_context(e,{}),expected)
             if name=='workflow_dispatch':self.assertFalse(cif_context(e,{'inputs':{'automation_source':'upstream-stable-router'}}))
+    def test_missing_plan_rejected_before_native_work(self):
+        import os
+        from unittest.mock import patch
+        from scripts.ci.native_scope import native_inputs
+        for value in ('','  '):
+            with patch.dict(os.environ,{'CIF_PLAN':value,'LEGACY_INCLUDE_LINUX':'true'},clear=True):
+                with self.assertRaisesRegex(ValueError,'explicit CIF/DRF plan required'):
+                    native_inputs()
+
     def test_explicit_same_repo_stack_only(self):
         from scripts.ci.native_scope import STACK_EDGES
         repo='billradar/rustdesk-custom';ref='refs/pull/8/merge'

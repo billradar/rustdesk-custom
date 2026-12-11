@@ -4,10 +4,7 @@ name: Unified Dry-run Core (no publication)
     inputs:
       cif_plan:
         type: string
-        default: ''
-      include_linux:
-        type: boolean
-        default: true
+        required: true
     outputs:
       cif_receipt:
         value: ${{ jobs.native-gate.outputs.receipt }}
@@ -37,7 +34,6 @@ jobs:
       - id: plan
         env:
           CIF_PLAN: ${{ inputs.cif_plan }}
-          LEGACY_INCLUDE_LINUX: ${{ inputs.include_linux }}
           BUILD_CHANNEL: ci
           BUILD_CONFIGURATION: 'TEST ONLY'
           PATCHSET: v4
@@ -47,18 +43,18 @@ jobs:
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
-      upstream_ref: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
-      upstream_sha: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      upstream_ref: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
+      upstream_sha: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
       channel: ci
-      isolate_artifacts: ${{ inputs.cif_plan != '' }}
+      isolate_artifacts: true
   formal-prepare:
     needs: matrix-plan
     name: Validate existing formal prepared-source pipeline (no production credentials)
     uses: ./.github/workflows/prepare-source.yml
     with:
       formal_validation: true
-      upstream_ref: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
-      upstream_sha: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      upstream_ref: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
+      upstream_sha: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
       patchset: v4
       channel: ci
   macos-arm64-bridge:
@@ -72,7 +68,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -172,9 +168,9 @@ jobs:
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
       FORMAL_VALIDATION: 'true'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
-      UPSTREAM_VERSION: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.version || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3')) }}
-      ARTIFACT_IDENTITY: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.version || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3')) }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
+      UPSTREAM_VERSION: ${{ fromJSON(inputs.cif_plan).native_source.version }}
+      ARTIFACT_IDENTITY: ${{ fromJSON(inputs.cif_plan).native_source.version }}
       PLATFORM: ${{ matrix.platform }}
       PLATFORM_ARCH: ${{ matrix.arch }}
       VARIANT: ${{ matrix.variant }}
@@ -336,7 +332,6 @@ jobs:
             bash "scripts/build/$PLATFORM.sh"
           fi
       - name: Bind completed package to actual worker observations
-        if: inputs.cif_plan != ''
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: python3 -m scripts.ci.native_completion .work/native/package-report.json "$PLATFORM" "$PLATFORM_ARCH" "$VARIANT"
@@ -359,14 +354,14 @@ jobs:
     uses: ./.github/workflows/build-validation-linux.yml
     with:
       reuse_prepared: true
-      observe_completion: ${{ inputs.cif_plan != '' }}
+      observe_completion: true
       matrix_json: ${{ needs.matrix-plan.outputs.linux }}
-      upstream_sha: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      upstream_sha: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
       prepared_standard: ${{ needs.formal-prepare.outputs.standard_artifact }}
       prepared_sos: ${{ needs.formal-prepare.outputs.sos_artifact }}
   formal-summary:
     name: Verify planned same-run base package reports (no release authority)
-    if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_base == 'true' && (inputs.cif_plan != '' || inputs.include_linux) }}
+    if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_base == 'true' }}
     needs: [matrix-plan, compatibility, formal-prepare, macos-arm64-bridge, package, linux]
     outputs:
       cif_evidence: ${{ steps.cif-evidence.outputs.evidence }}
@@ -379,7 +374,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
     steps:
       - name: Reject incomplete target execution
         env:
@@ -415,18 +410,14 @@ jobs:
           pattern: v4-formal-mac-arm64-*-receipt
           path: .work/formal-receipts
       - env:
-          CIF_MODE: ${{ inputs.cif_plan != '' }}
           TARGETS: ${{ needs.matrix-plan.outputs.base_targets }}
         run: |
-          args=()
-          [[ "$CIF_MODE" != true ]] || args+=(--selected-targets "$TARGETS")
-          python3 -m scripts.release.formal_entry aggregate --reports .work/formal-reports --receipts .work/formal-receipts --output .work/formal-dry-run.json "${args[@]}"
+          python3 -m scripts.release.formal_entry aggregate --reports .work/formal-reports --receipts .work/formal-receipts --output .work/formal-dry-run.json --selected-targets "$TARGETS"
       - id: cif-evidence
-        if: inputs.cif_plan != ''
         run: python3 -m scripts.ci.native_gate summary --kind base --report .work/formal-dry-run.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: ${{ inputs.cif_plan != '' && 'cif-native-base' || 'formal-v4-dry-run' }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          name: cif-native-base-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: .work/formal-dry-run.json
           if-no-files-found: error
           retention-days: 7
@@ -448,9 +439,9 @@ jobs:
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
       FORMAL_VALIDATION: 'true'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || '7c980dfa24fedfc700df196adfe2d6db1912a7d8') }}
-      UPSTREAM_VERSION: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.version || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || '1.5.4') }}
-      ARTIFACT_IDENTITY: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.version || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || '1.5.4') }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
+      UPSTREAM_VERSION: ${{ fromJSON(inputs.cif_plan).native_source.version }}
+      ARTIFACT_IDENTITY: ${{ fromJSON(inputs.cif_plan).native_source.version }}
       PLATFORM: windows
       PLATFORM_ARCH: aarch64
       WINDOWS_ARCH: aarch64
@@ -542,7 +533,6 @@ jobs:
           bash "scripts/build/$VARIANT.sh" "$UPSTREAM_EXPECTED_SHA"
           python3 -m scripts.build.windows_arm64_fixture report .work/native/source
       - name: Bind completed ARM64 package to actual worker observations
-        if: inputs.cif_plan != ''
         run: python3 -m scripts.ci.native_completion .work/native/windows-arm64-report/report.json windows aarch64 "$VARIANT"
       - name: Remove installable test packages and scratch source
         if: always()
@@ -565,7 +555,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || '7c980dfa24fedfc700df196adfe2d6db1912a7d8') }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
     steps:
       - name: Require planned native workers
         env:
@@ -592,7 +582,7 @@ jobs:
           retention-days: 7
 
   native-gate:
-    if: always() && inputs.cif_plan != ''
+    if: always()
     needs: [matrix-plan, compatibility, formal-prepare, macos-arm64-bridge, package, linux, formal-summary, windows-arm64-fixture, windows-arm64-summary]
     runs-on: ubuntu-22.04
     outputs:

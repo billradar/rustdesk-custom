@@ -113,20 +113,14 @@ def native_inputs():
     from scripts.ci.workflow import canonical_matrix, verify_identity, write_output
     metadata=canonical_matrix()
     raw=os.environ.get('CIF_PLAN','')
-    if raw:
-        p=json.loads(raw)
-        verify_identity(p,custom_sha=os.environ['GITHUB_SHA'],run_id=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
-        if not active_context():raise ValueError('not a verified CIF/DRF-only caller')
-        from scripts.ci.dryrun_entry import verify_caller_plan
-        verify_caller_plan(p, os.environ, json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()))
-        g=verify_plan(p,metadata,os.environ['GITHUB_SHA'])
-    else:
-        # Legacy formal dry-run callers retain their complete base scope.
-        ids=[r['id'] for r in enabled_targets(metadata)
-             if not (r['platform']=='windows' and r['arch']=='aarch64')
-             and (r['platform']!='linux' or os.environ.get('LEGACY_INCLUDE_LINUX')=='true')]
-        g=partition(metadata,ids)
-        g['need_bridge']=True
+    if not raw.strip():
+        raise ValueError('DRF: explicit CIF/DRF plan required')
+    p=json.loads(raw)
+    verify_identity(p,custom_sha=os.environ['GITHUB_SHA'],run_id=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
+    if not active_context():raise ValueError('not a verified CIF/DRF-only caller')
+    from scripts.ci.dryrun_entry import verify_caller_plan
+    verify_caller_plan(p, os.environ, json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()))
+    g=verify_plan(p,metadata,os.environ['GITHUB_SHA'])
     for name in ('package','linux','windows_arm64'):
         write_output(name,{'include':g[name]})
         write_output('has_'+name,'true' if g[name] else 'false')
