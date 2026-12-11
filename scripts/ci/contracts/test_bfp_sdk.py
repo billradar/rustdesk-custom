@@ -68,4 +68,10 @@ class SDKTests(unittest.TestCase):
             self.assertEqual(steps[fallback]['if'],"steps.bfp-sdk-install.outcome != 'success'")
             self.assertTrue(steps[install]['continue-on-error'])
         ndk=next(s for s in w['jobs']['package']['steps'] if s.get('id')=='ndk')
-        self.assertIn("vars.CIF_BFP_CACHE != 'off'",ndk['with']['local-cache'])
+        self.assertIs(ndk['with']['local-cache'],False)
+        steps=w['jobs']['package']['steps']
+        verify=next(s for s in steps if s.get('name')=='Verify Android NDK compiler interface')
+        self.assertLess(steps.index(ndk),steps.index(verify))
+        self.assertLess(steps.index(verify),next(i for i,s in enumerate(steps) if s.get('uses','').startswith('lukka/run-vcpkg@')))
+        self.assertIn('steps.ndk.outputs.ndk-path',verify['env']['NDK_PATH'])
+        self.assertIn('test -x "$toolchain/clang" && test -x "$toolchain/clang++"',verify['run'])

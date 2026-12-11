@@ -347,7 +347,21 @@ jobs:
         with:
           ndk-version: ${{ steps.profile.outputs.ndk }}
           add-to-path: true
-          local-cache: ${{ vars.CIF_BFP_CACHE != 'off' }}
+          # The action's unpacked cache restored an incomplete r28c tree in
+          # hosted ARM64/ARMv7 jobs. Preserve fresh installation and verify
+          # the actual compiler interface before entering vcpkg.
+          local-cache: false
+      - name: Verify Android NDK compiler interface
+        if: matrix.platform == 'android'
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          test -n "$NDK_PATH"
+          toolchain="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$toolchain/clang" && test -x "$toolchain/clang++"
+          "$toolchain/clang" --version
+          "$toolchain/clang++" --version
       - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
         with:
           vcpkgDirectory: ${{ matrix.platform == 'windows' && 'C:\vcpkg' || matrix.platform == 'macos' && format('{0}/.work/vcpkg', github.workspace) || '/opt/artifacts/vcpkg' }}
