@@ -60,12 +60,7 @@ def verify_plan(plan, metadata, custom_sha):
 
 
 # Explicit, same-repository stack edges; never admit arbitrary non-main PRs.
-STACK_EDGES = {
-    ('stack/cif-release-completion', 'refactor/cif-unified-dryrun'),
-    ('stack/cif-evidence-admission', 'stack/cif-release-completion'),
-    ('stack/cif-retire-validation', 'stack/cif-evidence-admission'),
-    ('stack/cif-bfp-linux', 'stack/cif-retire-validation'),
-}
+from scripts.ci.stack_ci import BRANCHES, EDGES as STACK_EDGES
 
 
 def cif_context(env, event):
@@ -91,7 +86,7 @@ def cif_context(env, event):
             return (type(n) is int and n>0 and ref==f'refs/pull/{n}/merge'
                     and pr['head']['repo']['full_name']==repo
                     and pr['head']['ref']==env.get('GITHUB_HEAD_REF')
-                    and (pr['base']['ref']=='main' or
+                    and ((pr['base']['ref']=='main' and pr['head']['ref'] not in BRANCHES) or
                          ((pr['head']['ref'], pr['base']['ref']) in STACK_EDGES
                           and pr['base']['repo']['full_name']==repo
                           and env.get('GITHUB_BASE_REF')==pr['base']['ref'])))

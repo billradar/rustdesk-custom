@@ -32,7 +32,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('cif-pr-{0}', github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && inputs.automation_source == 'upstream-stable-router' && 'action-created-ci') || format('cif-{0}-{1}', github.event_name, github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && format('cif-pr-{0}', github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && inputs.automation_source == 'upstream-stable-router' && 'action-created-ci') || format('cif-snapshot-{0}', github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -111,10 +111,14 @@ jobs:
       isolate_artifacts: true
   classify:
     name: Classify repository change
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-22.04
     outputs:
       change_class: ${{ steps.classify.outputs.change_class }}
       plan: ${{ steps.classify.outputs.plan }}
+      validation_mode: ${{ steps.classify.outputs.validation_mode }}
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -125,6 +129,7 @@ jobs:
     - id: classify
       name: Compute complete CIF validation plan
       env:
+        CIF_STACK_TOKEN: ${{ github.token }}
         GITHUB_EVENT_NAME: ${{ github.event_name }}
         GITHUB_EVENT_BEFORE: ${{ github.event.before }}
         GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -269,7 +274,7 @@ jobs:
     # Presentation only: failure must not change the existing build/qualification gates.
     continue-on-error: true
     needs: [classify, resolve, compatibility, qualification]
-    if: always()
+    if: always() && needs.classify.outputs.validation_mode != 'NONE'
     runs-on: ubuntu-22.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -637,6 +642,8 @@ jobs:
           retention-days: 14
 
   fast:
+    needs: classify
+    if: ${{ fromJSON(needs.classify.outputs.plan).jobs['fast'] }}
     name: CIF Fast CI
     runs-on: ubuntu-22.04
     timeout-minutes: 10
@@ -696,18 +703,21 @@ jobs:
 
   cif-required-gate:
     name: CIF Required Gate
-    if: always()
+    if: always() && needs.classify.outputs.validation_mode != 'NONE'
     needs: [classify, fast, docs-only-summary, resolve, compatibility, qualification, stable-155-patch-probe, nightly-v4-candidate, historical-patch-applicability, historical-hbb-compile, admitted-source-patch-probe, historical-linux-interface, historical-platform-interface, action-runtime, api-failover, diagnostic-logs, macos-recipe, nightly-audit, release-audit, native]
     runs-on: ubuntu-22.04
     permissions:
       contents: read
+      pull-requests: read
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+        fetch-depth: 0
     - run: python3 -m pip install -r requirements.txt
     - name: Require exact planned jobs and native target evidence
       env:
+        CIF_STACK_TOKEN: ${{ github.token }}
         CIF_PLAN: ${{ needs.classify.outputs.plan }}
         CIF_NEEDS: ${{ toJSON(needs) }}
       run: python3 -m scripts.ci.workflow gate --output .work/cif-gate.json

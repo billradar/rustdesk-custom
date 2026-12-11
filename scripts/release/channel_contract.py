@@ -392,7 +392,7 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertIn("'action-created-ci'",concurrency['group'])
         self.assertIn("format('cif-pr-{0}', github.event.pull_request.number)",concurrency['group'])
         self.assertEqual(concurrency['cancel-in-progress'],"${{ github.event_name == 'pull_request' }}")
-        self.assertIn("format('cif-{0}-{1}', github.event_name, github.run_id)",concurrency['group'])
+        self.assertIn("format('cif-snapshot-{0}', github.sha)",concurrency['group'])
         self.assertIn('workflow_dispatch',ci['on'])
         self.assertIn('automation_source',ci['on']['workflow_dispatch']['inputs'])
         self.assertNotIn('qualification_mode',ci['on']['workflow_dispatch']['inputs'])

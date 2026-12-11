@@ -32,9 +32,9 @@ def canonical_matrix():
 
 def workflow_plan(metadata, paths, *, event, custom_sha, run_id, attempt, head_ref='',
                   base_ref='', same_repo=False, automation_source='manual',
-                  full_validation=True, upstream_ref='', force=False):
+                  full_validation=True, upstream_ref='', force=False, stack=None):
     policy=read(POLICY)
-    p=plan(metadata,paths,event=event,custom_sha=custom_sha,force=force)
+    p=plan(metadata,paths,event=event,custom_sha=custom_sha,force=force or bool(stack))
     if type(run_id) is not int or run_id<1 or type(attempt) is not int or attempt<1:
         raise ValueError('invalid run identity')
     # Keep exact-main compatibility after a reviewed platform-local merge.
@@ -64,14 +64,31 @@ def workflow_plan(metadata, paths, *, event, custom_sha, run_id, attempt, head_r
         'macos-recipe':full or 'macos' in platforms,
         'nightly-audit':full or 'windows' in platforms or 'linux' in platforms or 'macos' in platforms,
         'release-audit':full,'native':bool(p['targets'])}
+    if stack is not None:
+        if event!='pull_request' or stack.get('role') not in ('tip','deferred'):
+            raise ValueError('invalid stack plan')
+        p['stack']=stack
+        if stack['role']=='deferred':
+            p['level']='DEFERRED';p['targets']=[]
+            p['jobs']={k:k=='classify' for k in p['jobs']}
+    p['validation_mode'] = validation_mode(p['level'])
     p['required']=[k for k,v in p['jobs'].items() if v]
     p.update(run_id=run_id,planning_attempt=attempt,policy_digest=digest(policy),impact_digest=digest(rules()),native_source=policy['native_source'])
     p.pop('plan_digest');p['plan_digest']=digest(p)
     return p
 
 
+def validation_mode(level):
+    """Exactly one execution mode per immutable validation plan."""
+    if level == 'DEFERRED': return 'NONE'
+    if level == 'L3': return 'FULL'
+    if level in ('L0', 'L1', 'L2'): return 'NORMAL'
+    raise ValueError('unknown CIF validation level')
+
+
 def verify_identity(p, *, custom_sha, run_id, attempt):
     if (p.get('schema')!='cif-plan-v1' or p.get('release_eligible') is not False
+        or p.get('validation_mode')!=validation_mode(p.get('level'))
         or p.get('custom_sha')!=custom_sha or p.get('run_id')!=run_id
         or type(p.get('planning_attempt')) is not int or not 1<=p['planning_attempt']<=attempt
         or p.get('plan_digest')!=digest({k:v for k,v in p.items() if k!='plan_digest'})
@@ -105,10 +122,16 @@ def compatibility_evidence(reports, sha, patchset):
     return seen==expected
 
 
-def gate(p,needs,*,custom_sha,run_id,attempt):
+def gate(p,needs,*,custom_sha,run_id,attempt,stack=None):
     verify_identity(p,custom_sha=custom_sha,run_id=run_id,attempt=attempt)
     if 'purpose' in p or 'entry_kind' in p:
         raise ValueError('CIF native-only plan cannot satisfy CIF Required Gate')
+    if p['validation_mode']=='NONE':
+        raise ValueError('CIF deferred plan has no validation authority')
+    if p.get('stack') != stack:
+        raise ValueError('CIF stack identity changed or missing')
+    if stack is not None and (stack.get('role')!='tip' or p['level']!='L3' or p['targets']!=enabled_targets(canonical_matrix())):
+        raise ValueError('CIF stack validation deferred; only full tip may pass')
     require_results(p['jobs'],needs)
     if p['jobs']['compatibility']:
         c=needs['compatibility']['outputs'];r=needs['resolve']['outputs']
@@ -127,9 +150,10 @@ def gate(p,needs,*,custom_sha,run_id,attempt):
         verify(p,n)
         drf_digest=n['drf_evidence_digest']
     return dict(schema='cif-gate-v1',result='PASS',custom_sha=custom_sha,run_id=run_id,
-                run_attempt=attempt,level=p['level'],plan_digest=p['plan_digest'],
+                run_attempt=attempt,level=p['level'],validation_mode=p['validation_mode'],plan_digest=p['plan_digest'],
                 target_ids=sorted(r['id'] for r in p['targets']),release_eligible=False,
-                **({'drf_evidence_digest':drf_digest} if drf_digest else {}))
+                **({'drf_evidence_digest':drf_digest} if drf_digest else {}),
+                **({'stack':stack} if stack is not None else {}))
 
 
 def write_output(key,value):
@@ -144,13 +168,18 @@ def main():
     if args.mode=='plan':
         event=env['GITHUB_EVENT_NAME'];base=env.get('GITHUB_BASE_SHA') if event=='pull_request' else env.get('GITHUB_EVENT_BEFORE')
         head=env.get('GITHUB_HEAD_SHA') if event=='pull_request' else env['GITHUB_SHA']
-        p=workflow_plan(canonical_matrix(),changed_paths(base,head,event),event=event,**identity,
+        from scripts.ci.stack_ci import live
+        stack=live()
+        if stack:
+            base=stack['root_sha']
+        p=workflow_plan(canonical_matrix(),changed_paths(base,head,event),event=event,**identity,stack=stack,
                         head_ref=env.get('GITHUB_HEAD_REF',''),base_ref=env.get('GITHUB_BASE_REF',''),
                         same_repo=env.get('CIF_SAME_REPO')=='true',automation_source=env.get('CIF_AUTOMATION_SOURCE','manual'),
                         full_validation=env.get('CIF_FULL_VALIDATION')=='true',upstream_ref=env.get('CIF_UPSTREAM_REF',''),force=env.get('FORCE_REBUILD')=='true')
-        write_output('plan',p);write_output('change_class','DOCS_ONLY' if p['level']=='L0' else 'FUNCTIONAL');write_output('docs_only','true' if p['level']=='L0' else 'false')
+        write_output('validation_mode',p['validation_mode']);write_output('plan',p);write_output('change_class','DEFERRED' if p['level']=='DEFERRED' else ('DOCS_ONLY' if p['level']=='L0' else 'FUNCTIONAL'));write_output('docs_only','true' if p['level']=='L0' else 'false')
     else:
-        p=gate(json.loads(env['CIF_PLAN']),json.loads(env['CIF_NEEDS']),**identity)
+        from scripts.ci.stack_ci import live
+        p=gate(json.loads(env['CIF_PLAN']),json.loads(env['CIF_NEEDS']),**identity,stack=live())
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(p,indent=2,sort_keys=True)+'\n')
     print(json.dumps(p,indent=2,sort_keys=True))
