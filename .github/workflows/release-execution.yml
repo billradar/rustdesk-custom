@@ -1,0 +1,61 @@
+name: Shared Release Execution Entry
+'on':
+  workflow_call:
+    inputs:
+      channel: {type: string, required: true}
+      release_mode: {type: string, required: true}
+      upstream_sha: {type: string, required: true}
+      upstream_version: {type: string, required: true}
+      patchset: {type: string, required: true}
+      plan_artifact: {type: string, default: ''}
+      plan_digest: {type: string, default: ''}
+      resolved_artifact: {type: string, default: ''}
+      stable_lock_sha256: {type: string, default: ''}
+      stable_build_identity: {type: string, default: ''}
+      signing_enabled: {type: string, default: 'false'}
+      separate_wayland: {type: string, default: 'false'}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    name: Verify same-run release execution plan (no build credentials)
+    runs-on: ubuntu-22.04
+    env:
+      PYTHONPATH: .
+      DRF_CHANNEL: ${{ inputs.channel }}
+      DRF_MODE: ${{ inputs.release_mode }}
+      DRF_EXPECTED_UPSTREAM_SHA: ${{ inputs.upstream_sha }}
+      DRF_EXPECTED_VERSION: ${{ inputs.upstream_version }}
+      DRF_EXPECTED_PATCHSET: ${{ inputs.patchset }}
+      DRF_PLAN_ARTIFACT: ${{ inputs.plan_artifact }}
+      DRF_PLAN_DIGEST: ${{ inputs.plan_digest }}
+      DRF_RESOLVED_ARTIFACT: ${{ inputs.resolved_artifact }}
+      STABLE_LOCK_SHA256: ${{ inputs.stable_lock_sha256 }}
+      EXPECTED_BUILD_IDENTITY: ${{ inputs.stable_build_identity }}
+      ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ inputs.signing_enabled }}
+      INCLUDE_WAYLAND: 'false'
+      DRF_EXPECTED_WAYLAND: ${{ inputs.separate_wayland }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - name: Check same-run artifact selectors before download
+      run: python3 -m scripts.ci.release_execution --channel "$DRF_CHANNEL" --mode "$DRF_MODE" --preflight
+    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      if: inputs.release_mode == 'dry-run'
+      with:
+        name: ${{ inputs.plan_artifact }}
+        path: .work/execution-plan
+    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      if: inputs.release_mode == 'dry-run'
+      with:
+        name: ${{ inputs.resolved_artifact }}
+        path: .work/execution-source
+    - name: Verify exact plan before existing CD workers
+      run: |
+        set -euo pipefail
+        resolved=.work/execution-source/nightly-discovery.json
+        if [[ "$DRF_CHANNEL" == stable ]]; then resolved=.work/execution-source/stable-lock.json; fi
+        python3 -m scripts.ci.release_execution --channel "$DRF_CHANNEL" --mode "$DRF_MODE" --receipt .work/execution-plan/drf-release-plan.json --resolved "$resolved"

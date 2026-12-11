@@ -349,7 +349,7 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertNotIn('publish-existing',jobs)
         self.assertNotIn('release',jobs)
         self.assertIn('inputs.upstream_ref',yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())['concurrency']['group'])
-        self.assertEqual(set(jobs['prepare']['needs']),{'resolve','draft-preflight'})
+        self.assertEqual(set(jobs['prepare']['needs']),{'resolve','draft-preflight','release-execution'})
         self.assertIn('needs.aggregate.outputs.draft_needed',jobs['draft']['if'])
         self.assertEqual(jobs['windows-build']['uses'],'./.github/workflows/build-stable-windows.yml')
         self.assertEqual(jobs['platforms-build']['uses'],'./.github/workflows/build-stable-platforms.yml')

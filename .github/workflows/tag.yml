@@ -74,6 +74,9 @@ jobs:
       lock_artifact: ${{ steps.lock.outputs.lock_artifact }}
       signing_enabled: ${{ steps.lock.outputs.signing_enabled }}
       dedup_skip: ${{ steps.dedup.outputs.skip }}
+      drf_plan_artifact: ${{ steps.drf-plan.outputs.artifact }}
+      drf_plan_digest: ${{ steps.drf-plan.outputs.digest }}
+      drf_resolved_artifact: ${{ steps.drf-plan.outputs.resolved_artifact }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
@@ -128,7 +131,8 @@ jobs:
       run: python3 -m scripts.release.stable_lock create --discovery .work/channel.json --patchset "$SELECTED_PATCHSET"
     - run: python3 -m pip install -r requirements.txt
       if: inputs.release_mode == 'dry-run'
-    - name: Plan ordinary Release Dry-run without build credentials
+    - id: drf-plan
+      name: Plan ordinary Release Dry-run without build credentials
       if: inputs.release_mode == 'dry-run'
       env:
         DRF_EXPECTED_UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
@@ -205,11 +209,29 @@ jobs:
         name: release-preflight-${{ github.run_id }}-attempt-${{ github.run_attempt }}
         path: .work/channel.json
         if-no-files-found: warn
+  release-execution:
+    name: Verify ordinary CD execution entry
+    needs: [resolve, draft-preflight]
+    if: needs.draft-preflight.outputs.build_needed == 'true'
+    uses: ./.github/workflows/release-execution.yml
+    with:
+      channel: stable
+      release_mode: ${{ inputs.release_mode }}
+      upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
+      upstream_version: ${{ needs.resolve.outputs.upstream_version }}
+      patchset: ${{ needs.resolve.outputs.patchset }}
+      plan_artifact: ${{ needs.resolve.outputs.drf_plan_artifact }}
+      plan_digest: ${{ needs.resolve.outputs.drf_plan_digest }}
+      resolved_artifact: ${{ needs.resolve.outputs.drf_resolved_artifact }}
+      stable_lock_sha256: ${{ needs.resolve.outputs.lock_sha256 }}
+      stable_build_identity: ${{ needs.resolve.outputs.build_identity }}
+      signing_enabled: ${{ needs.resolve.outputs.signing_enabled }}
   prepare:
     name: '03 · Prepare exact production source'
     needs:
     - resolve
     - draft-preflight
+    - release-execution
     if: needs.draft-preflight.outputs.build_needed == 'true'
     uses: ./.github/workflows/prepare-source.yml
     with:

@@ -88,6 +88,9 @@ jobs:
       upstream_version: ${{ steps.resolve.outputs.upstream_version }}
       patchset: ${{ steps.resolve.outputs.patchset }}
       separate_wayland: ${{ steps.resolve.outputs.separate_wayland }}
+      drf_plan_artifact: ${{ steps.drf-plan.outputs.artifact }}
+      drf_plan_digest: ${{ steps.drf-plan.outputs.digest }}
+      drf_resolved_artifact: ${{ steps.drf-plan.outputs.resolved_artifact }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
@@ -122,7 +125,8 @@ jobs:
         OFFICIAL_RUN_ID: ${{ inputs.official_run_id || '' }}
         UPSTREAM_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
       run: python3 scripts/release/nightly.py resolve
-    - name: Plan ordinary Release Dry-run without build credentials
+    - id: drf-plan
+      name: Plan ordinary Release Dry-run without build credentials
       if: inputs.release_mode == 'dry-run'
       env:
         DRF_EXPECTED_UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
@@ -157,8 +161,23 @@ jobs:
         name: nightly-discovery-${{ github.run_id }}-attempt-${{ github.run_attempt }}
         path: .work/nightly-discovery.json
         if-no-files-found: warn
-  prepare:
+  release-execution:
+    name: Verify ordinary CD execution entry
     needs: resolve
+    if: needs.resolve.outputs.dedup_skip != 'true'
+    uses: ./.github/workflows/release-execution.yml
+    with:
+      channel: nightly
+      release_mode: ${{ inputs.release_mode }}
+      upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
+      upstream_version: ${{ needs.resolve.outputs.upstream_version }}
+      patchset: ${{ needs.resolve.outputs.patchset }}
+      plan_artifact: ${{ needs.resolve.outputs.drf_plan_artifact }}
+      plan_digest: ${{ needs.resolve.outputs.drf_plan_digest }}
+      resolved_artifact: ${{ needs.resolve.outputs.drf_resolved_artifact }}
+      separate_wayland: ${{ needs.resolve.outputs.separate_wayland }}
+  prepare:
+    needs: [resolve, release-execution]
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/prepare-source.yml
     with:

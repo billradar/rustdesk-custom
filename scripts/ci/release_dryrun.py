@@ -18,7 +18,8 @@ from scripts.upstream import patchsets
 
 
 CALLERS = {'stable': 'tag.yml', 'nightly': 'nightly.yml'}
-RECIPE_FILES = ('scripts/ci/release_dryrun.py', 'scripts/release/stable_lock.py',
+RECIPE_FILES = ('scripts/ci/release_dryrun.py', 'scripts/ci/release_execution.py',
+                '.github/workflows/release-execution.yml', 'scripts/release/stable_lock.py',
                 'scripts/release/channel.py', 'scripts/release/nightly.py',
                 'scripts/release/main_route_handoff.py', 'scripts/release/qualification.py',
                 'metadata/platform/matrix.json', 'metadata/platform/legacy-wayland-targets.json',
@@ -42,7 +43,7 @@ def positive(value):
     return isinstance(value, str) and re.fullmatch('[1-9][0-9]*', value) is not None
 
 
-def context(channel, event):
+def context(channel, event, mode='dry-run'):
     env = os.environ
     repo, ref = env.get('GITHUB_REPOSITORY', ''), env.get('GITHUB_REF', '')
     require(channel in CALLERS and env.get('GITHUB_ACTIONS') == 'true'
@@ -53,8 +54,8 @@ def context(channel, event):
             and (channel == 'stable' or ref in ('refs/heads/main', 'refs/heads/development')),
             'ordinary CD dispatch caller required')
     inputs = event.get('inputs') if isinstance(event, dict) else None
-    require(isinstance(inputs, dict) and inputs.get('release_mode') == 'dry-run'
-            and inputs.get('formal_source_sha', '') == '', 'ordinary dry-run only')
+    require(isinstance(inputs, dict) and inputs.get('release_mode') == mode
+            and inputs.get('formal_source_sha', '') == '', 'ordinary '+mode+' only')
     require(hex_value(env.get('GITHUB_SHA'), 40) and positive(env.get('GITHUB_RUN_ID'))
             and positive(env.get('GITHUB_RUN_ATTEMPT')), 'missing run identity')
     # Keep this stage outside the credential-bearing workers. Never include
@@ -82,9 +83,11 @@ def planned_targets(channel, separate):
     return sorted(rows, key=lambda r: r['id'])
 
 
-def make_plan(channel, path, event):
+def make_plan(channel, path, event, *, plan_attempt=None):
     inputs = context(channel, event)
     env = os.environ
+    attempt = int(env['GITHUB_RUN_ATTEMPT']) if plan_attempt is None else plan_attempt
+    require(type(attempt) is int and 1 <= attempt <= int(env['GITHUB_RUN_ATTEMPT']), 'invalid planning attempt')
     require(path.is_file() and not path.is_symlink(), 'missing resolved channel identity')
     raw = path.read_bytes()
     require(len(raw) <= 1024 * 1024, 'oversized resolved identity')
@@ -143,13 +146,19 @@ def make_plan(channel, path, event):
                 result='PLAN_READY', channel=channel, upstream_sha=sha, upstream_version=version,
                 patchset=patch, patch_revision=meta['revision'], patch_hashes=meta['hashes'],
                 custom_sha=env['GITHUB_SHA'], repository=env['GITHUB_REPOSITORY'],
-                run_id=int(env['GITHUB_RUN_ID']), run_attempt=int(env['GITHUB_RUN_ATTEMPT']),
+                run_id=int(env['GITHUB_RUN_ID']), run_attempt=attempt,
                 resolved_identity_sha256=hashlib.sha256(raw).hexdigest(), source=source,
                 separate_wayland=separate, targets=planned_targets(channel, separate),
                 recipe_digest=digest(recipes), native_build='NOT_RUN', toolchain_observation='NOT_CAPTURED',
                 production_configuration='NOT_VERIFIED', release_eligible=False,
                 production_reusable=False, cross_run_reusable=False)
     return dict(plan, plan_digest=digest(plan))
+
+
+def artifact_names(channel, run, attempt):
+    return (f'drf-release-plan-{run}-attempt-{attempt}',
+            f'stable-build-lock-{run}-{attempt}' if channel == 'stable'
+            else f'nightly-discovery-{run}-attempt-{attempt}')
 
 
 def main():
@@ -161,6 +170,10 @@ def main():
     plan = make_plan(args.channel, args.resolved, json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(plan, indent=2, sort_keys=True) + '\n')
+    if os.environ.get('GITHUB_OUTPUT'):
+        artifact, resolved = artifact_names(args.channel,plan['run_id'],plan['run_attempt'])
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+            out.write(f"digest={plan['plan_digest']}\nartifact={artifact}\nresolved_artifact={resolved}\n")
     print('DRF Release Dry-run plan ready; native build and production configuration not verified')
 
 

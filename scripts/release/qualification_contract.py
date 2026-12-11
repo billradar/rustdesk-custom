@@ -324,7 +324,7 @@ class ParallelGateTests(unittest.TestCase):
             self.assertNotIn('continue-on-error',jobs[name])
     def test_clients_and_draft_remain_downstream_of_complete_compatibility(self):
         tag=self.workflow('tag.yml')['jobs']
-        self.assertEqual(set(tag['prepare']['needs']),{'resolve','draft-preflight'})
+        self.assertEqual(set(tag['prepare']['needs']),{'resolve','draft-preflight','release-execution'})
         self.assertNotIn('qualification',tag['prepare']['needs'])
         self.assertNotIn('qualification',tag['windows-build']['needs'])
         self.assertIn('prepare',tag['windows-build']['needs'])
