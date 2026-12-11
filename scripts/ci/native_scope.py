@@ -59,8 +59,9 @@ def verify_plan(plan, metadata, custom_sha):
     return partition(metadata, ids)
 
 
-# Explicit, same-repository stack edges; never admit arbitrary non-main PRs.
-from scripts.ci.stack_ci import BRANCHES, EDGES as STACK_EDGES
+# Non-main draft worker context is structural only. The native entry
+# independently requires a verified cumulative stack plan before scheduling.
+from scripts.ci.stack_ci import draft_event, oid, require_native_stack, verify_native_checkout
 
 
 def cif_context(env, event):
@@ -86,10 +87,9 @@ def cif_context(env, event):
             return (type(n) is int and n>0 and ref==f'refs/pull/{n}/merge'
                     and pr['head']['repo']['full_name']==repo
                     and pr['head']['ref']==env.get('GITHUB_HEAD_REF')
-                    and ((pr['base']['ref']=='main' and pr['head']['ref'] not in BRANCHES) or
-                         ((pr['head']['ref'], pr['base']['ref']) in STACK_EDGES
-                          and pr['base']['repo']['full_name']==repo
-                          and env.get('GITHUB_BASE_REF')==pr['base']['ref'])))
+                    and (pr['base']['ref']=='main' or
+                         (draft_event(env,event) and env.get('GITHUB_BASE_REF')==pr['base']['ref']
+                          and oid(pr['head'].get('sha')) and oid(pr['base'].get('sha')))))
         except (KeyError,TypeError):
             return False
     if kind in ('schedule','push'):
@@ -116,7 +116,10 @@ def native_inputs():
     verify_identity(p,custom_sha=os.environ['GITHUB_SHA'],run_id=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
     if not active_context():raise ValueError('not a verified CIF/DRF-only caller')
     from scripts.ci.dryrun_entry import verify_caller_plan
-    verify_caller_plan(p, os.environ, json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()))
+    event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    verify_caller_plan(p, os.environ, event)
+    require_native_stack(p, os.environ, event)
+    if p.get('stack') is not None:verify_native_checkout(p['stack'], os.environ['GITHUB_SHA'])
     g=verify_plan(p,metadata,os.environ['GITHUB_SHA'])
     for name in ('package','linux','windows_arm64'):
         write_output(name,{'include':g[name]})
