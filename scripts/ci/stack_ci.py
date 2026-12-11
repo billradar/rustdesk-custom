@@ -37,7 +37,7 @@ def api(path, method='GET'):
                            'X-GitHub-Api-Version':'2022-11-28'})
     with urlopen(req, timeout=25) as response:
         if method == 'POST':
-            require(response.status == 202, 'cancellation not accepted')
+            require(response.status == (201 if path.endswith('/rerun') else 202), 'Actions request not accepted')
             return None
         return json.load(response)
 
