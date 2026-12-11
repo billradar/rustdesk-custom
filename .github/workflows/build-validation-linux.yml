@@ -194,6 +194,28 @@ jobs:
           assert manifest['vcpkg-configuration']['default-registry']['baseline']==sys.argv[2]
           assert sys.argv[3] in ('x64-linux','arm64-linux')
           PY
+      - name: Plan isolated BFP dependency pools
+        id: bfp-pool
+        if: inputs.observe_completion && vars.CIF_BFP_CACHE != 'off'
+        env:
+          BUILD_CONFIGURATION: CI_PACKAGE_TEST
+          PLATFORM_ARCH: ${{ matrix.arch }}
+          BFP_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+        run: python3 -m scripts.ci.bfp_pool
+      - name: Reuse Cargo crate download archives (not target output)
+        if: steps.bfp-pool.outputs.cargo_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.cargo_path }}
+          key: ${{ steps.bfp-pool.outputs.cargo_key }}
+      - name: Reuse vcpkg third-party ABI cache (not installed tree)
+        if: steps.bfp-pool.outputs.vcpkg_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
+          key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
       - name: Build real DEB/RPM using Stable Linux core (CI fixture, no publication)
         env:
           PLATFORM_ARCH: ${{ matrix.arch }}

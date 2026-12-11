@@ -133,7 +133,7 @@ jobs:
     - name: Delete all fictional source, packages and variant dependency directories
       if: always()
       run: |
-        sudo rm -rf -- .work/native .work/bfp/standard .work/bfp/sos .work/bfp/standard-bundle .work/bfp/sos-bundle
+        sudo rm -rf -- .work/native .work/bfp/standard .work/bfp/sos .work/bfp/standard-bundle .work/bfp/sos-bundle .work/bfp/paired-dependencies
     - name: Retain metadata only (no installable packages)
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
