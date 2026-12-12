@@ -93,7 +93,7 @@ def event_context(sha=SOURCE, *, env=None, event=None):
     require(sha == SOURCE, 'exact reviewed source required')
     if event is None:
         try:
-            event = json.loads(Path(env['GITHUB_EVENT_PATH']).read_text())
+            event = json.loads(Path(env['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))
         except (OSError, KeyError, ValueError, TypeError) as exc:
             raise ValueError('STABLE_155_DRY_RUN_ADMISSION: missing dispatch event') from exc
     identity = context(env, event)

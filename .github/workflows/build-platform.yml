@@ -4,6 +4,7 @@ env:
 'on':
   workflow_call:
     inputs:
+      paired_source: {type: string, default: ""}
       macos_bridge_artifact: {type: string, default: ""}
       platform: {type: string, required: true}
       arch: {type: string, required: true}
@@ -24,10 +25,11 @@ jobs:
   platform-build:
     name: ${{ inputs.platform }}-${{ inputs.arch }}-${{ inputs.variant }}
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 240
+    timeout-minutes: ${{ inputs.paired_source != '' && 360 || 240 }}
     defaults:
       run: {shell: bash}
     env:
+      CD_PAIR: ${{ inputs.paired_source != '' }}
       PLATFORM: ${{ inputs.platform }}
       PLATFORM_ARCH: ${{ inputs.arch }}
       VARIANT: ${{ inputs.variant }}
@@ -87,6 +89,17 @@ jobs:
         PLATFORM_ARCH: ${{ inputs.arch }}
         CD_FLUTTER: ${{ steps.profile.outputs.flutter }}
         CD_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+    - name: Download independent SOS prepared source
+      if: env.CD_PAIR == 'true'
+      uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      with:
+        name: ${{ inputs.paired_source }}
+        path: .work/sos-bundle
+    - name: Check both source identities and shared dependency inputs
+      if: env.CD_PAIR == 'true'
+      env:
+        SDK_RESULT: ${{ steps.cd-deps.outputs.sdk }}
+      run: python3 -m scripts.build.cd_pair first
     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
       id: android-flutter
       if: inputs.platform == 'android' && steps.cd-deps.outputs.sdk != 'success'
@@ -184,6 +197,33 @@ jobs:
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
         name: ${{ inputs.platform == 'android' && 'android-build-input' || 'rustdesk' }}-${{ inputs.channel }}-${{ inputs.upstream_version }}-${{ inputs.upstream_sha }}-${{ inputs.variant }}-${{ inputs.platform }}-${{ inputs.arch }}
+        path: artifacts/rustdesk-*/
+        if-no-files-found: error
+        retention-days: 14
+    - name: Verify SOS again and isolate all mutable build inputs
+      if: env.CD_PAIR == 'true'
+      env:
+        BFP_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+        BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
+      run: python3 -m scripts.build.cd_pair second
+    - name: Apply independent Mac ARM SOS transform
+      if: env.CD_PAIR == 'true' && inputs.platform == 'macos' && inputs.arch == 'aarch64' && steps.profile.outputs.macos_flutter344 == 'true'
+      env:
+        VARIANT: sos
+      run: |
+        export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+        python3 -m scripts.build.macos_arm64 transform "$PREPARED_SOURCE_DIR" --bridge .work/macos-arm64-bridge
+    - name: Compile and qualify independent SOS target
+      if: env.CD_PAIR == 'true'
+      env:
+        VARIANT: sos
+        RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
+      run: python3 scripts/platform/run_platform.py
+    - name: Upload validated SOS target
+      if: env.CD_PAIR == 'true'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ inputs.platform == 'android' && 'android-build-input' || 'rustdesk' }}-${{ inputs.channel }}-${{ inputs.upstream_version }}-${{ inputs.upstream_sha }}-sos-${{ inputs.platform }}-${{ inputs.arch }}
         path: artifacts/rustdesk-*/
         if-no-files-found: error
         retention-days: 14

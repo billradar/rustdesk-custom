@@ -126,6 +126,9 @@ if [[ "${BFP_LINUX_PILOT:-}" == true ]]; then
   build_image=$(python3 -m scripts.ci.bfp_linux image)
   [[ "$build_image" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
   artifacts="$root/.work/bfp/$VARIANT/artifacts"
+elif [[ "${CD_PAIR:-}" == true && "$configuration" == PRODUCTION ]]; then
+  build_image=$(python3 -m scripts.build.cd_pair image)
+  [[ "$build_image" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
 else
   docker build --tag "$build_image" .work/linux-recipe
 fi

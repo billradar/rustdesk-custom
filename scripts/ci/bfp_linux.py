@@ -113,6 +113,11 @@ def select(pool, key, mode, variant):
 
 def prepare_image(recipe):
     p=worker_plan(); variant=os.environ['VARIANT']; require(variant in ('standard','sos'),'bad variant')
+    local_image(recipe, p, variant)
+
+
+def local_image(recipe, p, variant):
+    require(variant in ('standard','sos'), 'invalid image variant')
     require(recipe.resolve()==(ROOT/'.work/linux-recipe').resolve(), 'unexpected recipe path')
     work=ROOT/'.work/bfp'; work.mkdir(parents=True,exist_ok=True)
     require(not work.is_symlink() and work.resolve().is_relative_to(ROOT.resolve()), 'unsafe pilot workspace')
