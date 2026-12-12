@@ -10,6 +10,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   cancel-ancestor-ci:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     if: >-
       github.repository == 'billradar/rustdesk-custom' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -32,6 +36,10 @@ jobs:
         CIF_STACK_TOKEN: ${{ github.token }}
       run: python3 -m scripts.ci.stack_ci cancel
   restore-parent-ci:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     if: >-
       github.repository == 'billradar/rustdesk-custom' &&
       github.event.action == 'closed' &&

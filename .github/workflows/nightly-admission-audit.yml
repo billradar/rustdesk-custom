@@ -4,6 +4,11 @@ name: Nightly 1.5.4 admission audit (read only)
   workflow_dispatch: {}
 permissions:
   contents: read
+concurrency:
+  group: ${{ startsWith(github.workflow_ref, format('{0}/.github/workflows/nightly-admission-audit.yml@', github.repository)) && 'rustdesk-custom-global-v1' || format('cgs-child-nightly-admission-audit.yml-{0}', github.run_id) }}
+  queue: max
+  cancel-in-progress: false
+
 jobs:
   audit:
     runs-on: ubuntu-22.04

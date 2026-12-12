@@ -20,7 +20,8 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: bfp-linux-pilot-${{ github.run_id }}
+  group: rustdesk-custom-global-v1
+  queue: max
   cancel-in-progress: false
 jobs:
   plan:

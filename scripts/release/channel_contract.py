@@ -348,7 +348,7 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertIn('wayland_included',jobs['draft-preflight']['outputs'])
         self.assertNotIn('publish-existing',jobs)
         self.assertNotIn('release',jobs)
-        self.assertIn('inputs.upstream_ref',yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())['concurrency']['group'])
+        self.assertEqual(yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())['concurrency'], {'group':'rustdesk-custom-global-v1','queue':'max','cancel-in-progress':False})
         self.assertEqual(set(jobs['prepare']['needs']),{'resolve','draft-preflight','release-execution'})
         self.assertIn('needs.aggregate.outputs.draft_needed',jobs['draft']['if'])
         self.assertEqual(jobs['windows-build']['uses'],'./.github/workflows/build-stable-windows.yml')
@@ -371,7 +371,7 @@ class ChannelPolicyTests(unittest.TestCase):
 
     def test_stable_concurrency_and_ci_contract(self):
         tag=yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())
-        self.assertIn('inputs.upstream_ref',tag['concurrency']['group'])
+        self.assertEqual(tag['concurrency'], {'group':'rustdesk-custom-global-v1','queue':'max','cancel-in-progress':False})
         inputs=tag['on']
         self.assertEqual(set(inputs['workflow_dispatch']['inputs']), {'upstream_ref', 'release_mode', 'force_retry', 'formal_source_sha'})
         formal = inputs['workflow_dispatch']['inputs']['formal_source_sha']
@@ -388,11 +388,12 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertFalse(tag['concurrency']['cancel-in-progress'])
         ci=yaml.safe_load((ROOT/'.github/workflows/ci.yml').read_text())
         concurrency=ci['concurrency']
-        self.assertIn("inputs.automation_source == 'upstream-stable-router'",concurrency['group'])
-        self.assertIn("'action-created-ci'",concurrency['group'])
-        self.assertIn("format('cif-branch-{0}-{1}', github.event.pull_request.head.repo.full_name, github.head_ref)",concurrency['group'])
-        self.assertIn("!(github.event_name == 'workflow_dispatch'",concurrency['cancel-in-progress'])
-        self.assertIn("format('cif-branch-{0}-{1}', github.repository, github.ref_name)",concurrency['group'])
+        self.assertEqual(concurrency, tag['concurrency'])
+        self.assertIn("inputs.automation_source == 'upstream-stable-router'",ci['run-name'])
+        self.assertIn('CIF exact-upstream compatibility',ci['run-name'])
+        self.assertIn('CIF branch {0}',ci['run-name'])
+        control=yaml.safe_load((ROOT/'.github/workflows/cgs-control.yml').read_text())
+        self.assertNotEqual(control['concurrency']['group'],concurrency['group'])
         self.assertIn('workflow_dispatch',ci['on'])
         self.assertIn('automation_source',ci['on']['workflow_dispatch']['inputs'])
         self.assertNotIn('qualification_mode',ci['on']['workflow_dispatch']['inputs'])
@@ -537,7 +538,7 @@ class ChannelPolicyTests(unittest.TestCase):
         workflow=yaml.safe_load(path.read_text())
         self.assertIn('schedule',workflow['on'])
         self.assertIn('workflow_dispatch',workflow['on'])
-        self.assertEqual(workflow['concurrency']['group'],'upstream-main-compatibility')
+        self.assertEqual(workflow['concurrency'], {'group':'rustdesk-custom-global-v1','queue':'max','cancel-in-progress':False})
         jobs=workflow['jobs']
         self.assertEqual(jobs['compatibility']['uses'],'./.github/workflows/compat-check.yml')
         self.assertEqual(jobs['compatibility']['with']['upstream_repository'],'rustdesk/rustdesk')

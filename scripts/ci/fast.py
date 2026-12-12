@@ -15,6 +15,8 @@ def main():
         if p.suffix=='.py':compile(p.read_bytes(),str(p),'exec')
         if p.suffix=='.sh':subprocess.run(['bash','-n',str(p)],check=True)
         if p.parts[0]=='.github' and p.suffix in ('.yml','.yaml'):yaml.safe_load(p.read_text())
+    from scripts.ci.global_scheduler_contract import main as cgs_contract
+    cgs_contract()
     canonical_matrix()
     for p in Path('patchsets').glob('*/patchset.json'):patchsets.verify(p.parent.name)
     # Catch hosted environment leakage before the expensive Linux matrix.

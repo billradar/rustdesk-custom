@@ -4,6 +4,11 @@ name: Unified diagnostic logs compatibility
   workflow_dispatch: {}
 permissions:
   contents: read
+concurrency:
+  group: ${{ startsWith(github.workflow_ref, format('{0}/.github/workflows/diagnostic-logs.yml@', github.repository)) && 'rustdesk-custom-global-v1' || format('cgs-child-diagnostic-logs.yml-{0}', github.run_id) }}
+  queue: max
+  cancel-in-progress: false
+
 jobs:
   diagnostics:
     name: Diagnostic storage (${{ matrix.runner }})

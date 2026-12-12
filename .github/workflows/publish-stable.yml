@@ -19,10 +19,15 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: stable-manual-publication
+  group: rustdesk-custom-global-v1
+  queue: max
   cancel-in-progress: false
 jobs:
   publish:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner
     runs-on: ubuntu-22.04
     timeout-minutes: 35

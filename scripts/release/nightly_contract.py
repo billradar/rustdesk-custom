@@ -591,7 +591,7 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(discovery_upload['if'],'always()')
         self.assertEqual(discovery_upload['with']['if-no-files-found'],'warn')
         self.assertIn('needs.resolve.outputs.dedup_skip',w['jobs']['prepare']['if'])
-        self.assertEqual(w['concurrency']['group'], 'nightly-latest')
+        self.assertEqual(w['concurrency'], {'group':'rustdesk-custom-global-v1','queue':'max','cancel-in-progress':False})
         self.assertNotIn('github.sha',w['concurrency']['group'])
         for family in ['windows','platforms','android']:
             j=w['jobs'][family+'-build']
@@ -624,7 +624,7 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(draft['permissions'],{'contents':'write','actions':'read'})
         self.assertNotIn('propose-interface-review',w['jobs'])
         self.assertNotIn('interface-review',w['jobs'])
-        self.assertEqual(draft['concurrency'],{'group':'rustdesk-nightly-release-write','cancel-in-progress':False})
+        self.assertEqual(draft['concurrency'],{'group':'rustdesk-nightly-release-write','queue':'max','cancel-in-progress':False})
         self.assertIn('aggregate',draft['needs'])
         self.assertTrue(any('nightly.py draft' in s.get('run','') for s in draft['steps']))
         for token in ['qualification.py release','secrets: inherit','continue-on-error']:

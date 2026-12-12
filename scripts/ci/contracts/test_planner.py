@@ -40,7 +40,7 @@ class Tests(unittest.TestCase):
         group=wf['concurrency']['group']
         self.assertNotIn('CIF_STACK_TIP',group)
         self.assertNotIn('stack/cif-',group)
-        self.assertIn("format('cif-branch-{0}-{1}', github.event.pull_request.head.repo.full_name, github.head_ref)",group)
+        self.assertEqual(wf['concurrency'], {'group':'rustdesk-custom-global-v1','queue':'max','cancel-in-progress':False})
         self.assertNotIn('concurrency',wf['jobs']['native'])
         control=yaml.safe_load((Path(__file__).resolve().parents[3]/'.github/workflows/stack-ci-control.yml').read_text())
         cond=control['jobs']['cancel-ancestor-ci']['if']

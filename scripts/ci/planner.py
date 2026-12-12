@@ -78,7 +78,7 @@ def plan(metadata, paths, *, event, custom_sha, force=False):
 
 
 def concurrency(event, repository, *, branch, upstream_ref='', custom_sha='', router=False):
-    """Mirror ci.yml's per-source concurrency identity, not a per-run lock."""
+    """Logical legacy per-source identity; CGS owns the actual root lease."""
     if not isinstance(branch,str) or not branch or not repository:
         raise ValueError('missing branch identity')
     if event == 'workflow_dispatch' and router:

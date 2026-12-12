@@ -11,6 +11,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   observe:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     if: >-
       github.event.workflow_run.name != 'CI - Patch and Build compatibility' &&
       github.event.workflow_run.name != 'Unified Dry-run (native CI only)' &&
@@ -41,6 +45,10 @@ jobs:
         if-no-files-found: error
         retention-days: 30
   ci-dashboard:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     if: >-
       github.event.workflow_run.name == 'CI - Patch and Build compatibility' &&
       github.event.workflow_run.head_repository.full_name == github.repository
@@ -66,6 +74,10 @@ jobs:
         if-no-files-found: warn
         retention-days: 30
   drf-observe:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     if: >-
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main'
@@ -90,6 +102,10 @@ jobs:
         if-no-files-found: error
         retention-days: 14
   cif-recovery-advice:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     if: >-
       github.repository == 'billradar/rustdesk-custom' &&
       github.event.workflow_run.name == 'CI - Patch and Build compatibility' &&
@@ -120,6 +136,10 @@ jobs:
         if-no-files-found: error
         retention-days: 30
   drf-target-recovery:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     if: >-
       github.repository == 'billradar/rustdesk-custom' &&
       github.event.workflow_run.name == 'Unified Dry-run (native CI only)' &&

@@ -84,7 +84,7 @@ def latest_parent(state, get):
     return latest
 
 
-def restore(state, refresh, get=s.api, sleep=time.sleep):
+def restore(state, refresh, get=s.api, sleep=time.sleep, *, replay_guard=None):
     """Cancel only the closed leaf and replay the latest exact parent PR event.
 
     Refresh before each mutation. A duplicate close event does not replay a run
@@ -104,6 +104,8 @@ def restore(state, refresh, get=s.api, sleep=time.sleep):
         return any(isinstance(run.get(k),str) and run[k]>state['closed_at']
                    for k in ('created_at','run_started_at'))
     if not after_close(parent):
+        if replay_guard is not None:
+            replay_guard(parent)
         if parent['status'] in s.ACTIVE:
             fresh = current()
             s.require(fresh['id']==rid and fresh['run_attempt']==parent['run_attempt'], 'parent run changed')
@@ -125,6 +127,8 @@ def restore(state, refresh, get=s.api, sleep=time.sleep):
         if not after_close(fresh):
             s.require(fresh['status']=='completed', 'parent run not terminal')
             # Re-run ALL jobs so classify is evaluated against the new graph.
+            if replay_guard is not None:
+                replay_guard(fresh)
             get(f'/actions/runs/{rid}/rerun','POST')
             result='PARENT_RERUN_ACCEPTED'
         else:
@@ -172,7 +176,8 @@ def main():
     event=json.loads(Path(env['GITHUB_EVENT_PATH']).read_text())
     def refresh():
         return closed_leaf(event,env,s.fetch_rows(),s.api,s.ancestor)
-    print(json.dumps(restore(refresh(),refresh),sort_keys=True))
+    from scripts.ci.global_scheduler import require_queued_revision
+    print(json.dumps(restore(refresh(),refresh,replay_guard=lambda run: require_queued_revision(run,s.api)),sort_keys=True))
 
 
 if __name__=='__main__':main()

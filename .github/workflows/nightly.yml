@@ -42,9 +42,8 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Every Nightly configuration mutates the same moving ``nightly`` tag and
-  # Release, so they must share one concurrency group.
-  group: nightly-latest
+  group: rustdesk-custom-global-v1
+  queue: max
   cancel-in-progress: false
 jobs:
   formal-gate:
@@ -449,6 +448,7 @@ jobs:
     needs: [resolve, aggregate]
     concurrency:
       group: rustdesk-nightly-release-write
+      queue: max
       cancel-in-progress: false
     if: >-
       inputs.main_route_plan == '' &&

@@ -13,6 +13,11 @@ name: BFP Linux pilot comparison (metadata only)
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: rustdesk-custom-global-v1
+  queue: max
+  cancel-in-progress: false
+
 jobs:
   compare:
     runs-on: ubuntu-22.04

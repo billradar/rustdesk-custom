@@ -28,7 +28,8 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: stable-${{ inputs.upstream_ref || 'latest' }}-${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
+  group: rustdesk-custom-global-v1
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -164,6 +165,10 @@ jobs:
         path: .work/stable-lock.json
         if-no-files-found: error
   draft-preflight:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     name: '02 · Release preflight / existing-draft decision'
     needs: resolve
     if: needs.resolve.outputs.dedup_skip != 'true'
@@ -496,6 +501,10 @@ jobs:
         path: .work/qualification-aggregate/
         if-no-files-found: warn
   draft:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
     name: '07B · Create Stable Draft'
     needs: aggregate
     if: >-

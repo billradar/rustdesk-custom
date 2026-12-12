@@ -1,6 +1,6 @@
 """Branch-local latest-wins CI scheduling; unfinished FULL debt never downgrades.
 
-GitHub concurrency cancels predecessors before classify starts. Read their
+CGS reconciles superseded requests independently of the global queue. Read
 same-workflow plan artifacts (including cancelled runs), not just active status.
 Unknown history is FULL, not permission to skip checks. This is scheduling
 metadata, not evidence of successful builds or release qualification.

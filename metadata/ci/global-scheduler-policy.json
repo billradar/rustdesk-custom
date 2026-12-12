@@ -1,0 +1,46 @@
+{
+  "schema": "cgs-policy-v1",
+  "group": "rustdesk-custom-global-v1",
+  "queue": "max",
+  "root": [
+    "android-yubikey-signing-test.yml",
+    "bfp-linux-compare.yml",
+    "bfp-linux-pilot.yml",
+    "ci.yml",
+    "dry-run-manual.yml",
+    "nightly.yml",
+    "publish-stable.yml",
+    "release-asset-verification.yml",
+    "tag.yml",
+    "test-android-v3-signing.yml",
+    "upstream-main-compatibility.yml",
+    "upstream-nightly.yml",
+    "upstream-stable.yml"
+  ],
+  "dual_use": [
+    "action-runtime.yml",
+    "api-failover.yml",
+    "diagnostic-logs.yml",
+    "macos-arm64-compatibility.yml",
+    "nightly-admission-audit.yml"
+  ],
+  "reusable": [
+    "build-platform.yml",
+    "build-stable-android.yml",
+    "build-stable-platforms.yml",
+    "build-stable-windows.yml",
+    "build-validation-linux.yml",
+    "build-wayland-target.yml",
+    "build.yml",
+    "compat-check.yml",
+    "dry-run.yml",
+    "prepare-source.yml",
+    "release-execution.yml",
+    "wayland.yml"
+  ],
+  "control": [
+    "build-reliability.yml",
+    "cgs-control.yml",
+    "stack-ci-control.yml"
+  ]
+}

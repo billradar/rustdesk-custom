@@ -298,7 +298,7 @@ def diagnostics(job):
 
 
 def process(incoming, mode, output, *, api=get, download=None, observe=diagnostics, post=None,
-            observer_sha=None, enabled=True, now=None):
+            observer_sha=None, enabled=True, now=None, replay_guard=None):
     download=download or (lambda aid:gh(f'/actions/artifacts/{aid}/zip'))
     post=post or (lambda jid:gh(f'/actions/jobs/{jid}/rerun',post=True))
     now=now or now_utc()
@@ -312,6 +312,8 @@ def process(incoming, mode, output, *, api=get, download=None, observe=diagnosti
             # Fresh complete admission immediately before one mutation. A stale
             # completion, missing artifact or changed candidate never replays.
             require(inspect(incoming,mode,api,download,observe,observer_sha,now)==report,'RECOVERY_STATE_CHANGED')
+            if replay_guard is not None:
+                replay_guard(api('/actions/runs/'+str(incoming['id'])))
             report['result']='REQUESTING';write()
             try:
                 post(report['candidate_job_id'])
@@ -335,7 +337,9 @@ def main():
     incoming=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['workflow_run']
     observer_sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
     require(observer_sha==os.environ.get('GITHUB_SHA'),'OBSERVER_CHECKOUT_MISMATCH')
-    report=process(incoming,args.mode,args.output,observer_sha=observer_sha,enabled=os.environ.get('CIF_BRF_DRF_AUTO_RETRY','true')=='true')
+    from scripts.ci.global_scheduler import require_queued_revision
+    report=process(incoming,args.mode,args.output,observer_sha=observer_sha,enabled=os.environ.get('CIF_BRF_DRF_AUTO_RETRY','true')=='true',
+                   replay_guard=lambda run: require_queued_revision(run,get))
     print('BRF CI recovery: '+report['result'])
 
 if __name__=='__main__':main()

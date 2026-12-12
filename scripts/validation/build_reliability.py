@@ -102,7 +102,7 @@ def verify_run(run, repo):
     return bool(re.search(r' / (?:dry-run|draft) / wayland=(?:true|false) / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
 
 
-def process(event, repo, output):
+def process(event, repo, output, *, replay_guard=None):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
         raise ValueError('Invalid repository')
     incoming = event['workflow_run']
@@ -152,6 +152,8 @@ def process(event, repo, output):
                 fresh = api(f'repos/{repo}/actions/runs/{run_id}')
                 if fresh['status'] != 'completed' or fresh['run_attempt'] != run['run_attempt']:
                     raise ValueError('Run changed while selecting recovery')
+                if replay_guard is not None:
+                    replay_guard(fresh)
                 chosen = candidates[0]
                 report.update(recovery='REQUESTING', retry_job_id=chosen['id'])
                 output.write_text(json.dumps(report, indent=2) + '\n')
@@ -167,7 +169,10 @@ def process(event, repo, output):
 
 def main():
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-    result = process(event, os.environ['GITHUB_REPOSITORY'], Path('.work/build-reliability/report.json'))
+    from scripts.ci.global_scheduler import require_queued_revision
+    repo = os.environ['GITHUB_REPOSITORY']
+    result = process(event, repo, Path('.work/build-reliability/report.json'),
+                     replay_guard=lambda run: require_queued_revision(run,lambda path: api('repos/'+repo+path)))
     if result.get('recovery') != 'SKIPPED_STALE_EVENT':
         from scripts.validation.summary_dashboard import publish_run
         publish_run(os.environ['GITHUB_REPOSITORY'], event['workflow_run']['id'], result, MAX_ATTEMPTS,

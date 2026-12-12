@@ -1,0 +1,45 @@
+name: CGS latest-task control
+'on':
+  workflow_run:
+    workflows: [CI - Patch and Build compatibility, Upstream Main Compatibility]
+    types: [requested, in_progress]
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+# Control must never wait on the build lease. Coalesce redundant observers;
+# every invocation reads the entire active inventory, not just its event.
+concurrency:
+  group: cgs-controller-v1
+  cancel-in-progress: false
+jobs:
+  reconcile:
+    concurrency:
+      group: rustdesk-nightly-release-write
+      queue: max
+      cancel-in-progress: false
+    if: github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Reconcile latest branch requests, never cancel CD
+        env:
+          CGS_TOKEN: ${{ github.token }}
+          PYTHONPATH: .
+        run: python3 -m scripts.ci.global_scheduler --output .work/cgs/reconciliation.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: cgs-reconciliation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: .work/cgs/reconciliation.json
+          if-no-files-found: warn
+          retention-days: 14

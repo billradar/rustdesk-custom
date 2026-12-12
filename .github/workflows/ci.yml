@@ -33,8 +33,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: ${{ (github.event_name == 'workflow_dispatch' && inputs.automation_source == 'upstream-stable-router' && 'action-created-ci') || (github.event_name == 'workflow_dispatch' && inputs.upstream_ref != '' && format('cif-exact-{0}-{1}', github.sha, inputs.upstream_ref)) || (github.event_name == 'pull_request' && format('cif-branch-{0}-{1}', github.event.pull_request.head.repo.full_name, github.head_ref)) || format('cif-branch-{0}-{1}', github.repository, github.ref_name) }}
-  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.automation_source == 'upstream-stable-router' || inputs.upstream_ref != '')) }}
+  group: rustdesk-custom-global-v1
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   stable-155-patch-probe:

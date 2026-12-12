@@ -117,3 +117,10 @@ CIF branch advice independently checks the latest branch run, live PR head/base/
 ### BFP Intel macOS runtime reuse (CI-only candidate)
 
 Run 48917573505 showed Homebrew compiling LLVM 23 and its dependency chain on native macOS Intel; the Python link step also collided with the hosted interpreter. The exact RustDesk 1.5.5 formal CI candidate `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf` now preflights preinstalled `llvm@20` (native architecture, executable and libclang initialization), uses explicit bindgen paths without globally replacing Apple Clang, and installs `create-dmg` 1.3.0 privately from its SHA256-pinned archive. Existing pkg-config and Xcode are required. The shared adapter still checks the official source signature and rejects changes to the specific runtime step. No Homebrew install/upgrade or LLVM source fallback occurs on this reviewed path; missing tools fail closed. NASM, Rust, Flutter, vcpkg, independent sources and package gates remain unchanged. ARM64, nonformal and production/CD paths are unchanged. This is not release approval; require hosted Intel Standard and SOS DMG/package evidence before considering broader reuse. The shell utility is installed per worker invocation; there is no new cross-run toolchain cache.
+
+
+### CGS scheduling migration
+
+The new `docs/cgs.md` supersedes the earlier workflow-level branch concurrency description. GitHub owns the global lease; trusted out-of-band latest-task reconciliation requests only older matching CI cancellations. Original plan debt and exact Gate checks remain authoritative; cancellation is asynchronous. No new release or reuse authority.
+
+CGS publication protection: retain the existing `rustdesk-nightly-release-write` group, now with `queue: max` and no preemption, for Stable draft-preflight/draft, Nightly draft and Stable publish, and every job of the three control-plane workflows. The root global lease covers the entire CD run; the job-local write lease blocks controls during the actual release critical section. Preserve hardware-signing and original authorization. See `docs/cgs.md` for migration, cutover and hosted validation requirements.

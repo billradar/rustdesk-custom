@@ -4,6 +4,11 @@ name: Mac ARM64 Flutter recipe compatibility
   workflow_dispatch: {}
 permissions:
   contents: read
+concurrency:
+  group: ${{ startsWith(github.workflow_ref, format('{0}/.github/workflows/macos-arm64-compatibility.yml@', github.repository)) && 'rustdesk-custom-global-v1' || format('cgs-child-macos-arm64-compatibility.yml-{0}', github.run_id) }}
+  queue: max
+  cancel-in-progress: false
+
 jobs:
   source-and-sdk:
     name: Verify native Mac ARM SDK and reviewed source helper
