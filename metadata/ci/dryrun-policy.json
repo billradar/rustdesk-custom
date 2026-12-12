@@ -32,6 +32,9 @@
     "scripts/build/linux.sh",
     "scripts/ci/bfp_linux.py",
     ".github/workflows/bfp-linux-pilot.yml",
-    "scripts/build/bfp_linux_pair.sh"
+    "scripts/build/bfp_linux_pair.sh",
+    "scripts/ci/bfp_pool.py",
+    "scripts/ci/bfp_sdk.py",
+    "scripts/ci/bfp_desktop.py"
   ]
 }

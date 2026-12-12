@@ -77,8 +77,9 @@ class BFPTests(unittest.TestCase):
         for n,v in enumerate(('standard','sos')):
             r,e,t,m,f=fixture('linux',p['arch'],v,p['run_attempt']);m['upstream_sha']=r['upstream_sha']=e['UPSTREAM_EXPECTED_SHA']=p['upstream_sha']
             f['source_manifest_sha256']=str(n+1)*64;r['result']='PASS'
+            m['workflow_run']=e['GITHUB_RUN_ID']=str(p['run_id']);t['cmake']='3.28.3'
             r['native_completion']=nc.completion(r,'linux',p['arch'],v,e,t)
-            i=dict(schema='bfp-linux-image-observation-v1',key=key,key_digest=digest(key),variant=v,image_id=IMAGE_ID,reused=(n==1 and p['mode']=='paired'),seconds=2.0,release_eligible=False)
+            i=dict(schema='bfp-linux-image-observation-v1',key=key,key_digest=digest(key),variant=v,image_id=IMAGE_ID,reused=(n==1 and p['mode']=='paired'),seconds=2.0,build_recipe_sha256='2'*64,release_eligible=False)
             (d/(v+'-report.json')).write_text(json.dumps(r));(d/(v+'-image.json')).write_text(json.dumps(i));(d/(v+'-timing.json')).write_text('60\n')
 
     def test_both_reports_required_and_no_build_skips(self):
