@@ -13,7 +13,17 @@ class GraphContract(unittest.TestCase):
         self.assertEqual(jobs['dashboard']['needs'], ['classify', 'cif-required-gate'])
         self.assertNotIn('dashboard', jobs['cif-required-gate']['needs'])
         native = yaml.safe_load((root / 'dry-run.yml').read_text())['jobs']
-        self.assertEqual(native['windows-arm64-fixture']['needs'], ['matrix-plan', 'compatibility', 'formal-prepare'])
+        producers = native['macos-arm64-bridge']['steps']
+        uploads = {step['with']['name'] for step in producers
+                   if step.get('uses', '').startswith('actions/upload-artifact@')}
+        bridge = 'macos-arm64-formal-bridge-${{ github.run_id }}'
+        self.assertIn(bridge, uploads)
+        consumers = {key for key, job in native.items() for step in job.get('steps', [])
+                     if step.get('uses', '').startswith('actions/download-artifact@')
+                     and step.get('with', {}).get('name') == bridge}
+        self.assertTrue({'package', 'windows-arm64-fixture'} <= consumers)
+        for key in consumers:
+            self.assertIn('macos-arm64-bridge', native[key]['needs'], key)
         for key in ('package', 'native-gate'):
             self.assertIn('macos-arm64-bridge', native[key]['needs'])
 
