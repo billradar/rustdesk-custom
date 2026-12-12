@@ -78,6 +78,13 @@ jobs:
       with:
         flutter-version: ${{ steps.profile.outputs.bridge_flutter }}
         channel: stable
+    - name: Reuse bridge Cargo downloads
+      if: steps.profile.outputs.required == 'true' && vars.CD_BFP_CACHE != 'off'
+      continue-on-error: true
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ~/.cargo/registry/cache
+        key: bridge-crates-v1-${{ env.BUILD_CHANNEL }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.profile.outputs.bridge_rust }}-${{ steps.profile.outputs.cargo_expand }}-${{ steps.profile.outputs.frb }}
     - name: Generate exact-source Mac ARM bridge
       if: steps.profile.outputs.required == 'true'
       working-directory: .work/macos-arm64-bridge

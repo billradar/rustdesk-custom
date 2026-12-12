@@ -32,6 +32,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Wait for active production releases
+        if: vars.RELEASE_PRIORITY != 'off'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.ci.release_priority
       - run: python3 -m pip install -r requirements.txt
       - id: plan
         env:
@@ -94,6 +99,13 @@ jobs:
         with:
           flutter-version: ${{ steps.profile.outputs.bridge_flutter }}
           channel: stable
+      - name: Reuse bridge Cargo downloads
+        if: vars.CIF_BFP_CACHE != 'off'
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.cargo/registry/cache
+          key: bridge-crates-v1-${{ env.BUILD_CHANNEL }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.profile.outputs.bridge_rust }}-${{ steps.profile.outputs.cargo_expand }}-${{ steps.profile.outputs.frb }}
       - name: Generate official Flutter 3.44 bridge
         working-directory: .work/mac-arm-ci-bridge
         env:
