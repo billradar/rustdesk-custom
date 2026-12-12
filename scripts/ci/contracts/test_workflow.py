@@ -36,10 +36,10 @@ class WorkflowTests(unittest.TestCase):
         ci=yaml.safe_load((ROOT/'.github/workflows/ci.yml').read_text());p=self.plan(None)
         self.assertEqual(set(ci['jobs']['cif-required-gate']['needs']),set(p['jobs']))
         self.assertEqual(set(ci['jobs'])-{'cif-required-gate','dashboard'},set(p['jobs']))
-        self.assertEqual(ci['jobs']['cif-required-gate']['if'],'always()')
+        self.assertEqual(ci['jobs']['cif-required-gate']['if'],"always() && needs.classify.outputs.validation_mode != 'NONE'")
         self.assertEqual(ci['jobs']['native']['uses'],'./.github/workflows/dry-run.yml')
         self.assertIs(ci['jobs']['dashboard']['continue-on-error'],True)
-        for name in ('action-runtime','api-failover','diagnostic-logs','macos-arm64-compatibility','nightly-admission-audit','build-validation','dry-run'):
+        for name in ('action-runtime','api-failover','diagnostic-logs','macos-arm64-compatibility','nightly-admission-audit','dry-run'):
             w=yaml.safe_load((ROOT/f'.github/workflows/{name}.yml').read_text())
             self.assertIn('workflow_call',w['on']);self.assertNotIn('pull_request',w['on']);self.assertNotIn('push',w['on'])
 
@@ -146,6 +146,27 @@ class WorkflowTests(unittest.TestCase):
             for field in ('cross_run_reuse','release_reuse','release_eligible'):
                 policy.write_text(json.dumps(dict(original,**{field:True})))
                 with patch.object(drf,'POLICY',policy),self.assertRaises(ValueError):drf.policy()
+
+    def test_retired_entry_has_no_live_consumers(self):
+        workflows=ROOT/'.github/workflows'
+        self.assertFalse((workflows/'build-validation.yml').exists())
+        callers=set()
+        for path in workflows.glob('*.yml'):
+            w=yaml.safe_load(path.read_text())
+            for key,job in w.get('jobs',{}).items():
+                uses=job.get('uses','')
+                self.assertNotIn('build-validation.yml',uses)
+                if uses=='./.github/workflows/dry-run.yml':
+                    callers.add((path.name,key))
+                    self.assertEqual(set(job['with']),{'cif_plan'})
+                    self.assertNotIn('secrets',job)
+        self.assertEqual(callers,{('ci.yml','native'),('tag.yml','formal-dry-run'),
+                                  ('nightly.yml','formal-dry-run'),('dry-run-manual.yml','native')})
+        w=yaml.safe_load((workflows/'dry-run.yml').read_text())
+        self.assertEqual(w['on']['workflow_call']['inputs'],{'cif_plan':{'type':'string','required':True}})
+        self.assertIs(w['jobs']['linux']['with']['reuse_prepared'],True)
+        self.assertIs(w['jobs']['linux']['with']['observe_completion'],True)
+        self.assertEqual(w['jobs']['native-gate']['if'],'always()')
 
     def test_drf_core_has_no_production_privileges(self):
         path=ROOT/'.github/workflows/dry-run.yml';w=yaml.safe_load(path.read_text())

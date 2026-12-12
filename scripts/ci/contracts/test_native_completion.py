@@ -76,9 +76,15 @@ class NativeCompletionTests(unittest.TestCase):
         for file,job in [('dry-run.yml','package'),('dry-run.yml','windows-arm64-fixture'),('build-validation-linux.yml','native')]:
             steps=yaml.safe_load((ROOT/'.github/workflows'/file).read_text())['jobs'][job]['steps']
             obs=[i for i,s in enumerate(steps) if 'scripts.ci.native_completion' in s.get('run','')]
-            self.assertEqual(len(obs),1)
+            self.assertEqual(len(obs),2 if file=='dry-run.yml' else 1)
             self.assertNotEqual(steps[obs[0]].get('if'),'always()')
             cleanup=next(i for i,s in enumerate(steps) if s.get('name','').startswith(('Remove installable','Delete fictional')))
             self.assertLess(obs[0],cleanup)
+            if file=='dry-run.yml':
+                self.assertEqual(steps[obs[1]]['id'],'pair-completion')
+                self.assertIn("steps.pair-build.outcome == 'success'",steps[obs[1]]['if'])
+                upload=next(i for i,s in enumerate(steps) if s.get('id')=='pair-report')
+                second_cleanup=next(i for i,s in enumerate(steps) if s.get('name','').startswith('Remove paired source'))
+                self.assertLess(cleanup,obs[1]);self.assertLess(obs[1],upload);self.assertLess(upload,second_cleanup)
 
 if __name__=='__main__':unittest.main()

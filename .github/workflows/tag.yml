@@ -444,6 +444,31 @@ jobs:
         merge-multiple: false
     - name: Fail-closed expected target and cross-platform provenance gate
       run: python3 scripts/release/qualification.py aggregate --channel stable
+    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      if: inputs.release_mode == 'dry-run'
+      with:
+        name: ${{ needs.resolve.outputs.drf_plan_artifact }}
+        path: .work/drf-completion-plan
+    - name: Record complete ordinary Dry-run metadata (no release authority)
+      if: inputs.release_mode == 'dry-run'
+      env:
+        DRF_EXPECTED_UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
+        DRF_EXPECTED_VERSION: ${{ needs.resolve.outputs.upstream_version }}
+        DRF_EXPECTED_PATCHSET: ${{ needs.resolve.outputs.patchset }}
+        DRF_PLAN_ARTIFACT: ${{ needs.resolve.outputs.drf_plan_artifact }}
+        DRF_PLAN_DIGEST: ${{ needs.resolve.outputs.drf_plan_digest }}
+        DRF_RESOLVED_ARTIFACT: ${{ needs.resolve.outputs.drf_resolved_artifact }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -m scripts.ci.release_completion --channel stable --plan .work/drf-completion-plan/drf-release-plan.json --resolved .work/stable-lock/stable-lock.json --report .work/qualification-aggregate/aggregate.json --root .work/all-targets --aggregate-checksums .work/qualification-aggregate/SHA256SUMS --output .work/drf-release-completion.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: inputs.release_mode == 'dry-run'
+      with:
+        name: drf-release-completion-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/drf-release-completion.json
+        if-no-files-found: error
+        retention-days: 14
     - name: Attest qualified release inventory
       id: release-attestation
       if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.release_mode != 'dry-run'
