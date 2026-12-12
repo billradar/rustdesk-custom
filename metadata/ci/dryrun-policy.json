@@ -1,0 +1,40 @@
+{
+  "schema": "drf-policy-v1",
+  "ci_mode": {
+    "L2": "scoped",
+    "L3": "full"
+  },
+  "reuse_scope": "same-run-only",
+  "cross_run_reuse": false,
+  "release_reuse": false,
+  "configuration": "TEST ONLY",
+  "linux_configuration": "CI_PACKAGE_TEST",
+  "toolchain_observation": "PARTIAL_WORKER_OBSERVATIONS",
+  "release_eligible": false,
+  "recipe_files": [
+    ".github/workflows/dry-run.yml",
+    ".github/workflows/build-validation-linux.yml",
+    ".github/workflows/prepare-source.yml",
+    ".github/workflows/compat-check.yml",
+    "metadata/build/adapter-ci-candidates.json",
+    "metadata/build/ci-recipe-families.json",
+    "metadata/build/macos-arm64-policy.json",
+    "metadata/build/windows-arm64-policy.json",
+    "metadata/platform/ci-candidates.json",
+    "metadata/platform/runner-migrations.json",
+    "requirements.txt",
+    ".github/workflows/dry-run-manual.yml",
+    ".github/workflows/tag.yml",
+    ".github/workflows/nightly.yml",
+    "scripts/ci/dryrun_entry.py",
+    "scripts/ci/native_scope.py",
+    "scripts/ci/native_completion.py",
+    "scripts/build/linux.sh",
+    "scripts/ci/bfp_linux.py",
+    ".github/workflows/bfp-linux-pilot.yml",
+    "scripts/build/bfp_linux_pair.sh",
+    "scripts/ci/bfp_pool.py",
+    "scripts/ci/bfp_sdk.py",
+    "scripts/ci/bfp_desktop.py"
+  ]
+}

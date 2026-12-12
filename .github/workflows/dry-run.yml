@@ -1,13 +1,10 @@
-name: Full platform build validation (no publication)
+name: Unified Dry-run Core (no publication)
 'on':
   workflow_call:
     inputs:
       cif_plan:
         type: string
-        default: ''
-      include_linux:
-        type: boolean
-        default: true
+        required: true
     outputs:
       cif_receipt:
         value: ${{ jobs.native-gate.outputs.receipt }}
@@ -33,11 +30,12 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: python3 -m pip install -r requirements.txt
       - id: plan
         env:
           CIF_PLAN: ${{ inputs.cif_plan }}
-          LEGACY_INCLUDE_LINUX: ${{ inputs.include_linux }}
+          BFP_DESKTOP_PAIR: ${{ vars.CIF_BFP_DESKTOP_PAIR == 'on' && vars.CIF_BFP_CACHE != 'off' }}
           BUILD_CHANNEL: ci
           BUILD_CONFIGURATION: 'TEST ONLY'
           PATCHSET: v4
@@ -47,18 +45,18 @@ jobs:
     uses: ./.github/workflows/compat-check.yml
     with:
       upstream_repository: rustdesk/rustdesk
-      upstream_ref: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
-      upstream_sha: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      upstream_ref: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
+      upstream_sha: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
       channel: ci
-      isolate_artifacts: ${{ inputs.cif_plan != '' }}
+      isolate_artifacts: true
   formal-prepare:
     needs: matrix-plan
     name: Validate existing formal prepared-source pipeline (no production credentials)
     uses: ./.github/workflows/prepare-source.yml
     with:
       formal_validation: true
-      upstream_ref: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
-      upstream_sha: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      upstream_ref: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
+      upstream_sha: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
       patchset: v4
       channel: ci
   macos-arm64-bridge:
@@ -72,7 +70,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -157,9 +155,9 @@ jobs:
   package:
     needs: [matrix-plan, compatibility, macos-arm64-bridge, formal-prepare]
     if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_package == 'true' && needs.compatibility.result == 'success' && needs.formal-prepare.result == 'success' && (needs.matrix-plan.outputs.need_bridge != 'true' || needs.macos-arm64-bridge.result == 'success') }}
-    name: Fixture ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.variant }} (no publication)
+    name: Fixture ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.paired && 'Standard + SOS' || matrix.variant }} (no publication)
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 240
+    timeout-minutes: ${{ matrix.paired && 360 || 240 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix-plan.outputs.package) }}
@@ -172,12 +170,13 @@ jobs:
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
       FORMAL_VALIDATION: 'true'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
-      UPSTREAM_VERSION: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.version || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3')) }}
-      ARTIFACT_IDENTITY: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.version || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '1.5.4' || '1.5.3')) }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
+      UPSTREAM_VERSION: ${{ fromJSON(inputs.cif_plan).native_source.version }}
+      ARTIFACT_IDENTITY: ${{ fromJSON(inputs.cif_plan).native_source.version }}
       PLATFORM: ${{ matrix.platform }}
       PLATFORM_ARCH: ${{ matrix.arch }}
       VARIANT: ${{ matrix.variant }}
+      BFP_DESKTOP_PAIR: ${{ matrix.paired }}
       EXPECTED_RUNNER: ${{ matrix.runner }}
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
     steps:
@@ -229,7 +228,44 @@ jobs:
       - name: Verify Flutter ZIP extraction support
         if: matrix.platform == 'windows'
         run: bash scripts/build/ensure_windows_unzip.sh
+      - name: Verify the first paired source and isolate its package cache
+        if: matrix.paired
+        env:
+          CIF_PLAN: ${{ inputs.cif_plan }}
+        run: |
+          source scripts/validation/test_config.sh
+          python3 -m scripts.ci.bfp_desktop first
+      - name: Resolve official Flutter archive identity (optional BFP)
+        id: bfp-sdk-plan
+        if: vars.CIF_BFP_CACHE != 'off'
+        continue-on-error: true
+        env:
+          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
+        run: python3 -m scripts.ci.bfp_sdk plan
+      - name: Restore only compressed official Flutter distribution
+        id: bfp-sdk-cache
+        if: steps.bfp-sdk-plan.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-sdk-plan.outputs.path }}
+          key: ${{ steps.bfp-sdk-plan.outputs.key }}
+      - name: Verify official archive digest and privately extract Flutter
+        id: bfp-sdk-install
+        if: steps.bfp-sdk-plan.outcome == 'success'
+        continue-on-error: true
+        env:
+          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
+        run: python3 -m scripts.ci.bfp_sdk install
+      - name: Save verified compressed SDK before variant mutations
+        if: steps.bfp-sdk-install.outcome == 'success' && steps.bfp-sdk-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-sdk-plan.outputs.path }}
+          key: ${{ steps.bfp-sdk-plan.outputs.key }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        if: steps.bfp-sdk-install.outcome != 'success'
         with:
           flutter-version: ${{ steps.profile.outputs.flutter }}
           channel: stable
@@ -311,17 +347,68 @@ jobs:
         with:
           ndk-version: ${{ steps.profile.outputs.ndk }}
           add-to-path: true
+          # The action's unpacked cache restored an incomplete r28c tree in
+          # hosted ARM64/ARMv7 jobs. Preserve fresh installation and verify
+          # the actual compiler interface before entering vcpkg.
+          local-cache: false
+      - name: Verify Android NDK compiler interface
+        if: matrix.platform == 'android'
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          test -n "$NDK_PATH"
+          toolchain="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$toolchain/clang" && test -x "$toolchain/clang++"
+          "$toolchain/clang" --version
+          "$toolchain/clang++" --version
       - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
         with:
           vcpkgDirectory: ${{ matrix.platform == 'windows' && 'C:\vcpkg' || matrix.platform == 'macos' && format('{0}/.work/vcpkg', github.workspace) || '/opt/artifacts/vcpkg' }}
           vcpkgGitCommitId: ${{ steps.profile.outputs.vcpkg }}
           doNotCache: true
+      - name: Plan isolated BFP dependency pools
+        id: bfp-pool
+        if: vars.CIF_BFP_CACHE != 'off'
+        env:
+          BFP_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+        run: python3 -m scripts.ci.bfp_pool
+      - name: Reuse Cargo crate download archives (not target output)
+        id: bfp-crates-cache
+        if: steps.bfp-pool.outputs.cargo_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.cargo_path }}
+          key: ${{ steps.bfp-pool.outputs.cargo_key }}
+      - name: Reuse vcpkg third-party ABI cache (not installed tree)
+        id: bfp-native-cache
+        if: steps.bfp-pool.outputs.vcpkg_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
+          key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
+      - name: Reuse Android Gradle dependency downloads only
+        id: bfp-gradle-cache
+        if: matrix.platform == 'android' && steps.bfp-pool.outputs.gradle_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.gradle_path }}
+          key: ${{ steps.bfp-pool.outputs.gradle_key }}
       - name: Windows official vcpkg manifest install
         if: matrix.platform == 'windows'
         working-directory: .work/native/source
         env:
           VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
         run: '"$VCPKG_ROOT/vcpkg" install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"'
+      - name: Require completed common environment for paired execution
+        id: pair-ready
+        if: matrix.paired
+        env:
+          SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
+        run: test "$SDK_RESULT" = success
       - name: Shared Stable build core with fictional fixture only
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -335,6 +422,10 @@ jobs:
           else
             bash "scripts/build/$PLATFORM.sh"
           fi
+      - name: Bind completed package to actual worker observations
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: python3 -m scripts.ci.native_completion .work/native/package-report.json "$PLATFORM" "$PLATFORM_ARCH" "$VARIANT"
       - name: Remove installable fixture packages and source from runner
         if: always()
         run: rm -rf -- .work/native/source .work/formal-bundle .work/native/mac-arm-bridge artifacts
@@ -347,6 +438,131 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Remove first mutable source and select the SOS variant
+        id: pair-switch
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success'
+        run: |
+          rm -rf -- .work/native .work/formal-mac .work/formal-bundle artifacts .work/platform-profile.json
+          echo 'VARIANT=sos' >> "$GITHUB_ENV"
+      - name: Download independently prepared SOS source
+        id: pair-download
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-switch.outcome == 'success'
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: ${{ needs.formal-prepare.outputs.sos_artifact }}
+          path: .work/formal-bundle
+      - name: Verify SOS source and reset mutable dependency trees
+        id: pair-source
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-download.outcome == 'success'
+        env:
+          CIF_PLAN: ${{ inputs.cif_plan }}
+        run: |
+          source scripts/validation/test_config.sh
+          python3 scripts/source/prepared_source.py unpack --bundle .work/formal-bundle --destination .work/native --variant sos --sha "$UPSTREAM_EXPECTED_SHA" --patchset "$PATCHSET" --formal-validation
+          python3 scripts/source/verify_source.py .work/native/source sos --automation
+          rm -rf -- .work/formal-bundle
+          python3 -m scripts.ci.bfp_desktop second
+      - name: Re-extract a private SDK from the same verified distribution
+        id: pair-sdk
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-source.outcome == 'success'
+        env:
+          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
+        run: python3 -m scripts.ci.bfp_sdk reset
+      - name: Restore dedicated Mac ARM Bridge for SOS
+        id: pair-mac-bridge
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-sdk.outcome == 'success' && matrix.platform == 'macos' && matrix.arch == 'aarch64'
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: macos-arm64-formal-bridge-${{ github.run_id }}
+          path: .work/native/mac-arm-bridge
+      - name: Apply and verify independent Mac ARM SOS transformation
+        id: pair-mac-transform
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-mac-bridge.outcome == 'success' && matrix.platform == 'macos' && matrix.arch == 'aarch64'
+        run: |
+          source scripts/validation/test_config.sh
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          python3 -m scripts.build.macos_arm64 transform .work/native/source --bridge .work/native/mac-arm-bridge --formal-validation
+          python3 -m scripts.build.macos_arm64 verify .work/native/source --formal-validation
+          mkdir -p .work/formal-mac/report
+          cp .work/native/source/{source-manifest.json,macos-arm64-transform.json} .work/formal-mac/report/
+      - name: Retain independent Mac ARM SOS transformation receipt
+        id: pair-mac-receipt
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-mac-transform.outcome == 'success' && matrix.platform == 'macos' && matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: v4-formal-mac-arm64-sos-receipt
+          path: .work/formal-mac/report
+          if-no-files-found: error
+          retention-days: 7
+      - name: Restore the same checked custom Windows engine in the private SOS SDK
+        id: pair-win-engine
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-sdk.outcome == 'success' && matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-FileHash .work/engine.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:ENGINE_ARCHIVE_SHA256) { throw 'Common Windows engine archive changed' }
+          flutter precache --windows
+          if ($LASTEXITCODE -ne 0) { throw 'flutter precache failed' }
+          Expand-Archive .work/engine.zip .work/bfp-desktop/engine-sos
+          $engine = Join-Path $env:FLUTTER_ROOT 'bin/cache/artifacts/engine/windows-x64-release'
+          Copy-Item .work/bfp-desktop/engine-sos/* $engine -Recurse -Force
+      - name: Apply the same verified Windows SDK patch to the SOS extraction
+        id: pair-win-patch
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-win-engine.outcome == 'success' && matrix.platform == 'windows'
+        run: |
+          sdk=$(dirname "$(dirname "$(command -v flutter)")")
+          patch="$PWD/.work/native/source/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          git -C "$sdk" apply --check "$patch"
+          git -C "$sdk" apply "$patch"
+      - name: Install independent SOS native dependency tree
+        id: pair-win-deps
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-win-patch.outcome == 'success' && matrix.platform == 'windows'
+        working-directory: .work/native/source
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        run: '"$VCPKG_ROOT/vcpkg" install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"'
+      - name: Compile and validate the independent SOS client
+        id: pair-build
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-sdk.outcome == 'success' && (matrix.platform != 'windows' || steps.pair-win-deps.outcome == 'success') && (matrix.platform != 'macos' || matrix.arch != 'aarch64' || steps.pair-mac-receipt.outcome == 'success')
+        run: |
+          source scripts/validation/test_config.sh
+          if [[ "$PLATFORM" == windows ]]; then
+            python3 -c 'from scripts.build.windows_arm64 import pe; pe(".work/topmost/WindowInjection/x64/Release/WindowInjection.dll","x86_64")'
+            export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/x64/Release/WindowInjection.dll")"
+            bash scripts/build/sos.sh "$UPSTREAM_EXPECTED_SHA"
+            python3 -m scripts.build.platform_ci_report .work/native/source windows x86_64 sos
+          else
+            bash scripts/build/macos.sh
+          fi
+      - name: Bind independent SOS completion
+        id: pair-completion
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-build.outcome == 'success'
+        run: python3 -m scripts.ci.native_completion .work/native/package-report.json "$PLATFORM" "$PLATFORM_ARCH" sos
+      - name: Retain independent SOS package report
+        id: pair-report
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-completion.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: v4-fixture-${{ matrix.platform }}-${{ matrix.arch }}-sos-report
+          path: .work/native/package-report.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove paired source and all installable SOS packages
+        if: always() && matrix.paired
+        run: rm -rf -- .work/native .work/formal-mac .work/formal-bundle artifacts .work/bfp-desktop
+      - name: Record observed BFP cache and setup metrics (not qualification)
+        if: always()
+        env:
+          SDK_REUSED: ${{ steps.bfp-sdk-install.outputs.archive_reused }}
+          SDK_SECONDS: ${{ steps.bfp-sdk-install.outputs.setup_seconds }}
+          SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
+          CRATES_HIT: ${{ steps.bfp-crates-cache.outputs.cache-hit }}
+          VCPKG_HIT: ${{ steps.bfp-native-cache.outputs.cache-hit }}
+          GRADLE_HIT: ${{ steps.bfp-gradle-cache.outputs.cache-hit }}
+          SOS_SDK_SECONDS: ${{ steps.pair-sdk.outputs.setup_seconds }}
+        run: |
+          python3 -m scripts.ci.bfp_telemetry
+
   linux:
     name: Reuse the same formal source pair for planned Linux targets
     if: ${{ needs.matrix-plan.outputs.has_linux == 'true' }}
@@ -354,13 +570,14 @@ jobs:
     uses: ./.github/workflows/build-validation-linux.yml
     with:
       reuse_prepared: true
+      observe_completion: true
       matrix_json: ${{ needs.matrix-plan.outputs.linux }}
-      upstream_sha: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      upstream_sha: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
       prepared_standard: ${{ needs.formal-prepare.outputs.standard_artifact }}
       prepared_sos: ${{ needs.formal-prepare.outputs.sos_artifact }}
   formal-summary:
     name: Verify planned same-run base package reports (no release authority)
-    if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_base == 'true' && (inputs.cif_plan != '' || inputs.include_linux) }}
+    if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_base == 'true' }}
     needs: [matrix-plan, compatibility, formal-prepare, macos-arm64-bridge, package, linux]
     outputs:
       cif_evidence: ${{ steps.cif-evidence.outputs.evidence }}
@@ -373,7 +590,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || (github.event_name == 'pull_request' && (github.head_ref == 'development' || (github.head_ref == 'refactor/main-route-compatibility-handoff' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository && '7c980dfa24fedfc700df196adfe2d6db1912a7d8' || '51f94394ce61e1f3d26229565c326b2862cbdd1f')) }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
     steps:
       - name: Reject incomplete target execution
         env:
@@ -409,27 +626,23 @@ jobs:
           pattern: v4-formal-mac-arm64-*-receipt
           path: .work/formal-receipts
       - env:
-          CIF_MODE: ${{ inputs.cif_plan != '' }}
           TARGETS: ${{ needs.matrix-plan.outputs.base_targets }}
         run: |
-          args=()
-          [[ "$CIF_MODE" != true ]] || args+=(--selected-targets "$TARGETS")
-          python3 -m scripts.release.formal_entry aggregate --reports .work/formal-reports --receipts .work/formal-receipts --output .work/formal-dry-run.json "${args[@]}"
+          python3 -m scripts.release.formal_entry aggregate --reports .work/formal-reports --receipts .work/formal-receipts --output .work/formal-dry-run.json --selected-targets "$TARGETS"
       - id: cif-evidence
-        if: inputs.cif_plan != ''
         run: python3 -m scripts.ci.native_gate summary --kind base --report .work/formal-dry-run.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: ${{ inputs.cif_plan != '' && 'cif-native-base' || 'formal-v4-dry-run' }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          name: cif-native-base-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: .work/formal-dry-run.json
           if-no-files-found: error
           retention-days: 7
   windows-arm64-fixture:
-    name: Supplemental Windows ARM64 ${{ matrix.variant }} (no publication)
+    name: Supplemental Windows ARM64 ${{ matrix.paired && 'Standard + SOS' || matrix.variant }} (no publication)
     if: ${{ needs.matrix-plan.outputs.has_windows_arm64 == 'true' }}
     needs: [matrix-plan, compatibility, formal-prepare, macos-arm64-bridge]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 240
+    timeout-minutes: ${{ matrix.paired && 360 || 240 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix-plan.outputs.windows_arm64) }}
@@ -442,13 +655,14 @@ jobs:
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
       FORMAL_VALIDATION: 'true'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || '7c980dfa24fedfc700df196adfe2d6db1912a7d8') }}
-      UPSTREAM_VERSION: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.version || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || '1.5.4') }}
-      ARTIFACT_IDENTITY: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.version || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && '1.5.5' || '1.5.4') }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
+      UPSTREAM_VERSION: ${{ fromJSON(inputs.cif_plan).native_source.version }}
+      ARTIFACT_IDENTITY: ${{ fromJSON(inputs.cif_plan).native_source.version }}
       PLATFORM: windows
       PLATFORM_ARCH: aarch64
       WINDOWS_ARCH: aarch64
       VARIANT: ${{ matrix.variant }}
+      BFP_DESKTOP_PAIR: ${{ matrix.paired }}
       EXPECTED_RUNNER: windows-11-arm
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
       VCPKG_DEFAULT_HOST_TRIPLET: arm64-windows-static
@@ -480,7 +694,44 @@ jobs:
           arch: arm64
       - name: Verify Flutter ZIP extraction support
         run: bash scripts/build/ensure_windows_unzip.sh
+      - name: Verify the first paired source and isolate its package cache
+        if: matrix.paired
+        env:
+          CIF_PLAN: ${{ inputs.cif_plan }}
+        run: |
+          source scripts/validation/test_config.sh
+          python3 -m scripts.ci.bfp_desktop first
+      - name: Resolve official Flutter archive identity (optional BFP)
+        id: bfp-sdk-plan
+        if: vars.CIF_BFP_CACHE != 'off'
+        continue-on-error: true
+        env:
+          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
+        run: python3 -m scripts.ci.bfp_sdk plan
+      - name: Restore only compressed official Flutter distribution
+        id: bfp-sdk-cache
+        if: steps.bfp-sdk-plan.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-sdk-plan.outputs.path }}
+          key: ${{ steps.bfp-sdk-plan.outputs.key }}
+      - name: Verify official archive digest and privately extract Flutter
+        id: bfp-sdk-install
+        if: steps.bfp-sdk-plan.outcome == 'success'
+        continue-on-error: true
+        env:
+          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
+        run: python3 -m scripts.ci.bfp_sdk install
+      - name: Save verified compressed SDK before variant mutations
+        if: steps.bfp-sdk-install.outcome == 'success' && steps.bfp-sdk-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-sdk-plan.outputs.path }}
+          key: ${{ steps.bfp-sdk-plan.outputs.key }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        if: steps.bfp-sdk-install.outcome != 'success'
         with:
           flutter-version: ${{ steps.profile.outputs.flutter }}
           channel: stable
@@ -509,6 +760,28 @@ jobs:
           vcpkgDirectory: C:\vcpkg
           vcpkgGitCommitId: ${{ steps.profile.outputs.vcpkg }}
           doNotCache: true
+      - name: Plan isolated BFP dependency pools
+        id: bfp-pool
+        if: vars.CIF_BFP_CACHE != 'off'
+        env:
+          BFP_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+        run: python3 -m scripts.ci.bfp_pool
+      - name: Reuse Cargo crate download archives (not target output)
+        id: bfp-crates-cache
+        if: steps.bfp-pool.outputs.cargo_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.cargo_path }}
+          key: ${{ steps.bfp-pool.outputs.cargo_key }}
+      - name: Reuse vcpkg third-party ABI cache (not installed tree)
+        id: bfp-native-cache
+        if: steps.bfp-pool.outputs.vcpkg_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
+          key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
       - name: Install pinned native dependencies
         working-directory: .work/native/source
         run: |
@@ -527,6 +800,12 @@ jobs:
           test "$(git -C .work/topmost rev-parse HEAD)" = "$HELPER_SHA"
           MSBuild.exe .work/topmost/WindowInjection/WindowInjection.vcxproj -p:Configuration=Release -p:Platform=ARM64 -p:TargetVersion=Windows10
           python3 -c 'from scripts.build.windows_arm64 import pe; pe(".work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")'
+      - name: Require completed common environment for paired execution
+        id: pair-ready
+        if: matrix.paired
+        env:
+          SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
+        run: test "$SDK_RESULT" = success
       - name: Shared native Windows build and EXE/MSI package validation
         env:
           RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/native/arm-bridge
@@ -535,6 +814,8 @@ jobs:
           export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")"
           bash "scripts/build/$VARIANT.sh" "$UPSTREAM_EXPECTED_SHA"
           python3 -m scripts.build.windows_arm64_fixture report .work/native/source
+      - name: Bind completed ARM64 package to actual worker observations
+        run: python3 -m scripts.ci.native_completion .work/native/windows-arm64-report/report.json windows aarch64 "$VARIANT"
       - name: Remove installable test packages and scratch source
         if: always()
         run: rm -rf -- .work/native/source .work/native/arm-bridge .work/formal-bundle artifacts
@@ -544,6 +825,100 @@ jobs:
           path: .work/native/windows-arm64-report
           if-no-files-found: error
           retention-days: 7
+      - name: Remove first mutable source and select the SOS variant
+        id: pair-switch
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success'
+        run: |
+          rm -rf -- .work/native .work/formal-mac .work/formal-bundle artifacts .work/platform-profile.json
+          echo 'VARIANT=sos' >> "$GITHUB_ENV"
+      - name: Download independently prepared SOS source
+        id: pair-download
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-switch.outcome == 'success'
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: ${{ needs.formal-prepare.outputs.sos_artifact }}
+          path: .work/formal-bundle
+      - name: Verify SOS source and reset mutable dependency trees
+        id: pair-source
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-download.outcome == 'success'
+        env:
+          CIF_PLAN: ${{ inputs.cif_plan }}
+        run: |
+          source scripts/validation/test_config.sh
+          python3 scripts/source/prepared_source.py unpack --bundle .work/formal-bundle --destination .work/native --variant sos --sha "$UPSTREAM_EXPECTED_SHA" --patchset "$PATCHSET" --formal-validation
+          python3 scripts/source/verify_source.py .work/native/source sos --automation
+          rm -rf -- .work/formal-bundle
+          python3 -m scripts.ci.bfp_desktop second
+      - name: Re-extract a private SDK from the same verified distribution
+        id: pair-sdk
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-source.outcome == 'success'
+        env:
+          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
+        run: python3 -m scripts.ci.bfp_sdk reset
+      - name: Verify native Dart and ARM64 engine in the private SOS SDK
+        id: pair-arm-engine
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-sdk.outcome == 'success'
+        shell: pwsh
+        run: |
+          & ./scripts/build/prepare_windows_arm64_flutter.ps1
+          $engine = "$env:FLUTTER_ROOT/bin/cache/artifacts/engine/windows-arm64-release/flutter_windows.dll"
+          python -c "from scripts.build.windows_arm64 import pe; import sys; pe(sys.executable); pe(r'$engine')"
+          if ($LASTEXITCODE -ne 0) { throw 'Python/engine ARM64 machine check failed' }
+          $rust = rustc -vV | Out-String
+          if ($rust -notmatch 'host: aarch64-pc-windows-msvc') { throw 'Rust host is not native ARM64' }
+      - name: Install independent ARM64 SOS dependencies
+        id: pair-arm-deps
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-arm-engine.outcome == 'success'
+        working-directory: .work/native/source
+        run: |
+          "$VCPKG_ROOT/vcpkg" install --triplet arm64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+          echo "SODIUM_LIB_DIR=$VCPKG_ROOT/installed/arm64-windows-static/lib" >> "$GITHUB_ENV"
+      - name: Restore dedicated ARM64 Bridge for SOS
+        id: pair-arm-bridge
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-arm-deps.outcome == 'success'
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: macos-arm64-formal-bridge-${{ github.run_id }}
+          path: .work/native/arm-bridge
+      - name: Compile and validate the independent native ARM64 SOS client
+        id: pair-build
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-arm-bridge.outcome == 'success'
+        env:
+          RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/native/arm-bridge
+        run: |
+          source scripts/validation/test_config.sh
+          python3 -c 'from scripts.build.windows_arm64 import pe; pe(".work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")'
+          export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")"
+          bash scripts/build/sos.sh "$UPSTREAM_EXPECTED_SHA"
+          python3 -m scripts.build.windows_arm64_fixture report .work/native/source
+      - name: Bind independent ARM64 SOS completion
+        id: pair-completion
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-build.outcome == 'success'
+        run: python3 -m scripts.ci.native_completion .work/native/windows-arm64-report/report.json windows aarch64 sos
+      - name: Retain independent ARM64 SOS package report
+        id: pair-report
+        if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-completion.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: supplemental-windows-arm64-sos-report
+          path: .work/native/windows-arm64-report
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove paired source and all installable SOS packages
+        if: always() && matrix.paired
+        run: rm -rf -- .work/native .work/formal-mac .work/formal-bundle artifacts .work/bfp-desktop
+      - name: Record observed BFP cache and setup metrics (not qualification)
+        if: always()
+        env:
+          SDK_REUSED: ${{ steps.bfp-sdk-install.outputs.archive_reused }}
+          SDK_SECONDS: ${{ steps.bfp-sdk-install.outputs.setup_seconds }}
+          SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
+          CRATES_HIT: ${{ steps.bfp-crates-cache.outputs.cache-hit }}
+          VCPKG_HIT: ${{ steps.bfp-native-cache.outputs.cache-hit }}
+          SOS_SDK_SECONDS: ${{ steps.pair-sdk.outputs.setup_seconds }}
+        run: |
+          python3 -m scripts.ci.bfp_telemetry
+
   windows-arm64-summary:
     name: Verify planned supplemental Windows ARM64 reports (no release authority)
     if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_windows_arm64 == 'true' }}
@@ -556,7 +931,7 @@ jobs:
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
-      UPSTREAM_EXPECTED_SHA: ${{ inputs.cif_plan != '' && fromJSON(inputs.cif_plan).native_source.sha || (github.event_name == 'pull_request' && github.head_ref == 'refactor/stable-1.5.5-unified-linux' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf' || '7c980dfa24fedfc700df196adfe2d6db1912a7d8') }}
+      UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
     steps:
       - name: Require planned native workers
         env:
@@ -583,7 +958,7 @@ jobs:
           retention-days: 7
 
   native-gate:
-    if: always() && inputs.cif_plan != ''
+    if: always()
     needs: [matrix-plan, compatibility, formal-prepare, macos-arm64-bridge, package, linux, formal-summary, windows-arm64-fixture, windows-arm64-summary]
     runs-on: ubuntu-22.04
     outputs:
@@ -597,4 +972,10 @@ jobs:
         env:
           CIF_PLAN: ${{ inputs.cif_plan }}
           CIF_NEEDS: ${{ toJSON(needs) }}
-        run: python3 -m scripts.ci.native_gate gate
+        run: python3 -m scripts.ci.native_gate gate --output .work/drf-ci-evidence.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: drf-ci-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: .work/drf-ci-evidence.json
+          if-no-files-found: error
+          retention-days: 14

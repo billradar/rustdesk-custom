@@ -8,7 +8,7 @@ env:
       formal_source_sha:
         type: string
         default: ''
-        description: Explicit non-release v4 source SHA; requires dry-run, no Wayland, non-main branch
+        description: Exact reviewed CIF native source SHA; CI-only dry-run, no Wayland, non-main branch
       force_retry:
         type: boolean
         default: false
@@ -33,31 +33,33 @@ concurrency:
 
 jobs:
   formal-gate:
-    name: Validate explicit formal v4 dry-run boundary
+    name: Validate explicit credential-free DRF boundary
     if: inputs.formal_source_sha != ''
     runs-on: ubuntu-22.04
     permissions:
       contents: read
-    env:
-      FORMAL_ENTRY_CHANNEL: stable
-      FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}
-      RELEASE_MODE: ${{ inputs.release_mode }}
-      INCLUDE_WAYLAND: 'false'
-      FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
-      REQUESTED_REF: ${{ inputs.upstream_ref }}
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
     - run: python3 -m pip install -r requirements.txt
-    - run: python3 -m scripts.release.formal_entry gate
+    - id: plan
+      run: python3 -m scripts.ci.dryrun_entry --output .work/drf-entry-plan.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: drf-entry-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/drf-entry-plan.json
+        if-no-files-found: error
+        retention-days: 14
   formal-dry-run:
-    name: Run all 13 admitted v4 targets without release credentials
+    name: Run reviewed native DRF targets (CI only, no release authority)
     needs: formal-gate
     if: inputs.formal_source_sha != '' && needs.formal-gate.result == 'success'
-    uses: ./.github/workflows/build-validation.yml
+    uses: ./.github/workflows/dry-run.yml
     with:
-      include_linux: true
+      cif_plan: ${{ needs.formal-gate.outputs.plan }}
   resolve:
     name: '01 · Resolve Stable source identity'
     if: inputs.formal_source_sha == ''
@@ -72,6 +74,9 @@ jobs:
       lock_artifact: ${{ steps.lock.outputs.lock_artifact }}
       signing_enabled: ${{ steps.lock.outputs.signing_enabled }}
       dedup_skip: ${{ steps.dedup.outputs.skip }}
+      drf_plan_artifact: ${{ steps.drf-plan.outputs.artifact }}
+      drf_plan_digest: ${{ steps.drf-plan.outputs.digest }}
+      drf_resolved_artifact: ${{ steps.drf-plan.outputs.resolved_artifact }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
@@ -124,6 +129,27 @@ jobs:
         ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
         SELECTED_PATCHSET: ${{ steps.patchset.outputs.patchset }}
       run: python3 -m scripts.release.stable_lock create --discovery .work/channel.json --patchset "$SELECTED_PATCHSET"
+    - run: python3 -m pip install -r requirements.txt
+      if: inputs.release_mode == 'dry-run'
+    - id: drf-plan
+      name: Plan ordinary Release Dry-run without build credentials
+      if: inputs.release_mode == 'dry-run'
+      env:
+        DRF_EXPECTED_UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
+        DRF_EXPECTED_VERSION: ${{ steps.resolve.outputs.version }}
+        DRF_EXPECTED_PATCHSET: ${{ steps.patchset.outputs.patchset }}
+        INCLUDE_WAYLAND: 'false'
+        ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
+        STABLE_LOCK_SHA256: ${{ steps.lock.outputs.lock_sha256 }}
+        EXPECTED_BUILD_IDENTITY: ${{ steps.lock.outputs.build_identity }}
+      run: python3 -m scripts.ci.release_dryrun --channel stable --resolved .work/stable-lock.json --output .work/drf-release-plan.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: inputs.release_mode == 'dry-run'
+      with:
+        name: drf-release-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/drf-release-plan.json
+        if-no-files-found: error
+        retention-days: 14
     - id: dedup
       name: Skip earlier active or successful identical Stable builds
       if: github.ref == 'refs/heads/main'
@@ -183,11 +209,29 @@ jobs:
         name: release-preflight-${{ github.run_id }}-attempt-${{ github.run_attempt }}
         path: .work/channel.json
         if-no-files-found: warn
+  release-execution:
+    name: Verify ordinary CD execution entry
+    needs: [resolve, draft-preflight]
+    if: needs.draft-preflight.outputs.build_needed == 'true'
+    uses: ./.github/workflows/release-execution.yml
+    with:
+      channel: stable
+      release_mode: ${{ inputs.release_mode }}
+      upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
+      upstream_version: ${{ needs.resolve.outputs.upstream_version }}
+      patchset: ${{ needs.resolve.outputs.patchset }}
+      plan_artifact: ${{ needs.resolve.outputs.drf_plan_artifact }}
+      plan_digest: ${{ needs.resolve.outputs.drf_plan_digest }}
+      resolved_artifact: ${{ needs.resolve.outputs.drf_resolved_artifact }}
+      stable_lock_sha256: ${{ needs.resolve.outputs.lock_sha256 }}
+      stable_build_identity: ${{ needs.resolve.outputs.build_identity }}
+      signing_enabled: ${{ needs.resolve.outputs.signing_enabled }}
   prepare:
     name: '03 · Prepare exact production source'
     needs:
     - resolve
     - draft-preflight
+    - release-execution
     if: needs.draft-preflight.outputs.build_needed == 'true'
     uses: ./.github/workflows/prepare-source.yml
     with:
@@ -400,6 +444,31 @@ jobs:
         merge-multiple: false
     - name: Fail-closed expected target and cross-platform provenance gate
       run: python3 scripts/release/qualification.py aggregate --channel stable
+    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      if: inputs.release_mode == 'dry-run'
+      with:
+        name: ${{ needs.resolve.outputs.drf_plan_artifact }}
+        path: .work/drf-completion-plan
+    - name: Record complete ordinary Dry-run metadata (no release authority)
+      if: inputs.release_mode == 'dry-run'
+      env:
+        DRF_EXPECTED_UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
+        DRF_EXPECTED_VERSION: ${{ needs.resolve.outputs.upstream_version }}
+        DRF_EXPECTED_PATCHSET: ${{ needs.resolve.outputs.patchset }}
+        DRF_PLAN_ARTIFACT: ${{ needs.resolve.outputs.drf_plan_artifact }}
+        DRF_PLAN_DIGEST: ${{ needs.resolve.outputs.drf_plan_digest }}
+        DRF_RESOLVED_ARTIFACT: ${{ needs.resolve.outputs.drf_resolved_artifact }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -m scripts.ci.release_completion --channel stable --plan .work/drf-completion-plan/drf-release-plan.json --resolved .work/stable-lock/stable-lock.json --report .work/qualification-aggregate/aggregate.json --root .work/all-targets --aggregate-checksums .work/qualification-aggregate/SHA256SUMS --output .work/drf-release-completion.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: inputs.release_mode == 'dry-run'
+      with:
+        name: drf-release-completion-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/drf-release-completion.json
+        if-no-files-found: error
+        retention-days: 14
     - name: Attest qualified release inventory
       id: release-attestation
       if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.release_mode != 'dry-run'

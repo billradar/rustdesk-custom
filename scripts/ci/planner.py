@@ -77,14 +77,19 @@ def plan(metadata, paths, *, event, custom_sha, force=False):
     return {**result,'plan_digest':digest(result)}
 
 
-def concurrency(event, repository, *, pr_number=None, run_id=None):
-    if event == 'pull_request':
-        if type(pr_number) is not int or pr_number < 1:
-            raise ValueError('missing PR number')
-        return f'cif-pr-{repository}-{pr_number}', True
-    if type(run_id) is not int or run_id < 1:
-        raise ValueError('missing run ID')
-    return f'cif-{event}-{repository}-{run_id}', False
+def concurrency(event, repository, *, branch, upstream_ref='', custom_sha='', router=False):
+    """Mirror ci.yml's per-source concurrency identity, not a per-run lock."""
+    if not isinstance(branch,str) or not branch or not repository:
+        raise ValueError('missing branch identity')
+    if event == 'workflow_dispatch' and router:
+        return 'action-created-ci', False
+    if event == 'workflow_dispatch' and upstream_ref:
+        if not SHA.fullmatch(custom_sha):
+            raise ValueError('missing exact-ref custom SHA')
+        return f'cif-exact-{custom_sha}-{upstream_ref}', False
+    if event not in ('pull_request','push','schedule','workflow_dispatch'):
+        raise ValueError('unsupported CI event')
+    return f'cif-branch-{repository}-{branch}', True
 
 
 def gate(p, receipts, *, custom_sha, run_id, run_attempt):

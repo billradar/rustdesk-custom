@@ -34,8 +34,8 @@ class RuntimeContract(unittest.TestCase):
     def test_windows_flutter_requires_zip_preflight(self):
         workflows = ROOT / '.github/workflows'
         cases = (
-            ('build-validation.yml', 'package', "matrix.platform == 'windows'"),
-            ('build-validation.yml', 'windows-arm64-fixture', None),
+            ('dry-run.yml', 'package', "matrix.platform == 'windows'"),
+            ('dry-run.yml', 'windows-arm64-fixture', None),
             ('build-stable-windows.yml', 'build', None),
             ('build-stable-windows.yml', 'build-arm64', None),
             ('build.yml', 'build', None),

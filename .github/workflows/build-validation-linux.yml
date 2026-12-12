@@ -8,6 +8,9 @@ name: Linux package validation (no publication)
       upstream_sha:
         type: string
         default: 51f94394ce61e1f3d26229565c326b2862cbdd1f
+      observe_completion:
+        type: boolean
+        default: false
       reuse_prepared:
         type: boolean
         default: false
@@ -52,7 +55,7 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix: ${{ fromJSON(inputs.matrix_json) }}
     env:
       PYTHONPATH: .
@@ -191,6 +194,28 @@ jobs:
           assert manifest['vcpkg-configuration']['default-registry']['baseline']==sys.argv[2]
           assert sys.argv[3] in ('x64-linux','arm64-linux')
           PY
+      - name: Plan isolated BFP dependency pools
+        id: bfp-pool
+        if: inputs.observe_completion && vars.CIF_BFP_CACHE != 'off'
+        env:
+          BUILD_CONFIGURATION: CI_PACKAGE_TEST
+          PLATFORM_ARCH: ${{ matrix.arch }}
+          BFP_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+        run: python3 -m scripts.ci.bfp_pool
+      - name: Reuse Cargo crate download archives (not target output)
+        if: steps.bfp-pool.outputs.cargo_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.cargo_path }}
+          key: ${{ steps.bfp-pool.outputs.cargo_key }}
+      - name: Reuse vcpkg third-party ABI cache (not installed tree)
+        if: steps.bfp-pool.outputs.vcpkg_key != ''
+        continue-on-error: true
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
+          key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
       - name: Build real DEB/RPM using Stable Linux core (CI fixture, no publication)
         env:
           PLATFORM_ARCH: ${{ matrix.arch }}
@@ -200,6 +225,11 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/build/linux.sh
+      - name: Bind completed Linux package to actual worker and image observations
+        if: inputs.observe_completion
+        env:
+          PLATFORM_ARCH: ${{ matrix.arch }}
+        run: python3 -m scripts.ci.native_completion .work/native/package-report.json linux "$PLATFORM_ARCH" "$VARIANT"
       - name: Open verified Linux fixture in an isolated virtual display
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'validation/v4-linux-runtime' && github.event.pull_request.head.repo.full_name == github.repository && matrix.arch == 'x86_64' && matrix.variant == 'standard' }}
         run: |
