@@ -28,10 +28,32 @@ class Tests(unittest.TestCase):
     def test_force(self): self.assertEqual(self.p(['README.md'],force=True)['level'],'L3')
     def test_determinism(self): self.assertEqual(self.p(['README.md','scripts/build/linux.sh']),self.p(['scripts/build/linux.sh','README.md']))
     def test_concurrency(self):
-        self.assertEqual(concurrency('pull_request','a/b',pr_number=2),('cif-pr-a/b-2',True))
-        self.assertNotEqual(concurrency('pull_request','a/b',pr_number=2),concurrency('pull_request','a/b',pr_number=3))
-        self.assertNotEqual(concurrency('workflow_dispatch','a/b',run_id=2),concurrency('workflow_dispatch','a/b',run_id=3))
-        self.assertFalse(concurrency('schedule','a/b',run_id=2)[1])
+        for event in ('pull_request','push','workflow_dispatch','schedule'):
+            self.assertEqual(concurrency(event,'a/b',branch='topic'),('cif-branch-a/b-topic',True))
+        self.assertNotEqual(concurrency('pull_request','a/b',branch='topic'),concurrency('pull_request','a/b',branch='other'))
+        self.assertNotEqual(concurrency('pull_request','a/b',branch='topic'),concurrency('pull_request','fork/b',branch='topic'))
+        self.assertEqual(concurrency('workflow_dispatch','a/b',branch='main',router=True),('action-created-ci',False))
+        self.assertFalse(concurrency('workflow_dispatch','a/b',branch='main',upstream_ref='1.5.3',custom_sha=SHA)[1])
+    def test_dynamic_stack_concurrency(self):
+        import yaml
+        wf=yaml.safe_load((Path(__file__).resolve().parents[3]/'.github/workflows/ci.yml').read_text())
+        group=wf['concurrency']['group']
+        self.assertNotIn('CIF_STACK_TIP',group)
+        self.assertNotIn('stack/cif-',group)
+        self.assertIn("format('cif-branch-{0}-{1}', github.event.pull_request.head.repo.full_name, github.head_ref)",group)
+        self.assertNotIn('concurrency',wf['jobs']['native'])
+        control=yaml.safe_load((Path(__file__).resolve().parents[3]/'.github/workflows/stack-ci-control.yml').read_text())
+        cond=control['jobs']['cancel-ancestor-ci']['if']
+        self.assertNotIn('stack/cif-',cond)
+        self.assertIn('github.event.pull_request.draft == true',cond)
+        self.assertIn('github.event.pull_request.base.repo.full_name == github.repository',cond)
+        self.assertIn('closed',control['on']['pull_request']['types'])
+        restore=control['jobs']['restore-parent-ci']
+        self.assertIn("github.event.action == 'closed'",restore['if'])
+        self.assertIn('github.event.pull_request.merged == false',restore['if'])
+        self.assertEqual(restore['permissions']['actions'],'write')
+        self.assertEqual(restore['steps'][0]['with']['ref'],'${{ github.event.pull_request.head.sha }}')
+        self.assertIn('scripts.ci.stack_lifecycle',restore['steps'][1]['run'])
     def test_gate(self):
         p=self.p(['scripts/build/windows.sh']); args=dict(custom_sha=SHA,run_id=5,run_attempt=1)
         receipts=[dict(job=j,result='success',plan_digest=p['plan_digest'],**args) for j in p['required']]
