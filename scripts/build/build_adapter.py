@@ -100,7 +100,13 @@ def check(tree,channel='stable',*,recipe_review=False):
     profile,critical=inspect(tree)
     known=json.loads((ROOT/'metadata/build/adapter-profiles.json').read_text())
     approved=next((p for p in known['profiles'] if p['signature']==profile['signature']),None)
-    if approved is None:
+    from scripts.build import stable_dryrun_admission as stable_admission
+    if channel == 'stable' and not recipe_review and profile.get('upstream_version') == stable_admission.TAG:
+        candidate = _ci_candidate(tree,profile,allow_family=False)
+        profile.update(reviewed_profile=candidate['id'],candidate_source_sha=candidate['source_sha'],
+                       adapter_review_status='STABLE_155_DRY_RUN_RECIPE')
+        profile = stable_admission.common(candidate,profile)
+    elif approved is None:
         from scripts.build import nightly_admission
         dry_run=channel=='nightly' and not recipe_review and nightly_admission.enabled()
         if channel!='ci' and not recipe_review and not dry_run:

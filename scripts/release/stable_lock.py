@@ -27,6 +27,13 @@ def plan(data, patchset):
             or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version)
             or tag not in (version, 'v' + version) or data.get('upstream_ref') != tag):
         raise ValueError('Invalid Stable discovery for identity lock')
+    from scripts.build import stable_dryrun_admission as admission
+    marker = None
+    if sha == admission.SOURCE:
+        marker = admission.lock_marker(sha)
+        admission.require(data.get('dry_run_admission') == marker, 'missing resolved dry-run admission')
+    elif 'dry_run_admission' in data:
+        raise ValueError('Unexpected candidate dry-run marker on maintained source')
     if patchset != patchset_for_version(version, channel="stable", source_sha=sha):
         raise ValueError('Locked patchset differs from explicit version selection')
     verify(patchset)
@@ -41,12 +48,15 @@ def plan(data, patchset):
     identity = channel.build_identity(sha, patchset, common, sos,
                                      wayland_included=included, wayland_policy_sha256=policy,
                                      android_signing_enabled=signing)
-    return dict(schema=SCHEMA, channel='stable', version=version, upstream_sha=sha,
+    lock = dict(schema=SCHEMA, channel='stable', version=version, upstream_sha=sha,
                 upstream_ref=tag, upstream_tag=tag, patchset=patchset,
                 custom_repository_sha=custom, workflow_run=run,
                 common_patch_hash=common, sos_patch_hash=sos,
                 wayland_included=included, wayland_policy_sha256=policy,
                 android_signing_enabled=signing, build_identity=identity)
+    if marker is not None:
+        lock['dry_run_admission'] = marker
+    return lock
 
 
 def create(data, patchset, output):

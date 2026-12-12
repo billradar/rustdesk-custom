@@ -86,6 +86,15 @@ def complete(plan, report, roots, *, attempt, aggregate_checksums):
     require(report.get('result') == 'PASS' and report.get('required_gate') == 'PASS' and report.get('errors') == [], 'qualification incomplete')
     for key, value in dict(channel=plan['channel'], upstream_sha=plan['upstream_sha'], patchset=plan['patchset'], custom_repository_sha=plan['custom_sha'], build_run=str(plan['run_id'])).items():
         require(str(report.get(key)) == str(value), 'aggregate identity mismatch: '+key)
+    from scripts.build import stable_dryrun_admission as admission
+    candidate = plan['channel']=='stable' and plan['upstream_sha']==admission.SOURCE
+    if candidate:
+        require(plan.get('source',{}).get('dry_run_admission')==admission.lock_marker()
+                and report.get('dry_run_admission')==plan['source']['dry_run_admission']
+                and report.get('release_eligible') is False,
+                'missing exact Stable dry-run completion marker')
+        require({r['id']:r['runner'] for r in plan['targets']}==admission.review.expected_targets(),
+                'candidate dry-run requires exact full target matrix')
     expected = {r['id']:r for r in plan['targets']}
     require(len(expected)==len(plan['targets']), 'duplicate plan target')
     ordinary = {k for k,r in expected.items() if not r.get('build_flavor')}
@@ -116,6 +125,8 @@ def complete(plan, report, roots, *, attempt, aggregate_checksums):
             require(not info.get('formal_source_evidence') and info.get('release_eligible') is not False, 'CI-only worker is not ordinary CD')
             if row['platform']=='android':
                 require(info.get('signed_status')=='TEST SIGNED / NOT PRODUCTION SIGNED', 'ordinary dry-run requires test-signed Android')
+            if candidate:
+                admission.validate_manifest(read_json(path.parent/'source-manifest.json'),info)
             packages=package_inventory(path.parent)
             if key in ordinary:
                 for name in ['build-info.json','source-manifest.json','SHA256SUMS'] + ['packages/'+p['name'] for p in packages]:
@@ -126,6 +137,8 @@ def complete(plan, report, roots, *, attempt, aggregate_checksums):
             found[key] = dict(target_id=key, packages=packages, build_info_sha256=sha(path), source_manifest_sha256=sha(path.parent/'source-manifest.json'))
     require(set(found)==set(expected), 'missing planned worker evidence')
     result=dict(schema='drf-release-completion-v1', result='PASS', purpose='ordinary-cd-dry-run-completion', repository=plan['repository'], channel=plan['channel'], custom_sha=plan['custom_sha'], upstream_sha=plan['upstream_sha'], upstream_version=plan['upstream_version'], patchset=plan['patchset'], patch_revision=plan['patch_revision'], patch_hashes=plan['patch_hashes'], run_id=plan['run_id'], planning_attempt=plan['run_attempt'], run_attempt=attempt, plan_digest=plan['plan_digest'], recipe_digest=plan['recipe_digest'], qualification_digest=digest(report), qualification_checksums_sha256=sha(aggregate_checksums), targets=[found[k] for k in sorted(found)], toolchain_attested=False, producer_attempt_verified=False, release_eligible=False, production_reusable=False, cross_run_reusable=False)
+    if candidate:
+        result['dry_run_admission']=plan['source']['dry_run_admission']
     return dict(result, completion_digest=digest(result))
 
 

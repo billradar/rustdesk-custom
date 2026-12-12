@@ -121,6 +121,9 @@ def aggregate(root,channel,experimental, *, release_context=None, report_only=Fa
             'build_run':os.environ['GITHUB_RUN_ID'],'custom_repository_sha':os.environ['GITHUB_SHA'],
             'runtime_ui':'SKIPPED BY USER','real_remote_session':'NOT TESTED','code_signing':'DESKTOP NOT ENABLED; ANDROID '+('PRODUCTION IDENTITY VERIFIED' if android_signed else 'NOT ENABLED')}
     if release_context:report.update(release_context)
+    from scripts.build import stable_dryrun_admission as admission
+    if channel=='stable' and report['upstream_sha']==admission.SOURCE:
+        report.update(release_eligible=False,dry_run_admission=admission.lock_marker())
     out=ROOT/'.work/qualification-aggregate';out.mkdir(parents=True,exist_ok=True)
     (out/'aggregate.json').write_text(json.dumps(report,indent=2)+'\n')
     rows=[]

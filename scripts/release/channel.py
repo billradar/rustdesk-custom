@@ -124,6 +124,10 @@ def release_preflight(data, *, dry_run=False):
     if not PATCHSET_RE.fullmatch(data.get("patchset","")): raise ValueError("Invalid patchset")
     if data.get('upstream_ref')!=data.get('upstream_tag') or data.get('upstream_tag') not in (data['version'],'v'+data['version']):
         raise ValueError('Locked stable ref mismatch')
+    from scripts.build import stable_dryrun_admission as admission
+    if data['upstream_sha'] == admission.SOURCE:
+        admission.require(dry_run and data.get('dry_run_admission') == admission.lock_marker(),
+                          'candidate preflight is dry-run only and requires the resolved lock')
     require_selection(data['version'], data['patchset'], channel='stable', source_sha=data['upstream_sha'])
     custom_sha=os.environ.get('GITHUB_SHA','')
     if not re.fullmatch(r'[0-9a-f]{40}',custom_sha): raise ValueError('Stable preflight requires the exact custom repository SHA')
@@ -241,6 +245,18 @@ def resolve(channel,ref='',discovery_only=False):
     if channel=='stable':
         data=choose_stable(ref)
         data['upstream_ref']=data['upstream_tag']
+        from scripts.build import stable_dryrun_admission as admission
+        if ref == admission.TAG or data['upstream_sha'] == admission.SOURCE:
+            event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+            admission.context(os.environ,event)
+            if ref != admission.TAG:
+                raise ValueError('Candidate Stable dry-run requires explicit official tag')
+            data['channel']='stable'
+            tag=api('repos/rustdesk/rustdesk/git/ref/tags/'+admission.TAG)
+            release=api('repos/rustdesk/rustdesk/releases/tags/'+admission.TAG)
+            admission.verify_request(os.environ,event,data,tag,release)
+            admission.require(data.get('official_release_id')==release['id'], 'discovery release ID mismatch')
+            data['dry_run_admission']=admission.lock_marker()
     else:
         # Normal PR/main CI uses an exact reviewed source and locked patch revision.
         # Explicit --ref remains available for manual/ad-hoc checks and is used

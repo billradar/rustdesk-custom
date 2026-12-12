@@ -74,7 +74,10 @@ def check(tree):
     # Preserve historical Stable approval; Nightly selects its own channel.
     p, identity = inspect(tree,channel='nightly') if os.environ.get('BUILD_CHANNEL')=='nightly' else inspect(tree)
     approved = json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
-    if p.get('nightly_dry_run_admitted'):
+    if p.get('stable_dry_run_admitted'):
+        from scripts.build import stable_dryrun_admission
+        stable_dryrun_admission.windows_identity(identity,source_sha(tree))
+    elif p.get('nightly_dry_run_admitted'):
         from scripts.build import nightly_admission
         nightly_admission.windows_identity(identity,source_sha(tree))
     elif identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
@@ -83,7 +86,7 @@ def check(tree):
     # Legacy approved recipes can be reconstructed in a non-Git scratch tree.
     # Only the new helper identity requires an actual exact-source checkout.
     if p['patch_sha256'] == LOCKED_HELPER_SHA256:
-        locked_inputs(tree, LOCKED_SOURCE)
+        locked_inputs(tree, CI_STABLE_SOURCE if p.get('stable_dry_run_admitted') else LOCKED_SOURCE)
     return p
 
 def pe(path, arch='aarch64'):
@@ -164,15 +167,19 @@ def build_locked(tree):
     """Production wrapper for the exact native sequence already exercised by CI."""
     tree=Path(tree).resolve()
     manifest=json.loads((tree/'source-manifest.json').read_text())
-    if (os.environ.get('BUILD_CHANNEL')!='nightly'
+    source=manifest.get('upstream_sha')
+    channel='stable' if source==CI_STABLE_SOURCE else 'nightly'
+    if source==CI_STABLE_SOURCE:
+        from scripts.build import stable_dryrun_admission
+        stable_dryrun_admission.manifest_context(manifest)
+    if (source not in LOCKED_TRANSFORM_SOURCES or os.environ.get('BUILD_CHANNEL')!=channel
             or os.environ.get('BUILD_CONFIGURATION')!='PRODUCTION'
             or os.environ.get('RUNNER_OS')!='Windows' or os.environ.get('RUNNER_ARCH')!='ARM64'
             or os.environ.get('WINDOWS_ARCH')!='aarch64'
-            or manifest.get('upstream_sha')!=LOCKED_SOURCE
-            or os.environ.get('UPSTREAM_EXPECTED_SHA')!=LOCKED_SOURCE
+            or os.environ.get('UPSTREAM_EXPECTED_SHA')!=source
             or manifest.get('custom_repository_sha')!=os.environ.get('GITHUB_SHA')
             or str(manifest.get('prepare_workflow_run'))!=os.environ.get('GITHUB_RUN_ID')
-            or manifest.get('client_update_identity',{}).get('channel')!='nightly'
+            or manifest.get('client_update_identity',{}).get('channel')!=channel
             or 'formal_validation' in manifest):
         raise ValueError('ARM64 locked production worker context mismatch')
     # Do not substitute the CI fixture receipt or grant a recipe approval here.
@@ -191,7 +198,13 @@ def validate_receipt(folder, info):
         raise ValueError('ARM package/source receipt mismatch')
     identity={k:r['profile'][k] for k in ('signature','runner','target','triplet','flutter','bridge_flutter','patch_sha256')}
     approved=json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
-    if info['upstream_sha']==LOCKED_SOURCE:
+    if info['upstream_sha']==CI_STABLE_SOURCE:
+        from scripts.build import stable_dryrun_admission
+        stable_dryrun_admission.validate_manifest(m,info)
+        stable_dryrun_admission.windows_identity(identity,info['upstream_sha'])
+        if r['profile'].get('stable_dry_run_admitted') is not True or r['profile'].get('release_eligible') is not False:
+            raise ValueError('Stable Windows package lacks dry-run admission')
+    elif info['upstream_sha']==LOCKED_SOURCE:
         from scripts.build import nightly_admission
         nightly_admission.validate_manifest(m,info)
         nightly_admission.windows_identity(identity,info['upstream_sha'])

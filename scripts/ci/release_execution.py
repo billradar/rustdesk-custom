@@ -22,6 +22,11 @@ def request(channel, mode, event):
             and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', env.get('DRF_EXPECTED_VERSION',''))
             and re.fullmatch(r'v[1-9][0-9]*', env.get('DRF_EXPECTED_PATCHSET','')),
             'missing resolver source identity')
+    from scripts.build import stable_dryrun_admission as admission
+    if channel == 'stable' and env.get('DRF_EXPECTED_UPSTREAM_SHA') == admission.SOURCE:
+        require(mode == 'dry-run' and env.get('DRF_EXPECTED_VERSION') == admission.TAG
+                and env.get('DRF_EXPECTED_PATCHSET') == 'v4', 'candidate is dry-run only')
+        admission.event_context(admission.SOURCE, env=env, event=event)
     if mode == 'draft':
         require(env['GITHUB_REF'] == 'refs/heads/main' and not inputs.get('main_route_plan'),
                 'draft dispatch requires main and no Main Route plan')

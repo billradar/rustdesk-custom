@@ -83,13 +83,30 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
   if formal_worker:return verified(tree,formal_validation=True)
   receipt=json.loads((Path(tree)/'macos-arm64-transform.json').read_text())
   from scripts.build import nightly_admission
+  from scripts.build import stable_dryrun_admission as stable_admission
+  if receipt.get('upstream_sha')==stable_admission.SOURCE:
+   if channel!='stable':raise ValueError('BUILD_COMPAT: candidate Mac receipt requires Stable dry-run')
+   stable_admission.event_context(stable_admission.SOURCE)
   if receipt.get('upstream_sha')==nightly_admission.SOURCE:
    if channel!='nightly':raise ValueError('BUILD_COMPAT: locked Mac dry-run receipt requires Nightly channel')
    nightly_admission.require_context(nightly_admission.SOURCE)
   return verified(tree)
  p,j=inspect(tree,platform,arch);known=json.loads((ROOT/'metadata/platform/adapter-profiles.json').read_text())
  if p['official_disabled']:raise ValueError('BUILD_COMPAT: official job is disabled')
- if p['signature'] not in known['approved'].get(platform,[]):
+ from scripts.build import stable_dryrun_admission as stable_admission
+ if channel=='stable' and not recipe_review and p.get('tools',{}).get('VERSION')==stable_admission.TAG:
+  if (platform,arch)==('windows','aarch64'):
+   from scripts.build import windows_arm64
+   actual=windows_arm64.source_sha(tree)
+   stable_admission.event_context(actual)
+   windows_arm64.locked_inputs(tree,actual)
+   _,identity=windows_arm64.inspect(tree,channel='stable')
+   stable_admission.windows_identity(identity,actual)
+   p.update(candidate_source_sha=actual,dedicated_bridge=identity)
+  else:
+   p=_ci_platform_candidate(tree,p,platform,arch)
+  p=stable_admission.platform(p,platform,arch)
+ elif p['signature'] not in known['approved'].get(platform,[]):
   from scripts.build import nightly_admission
   dry_run=channel=='nightly' and not recipe_review and nightly_admission.enabled()
   if channel!='ci' and not recipe_review and not dry_run:

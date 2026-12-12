@@ -110,6 +110,11 @@ def make_plan(channel, path, event, *, plan_attempt=None):
                 'Stable lock or Wayland mismatch')
         separate = False
         source = {'kind': 'stable-lock', 'ref': lock['upstream_ref'], 'build_identity': lock['build_identity']}
+        from scripts.build import stable_dryrun_admission as admission
+        if sha == admission.SOURCE:
+            require(lock.get('dry_run_admission') == admission.lock_marker(sha, env=env, event=event),
+                    'missing exact Stable dry-run lock marker')
+            source['dry_run_admission'] = lock['dry_run_admission']
     else:
         require(data.get('upstream_repository') == 'rustdesk/rustdesk' and data.get('upstream_ref') == sha
                 and data.get('upstream_tag') == '', 'Nightly source identity mismatch')
@@ -141,7 +146,30 @@ def make_plan(channel, path, event, *, plan_attempt=None):
                     and (not inputs.get('official_run_id') or str(data['official_run_id']) == str(inputs['official_run_id']))
                     and (not inputs.get('expected_sha') or inputs['expected_sha'] == sha), 'official Nightly run mismatch')
             source = {'kind': 'official-nightly', 'official_run_id': str(data['official_run_id'])}
-    recipes = {name: hashlib.sha256((ROOT/name).read_bytes().replace(b'\r\n', b'\n')).hexdigest() for name in RECIPE_FILES}
+    recipe_files = RECIPE_FILES
+    if channel == 'stable' and 'dry_run_admission' in source:
+        recipe_files += ('scripts/build/stable_dryrun_admission.py',
+                         'scripts/build/stable_recipe_review.py',
+                         'docs/audits/stable-1.5.5-admission/review.json',
+                         'scripts/upstream/patchsets.py',
+                         'scripts/build/build_adapter.py',
+                         'scripts/platform/platform_adapter.py',
+                         'scripts/build/windows_arm64.py',
+                         'scripts/build/macos_arm64.py',
+                         'scripts/platform/unified_drm.py',
+                         'scripts/source/prepared_source.py',
+                         'scripts/build/windows.sh',
+                         'scripts/build/generate_flutter344_bridge.sh',
+                         'scripts/build/windows_arm64_native.py',
+                         'scripts/build/macos_arm64_ci.py',
+                         'scripts/source/apply_patches.sh',
+                         'scripts/release/package.py',
+                         'scripts/release/github.py',
+                         'scripts/platform/platform_package.py',
+                         'scripts/platform/platform_commands.py',
+                         'scripts/build/linux.sh',
+                         'scripts/build/macos.sh')
+    recipes = {name: hashlib.sha256((ROOT/name).read_bytes().replace(b'\r\n', b'\n')).hexdigest() for name in recipe_files}
     plan = dict(schema='drf-release-plan-v1', purpose='ordinary-cd-dry-run-preflight',
                 result='PLAN_READY', channel=channel, upstream_sha=sha, upstream_version=version,
                 patchset=patch, patch_revision=meta['revision'], patch_hashes=meta['hashes'],
