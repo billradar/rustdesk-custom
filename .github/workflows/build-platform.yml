@@ -78,9 +78,18 @@ jobs:
         p=json.load(open('.work/platform-profile.json'))
         if p['runner']!=os.environ['EXPECTED_RUNNER']:raise ValueError('BUILD_COMPAT: official runner mismatch')
         PY
+    - name: Restore isolated release dependencies
+      id: cd-deps
+      if: vars.CD_BFP_CACHE != 'off'
+      uses: ./.github/actions/cd-dependencies
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        PLATFORM_ARCH: ${{ inputs.arch }}
+        CD_FLUTTER: ${{ steps.profile.outputs.flutter }}
+        CD_VCPKG: ${{ steps.profile.outputs.vcpkg }}
     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
       id: android-flutter
-      if: inputs.platform == 'android'
+      if: inputs.platform == 'android' && steps.cd-deps.outputs.sdk != 'success'
       with:
         flutter-version: ${{ steps.profile.outputs.flutter }}
         channel: stable
@@ -99,7 +108,7 @@ jobs:
         components: rustfmt
     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
       id: flutter
-      if: inputs.platform == 'macos'
+      if: inputs.platform == 'macos' && steps.cd-deps.outputs.sdk != 'success'
       with:
         flutter-version: ${{ steps.profile.outputs.flutter }}
         channel: stable
@@ -124,14 +133,33 @@ jobs:
       id: dependencies
       if: inputs.platform == 'android'
       run: |
-        sudo apt-get update -y
-        sudo apt-get install -y clang cmake curl gcc-multilib g++-multilib libayatana-appindicator3-dev libasound2-dev libc6-dev libclang-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxdo-dev libxfixes-dev llvm-dev nasm ninja-build openjdk-17-jdk-headless pkg-config tree wget
+        # All host dependencies come from Ubuntu. Ignore unrelated runner feeds.
+        sources=/etc/apt/sources.list.d/ubuntu.sources
+        if [[ ! -s "$sources" ]]; then
+          sources=/etc/apt/sources.list
+        fi
+        test -s "$sources"
+        apt_opts=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+        sudo apt-get "${apt_opts[@]}" update -y
+        sudo apt-get "${apt_opts[@]}" install -y clang cmake curl gcc-multilib g++-multilib libayatana-appindicator3-dev libasound2-dev libc6-dev libclang-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxdo-dev libxfixes-dev llvm-dev nasm ninja-build openjdk-17-jdk-headless pkg-config tree wget
     - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779
       id: ndk
       if: inputs.platform == 'android'
       with:
         ndk-version: ${{ steps.profile.outputs.ndk }}
         add-to-path: true
+        local-cache: false
+    - name: Verify Android NDK compiler interface
+      if: inputs.platform == 'android'
+      env:
+        NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
+      run: |
+        set -euo pipefail
+        test -n "$NDK_PATH"
+        toolchain="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        test -x "$toolchain/clang" && test -x "$toolchain/clang++"
+        "$toolchain/clang" --version
+        "$toolchain/clang++" --version
     - name: Exact-source ARM Linux CMake requirement
       if: inputs.platform == 'linux' && inputs.arch == 'aarch64' && steps.profile.outputs.cmake != ''
       env:

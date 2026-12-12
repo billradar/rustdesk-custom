@@ -121,6 +121,15 @@ jobs:
         CMAKE_VERSION: ${{ steps.profile.outputs.cmake }}
       run: |
         python3 -m pip install "cmake==$CMAKE_VERSION"
+    - name: Restore isolated release dependencies
+      id: cd-deps
+      if: vars.CD_BFP_CACHE != 'off'
+      uses: ./.github/actions/cd-dependencies
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        PLATFORM_ARCH: ${{ inputs.arch }}
+        CD_FLUTTER: ${{ steps.profile.outputs.flutter }}
+        CD_VCPKG: ${{ steps.profile.outputs.vcpkg }}
     - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
       id: vcpkg
       with:

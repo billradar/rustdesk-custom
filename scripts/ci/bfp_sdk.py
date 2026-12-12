@@ -108,6 +108,10 @@ def context(env):
             and env.get('PLATFORM') in ('windows','macos','android')
             and not any(env.get(k) for k in ('GH_TOKEN','GITHUB_TOKEN','RELEASE_APP_PRIVATE_KEY')),
             'isolated CI-only hosted SDK pool required')
+    return worker(env)
+
+
+def worker(env):
     host=env['RUNNER_OS']; host_arch=env['RUNNER_ARCH']
     # The existing Windows ARM64 workflow deliberately installs an x64 SDK,
     # then applies its independently checked native Dart/engine transformation.
@@ -119,15 +123,20 @@ def context(env):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('plan','install','reset'));a=p.parse_args()
-    env=os.environ;host,arch=context(env);root=workspace(env)
+    execute(os.environ, context(os.environ), a.mode, 'bfp-ci-')
+
+
+def execute(env, target, mode, prefix):
+    host,arch=target
+    root=workspace(env)
     version=env['BFP_FLUTTER_VERSION']
-    if a.mode=='plan':
+    if mode=='plan':
         identity=select(read_manifest(host),version,host,arch)
         root.mkdir(parents=True,exist_ok=False)
         (root/'downloads').mkdir()
         (root/'identity.json').write_text(json.dumps(identity,sort_keys=True))
         archive=root/'downloads'/PurePosixPath(identity['archive']).name
-        write_output('path',str(archive));write_output('key',f"bfp-ci-flutter-archive-v1-{host}-{arch}-{identity['sha256']}")
+        write_output('path',str(archive));write_output('key',f"{prefix}flutter-archive-v1-{host}-{arch}-{identity['sha256']}")
         return
     identity=json.loads((root/'identity.json').read_text())
     require(identity==select(dict(base_url=ORIGIN,releases=[dict(channel='stable',version=version,dart_sdk_arch=arch,archive=identity['archive'],sha256=identity['sha256'])]),version,host,arch),'SDK plan drift')
@@ -136,7 +145,7 @@ def main():
     started=time.monotonic()
     reused=ensure_archive(identity,archive)
     sdk=root/'sdk'
-    if a.mode=='reset':
+    if mode=='reset':
         require(env.get('BFP_DESKTOP_PAIR')=='true' and env.get('VARIANT')=='sos'
                 and sdk.resolve()==sdk and not sdk.is_symlink()
                 and Path(env['FLUTTER_ROOT']).resolve()==sdk/'flutter', 'only reset this paired job SDK')

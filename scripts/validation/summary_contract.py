@@ -271,6 +271,8 @@ class SummaryContract(unittest.TestCase):
         scripts.mkdir(parents=True)
         for name in ('build_reliability.py','summary.py','summary_dashboard.py'):
             shutil.copy2(ROOT/'scripts/validation'/name,scripts/name)
+        (workspace/'scripts/ci').mkdir()
+        shutil.copy2(ROOT/'scripts/ci/brf_reason.py',workspace/'scripts/ci/brf_reason.py')
         release=workspace/'scripts/release'
         release.mkdir(parents=True)
         shutil.copy2(ROOT/'scripts/release/artifacts.py',release/'artifacts.py')

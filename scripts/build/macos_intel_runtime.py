@@ -1,4 +1,4 @@
-"""CI-only, exact-source Intel host runtime reuse; no Homebrew installation."""
+"""Exact-source Intel host runtime reuse; no Homebrew installation."""
 import ctypes
 import hashlib
 import os
@@ -26,9 +26,14 @@ RECIPE = (
 
 
 def applies(env, arch):
-    return (arch == "x86_64" and env.get("BUILD_CHANNEL") == "ci"
-            and env.get("FORMAL_VALIDATION") == "true"
-            and env.get("UPSTREAM_EXPECTED_SHA") == SOURCE)
+    if arch != "x86_64" or env.get("UPSTREAM_EXPECTED_SHA") != SOURCE:
+        return False
+    if env.get("BUILD_CHANNEL") == "ci":
+        return env.get("FORMAL_VALIDATION") == "true"
+    return (env.get("BUILD_CHANNEL") in ("stable", "nightly")
+            and env.get("BUILD_CONFIGURATION") == "PRODUCTION"
+            and env.get("PLATFORM") == "macos"
+            and env.get("FORMAL_VALIDATION", "") != "true")
 
 
 def validate_recipe(script):

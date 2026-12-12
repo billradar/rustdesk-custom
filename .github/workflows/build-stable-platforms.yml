@@ -66,9 +66,7 @@ jobs:
       run: python3 -m scripts.build.macos_arm64 profile .work/macos-arm64-bridge
     - name: Install reviewed bridge host dependencies
       if: steps.profile.outputs.required == 'true'
-      run: |
-        sudo apt-get update -y
-        sudo apt-get install -y clang cmake libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config
+      run: bash scripts/build/bridge_dependencies.sh
     - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
       if: steps.profile.outputs.required == 'true'
       with:
