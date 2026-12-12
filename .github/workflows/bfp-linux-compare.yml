@@ -1,0 +1,38 @@
+name: BFP Linux pilot comparison (metadata only)
+'on':
+  workflow_dispatch:
+    inputs:
+      fresh_run:
+        description: Successful Fresh pilot run ID
+        required: true
+        type: string
+      paired_run:
+        description: Successful Paired pilot run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - name: Verify exact pilot attempts and compare measurements
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FRESH_RUN: ${{ inputs.fresh_run }}
+        PAIRED_RUN: ${{ inputs.paired_run }}
+      run: |
+        set -euo pipefail
+        [[ "$FRESH_RUN" =~ ^[1-9][0-9]*$ && "$PAIRED_RUN" =~ ^[1-9][0-9]*$ ]]
+        python3 -m scripts.ci.bfp_metrics "$FRESH_RUN" "$PAIRED_RUN" --output .work/bfp-comparison.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: bfp-linux-comparison-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/bfp-comparison.json
+        if-no-files-found: error
+        retention-days: 14

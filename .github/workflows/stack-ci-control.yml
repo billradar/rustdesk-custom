@@ -1,7 +1,7 @@
 name: CIF Stack cancellation
 'on':
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, closed]
 permissions:
   contents: read
   pull-requests: read
@@ -13,10 +13,9 @@ jobs:
     if: >-
       github.repository == 'billradar/rustdesk-custom' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
       github.event.pull_request.draft == true &&
-      (github.head_ref == 'stack/cif-branch-ci' || github.head_ref == 'stack/cif-tip-ci' || github.head_ref == 'stack/cif-bfp-linux' ||
-       github.head_ref == 'stack/cif-retire-validation' || github.head_ref == 'stack/cif-evidence-admission' ||
-       github.head_ref == 'stack/cif-release-completion' || github.head_ref == 'refactor/cif-unified-dryrun')
+      github.event.action != 'closed'
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     permissions:
@@ -32,3 +31,27 @@ jobs:
       env:
         CIF_STACK_TOKEN: ${{ github.token }}
       run: python3 -m scripts.ci.stack_ci cancel
+  restore-parent-ci:
+    if: >-
+      github.repository == 'billradar/rustdesk-custom' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == false &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: ${{ github.event.pull_request.head.sha }}
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Restore exact surviving parent PR CI after unmerged leaf closure
+      env:
+        CIF_STACK_TOKEN: ${{ github.token }}
+      run: python3 -m scripts.ci.stack_lifecycle

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -39,7 +40,7 @@ def context(env, event):
     inputs = event.get('inputs') if isinstance(event, dict) else None
     return (env.get('GITHUB_ACTIONS') == 'true' and env.get('GITHUB_REPOSITORY') == REPO
             and env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
-            and ref in ('refs/heads/main', 'refs/heads/stack/cif-bfp-linux')
+            and ref in ('refs/heads/main', 'refs/heads/stack/cif-bfp-linux', 'refs/heads/stack/cif-bfp-metrics', 'refs/heads/stack/cif-bfp-pools')
             and env.get('GITHUB_WORKFLOW_REF') == f'{REPO}/.github/workflows/{WORKFLOW}@{ref}'
             and isinstance(inputs, dict) and set(inputs) == {'source_sha','arch','mode'}
             and inputs.get('source_sha') == read(POLICY)['native_source']['sha']
@@ -153,13 +154,14 @@ def prepare_image(recipe):
     subprocess.run(['docker','tag',image_id,tag],check=True)
     check_image(inspect(tag),p['arch'],image_id)
     report_path.write_text(json.dumps(dict(schema='bfp-linux-image-observation-v1', key=key,key_digest=digest(key),
-        variant=variant,image_id=image_id,reused=reused,seconds=round(time.monotonic()-started,3),release_eligible=False),indent=2)+'\n')
+        variant=variant,image_id=image_id,reused=reused,seconds=round(time.monotonic()-started,3),
+        build_recipe_sha256=sha(recipe/'build.sh'),release_eligible=False),indent=2)+'\n')
     print(image_id)
 
 
 def summarize(p, directory):
     from scripts.ci.native_completion import verify
-    images=[]; targets={}; manifests=set()
+    images=[]; targets={}; manifests=set(); environments=[]
     for variant in ('standard','sos'):
         r=json.loads((directory/(variant+'-report.json')).read_text()); c=r['native_completion']; f=r['formal_source_evidence']; target=f"linux-{p['arch']}-{variant}"
         require(r.get('result')=='PASS' and r.get('release_eligible') is False and r.get('variant')==variant
@@ -172,16 +174,21 @@ def summarize(p, directory):
                 and image['key_digest']==digest(k) and all(k[x]==p[x] for x in ('custom_sha','upstream_sha','run_id','run_attempt','arch'))
                 and isinstance(image['image_id'],str) and IMAGE.fullmatch(image['image_id'])
                 and image['image_id']==c['tools']['docker_image'] and type(image['reused']) is bool
-                and type(image['seconds']) in (int,float) and image['seconds']>=0, 'invalid image measurement')
+                and type(image['seconds']) in (int,float) and math.isfinite(image['seconds']) and image['seconds']>=0
+                and isinstance(image.get('build_recipe_sha256'),str) and HEX.fullmatch(image['build_recipe_sha256'])
+                and ('dependency_inventory_sha256' not in image or (isinstance(image['dependency_inventory_sha256'],str) and HEX.fullmatch(image['dependency_inventory_sha256']))), 'invalid image measurement')
         elapsed=json.loads((directory/(variant+'-timing.json')).read_text())
         require(type(elapsed) is int and elapsed>=0, 'invalid build duration')
+        require(image['seconds']<=elapsed+1, 'image measurement exceeds inclusive build duration')
         targets[target]=dict(completion_sha256=digest(c), report_sha256=sha(directory/(variant+'-report.json')),build_seconds=elapsed)
+        environments.append(dict(variant=variant, **{x:c[x] for x in ('runner_os','runner_arch','image_os','image_version')},
+            tools={k:v for k,v in c['tools'].items() if k!='docker_image'}))
         images.append(image)
     require(set(targets)==set(p['targets']) and not images[0]['reused'] and images[1]['reused']==(p['mode']=='paired'), 'pilot coverage or reuse mismatch')
     require(images[0]['key']==images[1]['key'], 'dependency recipe or base drift between variants')
     if p['mode']=='paired':
         require(images[0]['image_id']==images[1]['image_id'],'paired image differs')
-    return dict(schema='bfp-linux-pilot-result-v1',plan=p,result='PASS',targets=targets,images=images,
+    return dict(schema='bfp-linux-pilot-result-v2',plan=p,result='PASS',targets=targets,images=images,environments=environments,
                 image_builds=sum(not i['reused'] for i in images),release_eligible=False,cross_run_reusable=False,build_skip_authorized=False)
 
 

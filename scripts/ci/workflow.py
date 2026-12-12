@@ -186,10 +186,12 @@ def main():
         from scripts.ci.branch_ci import live as branch_live, verify_current
         branch_ci=None if stack else branch_live()
         verify_current(branch_ci, stack=stack)
+        from scripts.ci.stack_lifecycle import restored_root
+        root_restore = not stack and restored_root(env, json.loads(Path(env['GITHUB_EVENT_PATH']).read_text()))
         p=workflow_plan(canonical_matrix(),changed_paths(base,head,event),event=event,**identity,stack=stack,branch_ci=branch_ci,
                         head_ref=env.get('GITHUB_HEAD_REF',''),base_ref=env.get('GITHUB_BASE_REF',''),
                         same_repo=env.get('CIF_SAME_REPO')=='true',automation_source=env.get('CIF_AUTOMATION_SOURCE','manual'),
-                        full_validation=env.get('CIF_FULL_VALIDATION')=='true',upstream_ref=env.get('CIF_UPSTREAM_REF',''),force=env.get('FORCE_REBUILD')=='true')
+                        full_validation=env.get('CIF_FULL_VALIDATION')=='true',upstream_ref=env.get('CIF_UPSTREAM_REF',''),force=env.get('FORCE_REBUILD')=='true' or root_restore)
         write_output('validation_mode',p['validation_mode']);write_output('plan',p);write_output('change_class','DEFERRED' if p['level']=='DEFERRED' else ('DOCS_ONLY' if p['level']=='L0' else 'FUNCTIONAL'));write_output('docs_only','true' if p['level']=='L0' else 'false')
     else:
         from scripts.ci.stack_ci import live
