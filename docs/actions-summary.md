@@ -62,3 +62,9 @@ Stable 和 Nightly 草稿及 Stable 正式发布在整个运行期间持有同�
 快速检查对照 15 个基础目标的编译命令、共享依赖动作和频道入口。Linux 验证使用容器和 worker-pool，Wayland 保留独立发布路径。签名、发布、产物验收和恢复授权仍由各自流程控制。
 
 桥接任务仅缓存 Cargo 下载归档。键按频道、执行环境、Rust 与生成工具版本隔离。CI 使用 CIF_BFP_CACHE，发布使用 CD_BFP_CACHE，设为 off 可关闭。不会复用编译结果或生成的桥接代码。
+
+## macOS 配对编译试验
+
+手动 CI 同时满足 CIF_BFP_DESKTOP_PAIR=on、CIF_PAIRED_SCCACHE=on、CIF_BFP_CACHE 未设为 off，且选中同架构两个变体时，才试用 sccache 0.12.0。安装时核对发行包 SHA256，失败时保持原编译路径。两个变体使用各自的源代码、依赖安装目录和验收报告。仅在这一台托管 Runner 上共享最多 2 GB 的本地 Rust 缓存，无远程上传。Standard 后重置计数，SOS 后停止服务并清理。关闭 CIF_PAIRED_SCCACHE 可回退。
+
+对照试验需固定同一提交、上游及矩阵，分别执行关闭和开启缓存的配对构建，比较两次编译步骤总耗时和 SOS Rust 命中数。若无编译请求则没有加速证据。不得根据本地小样本或命中率调整发布策略。

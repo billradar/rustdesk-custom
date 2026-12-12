@@ -52,3 +52,16 @@ class Priority(unittest.TestCase):
             self.assertTrue(step['continue-on-error'])
             keys.add(step['with']['key'])
         self.assertEqual(len(keys), 1)
+
+    def test_paired_cache_is_manual_and_local(self):
+        steps = jobs('dry-run')['package']['steps']
+        start = next(s for s in steps if s.get('id') == 'paired-cache')
+        for guard in ("github.event_name == 'workflow_dispatch'", "vars.CIF_PAIRED_SCCACHE == 'on'",
+                      'matrix.paired', "matrix.platform == 'macos'"):
+            self.assertIn(guard, start['if'])
+        self.assertEqual(sum('export RUSTC_WRAPPER=' in s.get('run', '') for s in steps), 2)
+        for file in ('tag', 'nightly', 'build-platform', 'build-stable-windows'):
+            self.assertNotIn('PAIRED_WRAPPER', str(jobs(file)))
+        import subprocess
+        trial = ROOT / 'scripts/ci/paired_cache.sh'
+        self.assertNotEqual(subprocess.run(['bash', str(trial), 'setup'], env={'BUILD_CHANNEL':'stable'}).returncode, 0)

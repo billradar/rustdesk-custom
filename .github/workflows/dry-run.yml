@@ -326,13 +326,23 @@ jobs:
         env:
           SDK_RESULT: ${{ steps.worker-sdk.outputs.sdk }}
         run: test "$SDK_RESULT" = success
+      - name: Start isolated Rust cache trial
+        id: paired-cache
+        if: github.event_name == 'workflow_dispatch' && vars.CIF_PAIRED_SCCACHE == 'on' && matrix.paired && matrix.platform == 'macos'
+        continue-on-error: true
+        run: bash scripts/ci/paired_cache.sh setup
       - name: Shared Stable build core with fictional fixture only
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           source scripts/validation/test_config.sh
+          if [[ -n ${PAIRED_WRAPPER:-} ]]; then export RUSTC_WRAPPER="$PAIRED_WRAPPER" CARGO_INCREMENTAL=0; fi
           python3 scripts/platform/run_platform.py
+      - name: Measure standard Rust cache
+        if: always() && steps.paired-cache.outcome == 'success'
+        continue-on-error: true
+        run: bash scripts/ci/paired_cache.sh standard
       - name: Bind completed package to actual worker observations
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -426,6 +436,7 @@ jobs:
         if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-sdk.outcome == 'success' && (matrix.platform != 'windows' || steps.pair-win-deps.outcome == 'success') && (matrix.platform != 'macos' || matrix.arch != 'aarch64' || steps.pair-mac-receipt.outcome == 'success')
         run: |
           source scripts/validation/test_config.sh
+          if [[ -n ${PAIRED_WRAPPER:-} ]]; then export RUSTC_WRAPPER="$PAIRED_WRAPPER" CARGO_INCREMENTAL=0; fi
           python3 scripts/platform/run_platform.py
       - name: Bind independent SOS completion
         id: pair-completion
@@ -440,6 +451,10 @@ jobs:
           path: .work/native/package-report.json
           if-no-files-found: error
           retention-days: 7
+      - name: Measure sos Rust cache
+        if: always() && steps.paired-cache.outcome == 'success'
+        continue-on-error: true
+        run: bash scripts/ci/paired_cache.sh sos
       - name: Remove paired source and all installable SOS packages
         if: always() && matrix.paired
         run: rm -rf -- .work/native .work/formal-mac .work/formal-bundle artifacts .work/bfp-desktop
