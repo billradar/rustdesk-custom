@@ -14,6 +14,7 @@ from scripts.build import stable_dryrun_admission as admission
 class StableDryRunAdmissionTests(unittest.TestCase):
     def setUp(self):
         self.env = dict(GITHUB_ACTIONS='true', GITHUB_REPOSITORY=admission.REPO,
+                        GITHUB_REF_PROTECTED='true',
                         GITHUB_REF='refs/heads/main', GITHUB_EVENT_NAME='workflow_dispatch',
                         GITHUB_WORKFLOW_REF=admission.REPO+'/.github/workflows/tag.yml@refs/heads/main',
                         GITHUB_SHA='a'*40, GITHUB_RUN_ID='42', GITHUB_RUN_ATTEMPT='1')
@@ -53,7 +54,12 @@ class StableDryRunAdmissionTests(unittest.TestCase):
         self.review.assert_not_called()
 
     def test_reject_context_drift(self):
+        unprotected = self.env.copy()
+        del unprotected['GITHUB_REF_PROTECTED']
+        with self.assertRaises(ValueError):
+            self.verify(env=unprotected)
         for key, value in [('GITHUB_ACTIONS','false'), ('GITHUB_REPOSITORY','fork/repo'),
+                           ('GITHUB_REF_PROTECTED','false'),
                            ('GITHUB_REF','refs/heads/development'), ('GITHUB_EVENT_NAME','push'),
                            ('GITHUB_WORKFLOW_REF','other'), ('GITHUB_SHA','0'*40),
                            ('GITHUB_RUN_ID','0'), ('GITHUB_RUN_ATTEMPT','0'),
@@ -94,6 +100,7 @@ class StableDryRunIntegrationTests(unittest.TestCase):
         event_path=self.root/'event.json'
         event_path.write_text(json.dumps(self.event))
         self.env=dict(GITHUB_ACTIONS='true',GITHUB_REPOSITORY=admission.REPO,
+                      GITHUB_REF_PROTECTED='true',
                       GITHUB_REF='refs/heads/main',GITHUB_EVENT_NAME='workflow_dispatch',
                       GITHUB_WORKFLOW_REF=admission.REPO+'/.github/workflows/tag.yml@refs/heads/main',
                       GITHUB_SHA='a'*40,GITHUB_RUN_ID='42',GITHUB_RUN_ATTEMPT='1',
@@ -118,7 +125,7 @@ class StableDryRunIntegrationTests(unittest.TestCase):
                                                source_sha=admission.SOURCE)
         self.assertFalse(select()['stable_allowed'])
         self.assertTrue(select()['compatibility_test_only'])
-        for env in ({'GITHUB_REF':'refs/heads/development'}, {'GITHUB_EVENT_NAME':'push'},
+        for env in ({'GITHUB_REF_PROTECTED':'false'}, {'GITHUB_REF':'refs/heads/development'}, {'GITHUB_EVENT_NAME':'push'},
                     {'GITHUB_WORKFLOW_REF':'untrusted'}, {'RELEASE_MODE':'draft'}):
             with self.subTest(env=env),patch.dict(os.environ,env),self.assertRaises(ValueError):
                 select()

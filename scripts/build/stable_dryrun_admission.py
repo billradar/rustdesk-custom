@@ -34,6 +34,7 @@ def context(env, event):
     require(env.get('GITHUB_ACTIONS') == 'true'
             and env.get('GITHUB_REPOSITORY') == REPO
             and env.get('GITHUB_REF') == 'refs/heads/main'
+            and env.get('GITHUB_REF_PROTECTED') == 'true'
             and env.get('GITHUB_WORKFLOW_REF') == REPO+'/.github/workflows/tag.yml@refs/heads/main'
             and env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch',
             'trusted main Stable dispatch required')
