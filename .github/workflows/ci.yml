@@ -39,7 +39,7 @@ concurrency:
 jobs:
   stable-155-patch-probe:
     needs: classify
-    name: Apply v4.2 to official Stable 1.5.5 (${{ matrix.variant }}, no release)
+    name: 02 · Stable 1.5.5 · ${{ matrix.variant }}
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['stable-155-patch-probe'] }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -101,7 +101,7 @@ jobs:
         retention-days: 14
   nightly-v4-candidate:
     needs: classify
-    name: Nightly v4 candidate compatibility (no publication)
+    name: 02 · Nightly v4 probe
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['nightly-v4-candidate'] }}
     uses: ./.github/workflows/compat-check.yml
     with:
@@ -313,7 +313,7 @@ jobs:
   historical-patch-applicability:
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-patch-applicability'] }}
     needs: classify
-    name: Check v4 ${{ matrix.variant }} (no publish)
+    name: 02 · v4 patch · ${{ matrix.variant }}
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     strategy:
@@ -379,7 +379,7 @@ jobs:
 
   historical-hbb-compile:
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-hbb-compile'] }}
-    name: Check v4 hbb_common native Rust compilation (no publish)
+    name: 03 · v4 hbb_common
     needs: [classify, historical-patch-applicability]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -410,7 +410,7 @@ jobs:
   admitted-source-patch-probe:
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['admitted-source-patch-probe'] }}
     needs: classify
-    name: Probe v4 patches against 51f94394 (${{ matrix.variant }})
+    name: 02 · 51f94394 · ${{ matrix.variant }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -464,7 +464,7 @@ jobs:
     # probe and full native matrix; do not replay the obsolete split DRM audit.
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-linux-interface'] }}
     needs: classify
-    name: Inspect official source and Linux DRM policy (no approval)
+    name: 02 · Linux DRM policy
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     env:
@@ -610,7 +610,7 @@ jobs:
   historical-platform-interface:
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-platform-interface'] }}
     needs: classify
-    name: Review official ${{ matrix.platform }} interfaces (CI only)
+    name: 02 · Interface · ${{ matrix.platform }}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     strategy:

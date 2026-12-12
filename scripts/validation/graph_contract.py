@@ -60,3 +60,36 @@ class GraphContract(unittest.TestCase):
         self.assertIn('| 12 |', result)
         self.assertNotIn('<unsafe>', result)
         self.assertIsNone(summary.interval(job['started_at'], job['created_at']))
+
+    def test_matching_and_warning(self):
+        import json
+        from unittest.mock import patch
+        from scripts.validation import summary_dashboard as collector
+        jobs = [dict(name='worker', conclusion='success')]
+        samples = [dict(id=i, seconds=600) for i in range(1, 4)]
+        with patch.object(collector.subprocess, 'run') as request:
+            request.return_value.stdout = json.dumps(dict(total_count=1, jobs=jobs))
+            self.assertEqual(collector.same_scope('a/b', jobs, samples), samples)
+            self.assertEqual(collector.same_scope('a/b', [dict(name='other')], samples), [])
+            request.return_value.stdout = json.dumps(dict(total_count=2, jobs=jobs))
+            self.assertEqual(collector.same_scope('a/b', jobs, samples), [])
+        run = dict(status='completed', conclusion='success', run_attempt=1,
+                   created_at='2026-01-01T00:00:00Z', updated_at='2026-01-01T00:15:00Z')
+        self.assertIn('Timing warning', summary.insights(run, jobs, None, samples, 'a/b'))
+        self.assertNotIn('Timing warning', summary.insights(run, jobs, None, samples[:2], 'a/b'))
+
+    def test_retry_and_matrix(self):
+        from unittest.mock import patch
+        from scripts.validation import summary_dashboard as collector
+        run = dict(id=5, repository=dict(full_name='a/b'))
+        name = 'native / windows · aarch64 · Standard + SOS'
+        rows = [dict(id=1, name=name, run_attempt=1, conclusion='failure'),
+                dict(id=2, name=name, run_attempt=2, conclusion='success')]
+        with patch.object(collector, 'api', return_value=run), patch.object(collector, 'pages', return_value=rows):
+            _, jobs = collector.snapshot('a/b', 5)
+        self.assertEqual(len(jobs), 1)
+        self.assertIn('1/1 recovered', summary.insights(run, jobs, None, [], 'a/b'))
+        matrix = summary.worker_table(jobs)
+        self.assertIn('Paired', matrix)
+        self.assertEqual(matrix.count('success'), 1)
+        self.assertIn('Release stages', summary.insights(run, [dict(name='07 · Stable draft', conclusion='skipped')], None, [], 'a/b'))

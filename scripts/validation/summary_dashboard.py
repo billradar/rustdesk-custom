@@ -45,7 +45,15 @@ def snapshot(repo,run_id):
     if run.get('repository',{}).get('full_name')!=repo or str(run.get('id'))!=str(run_id):
         raise ValueError('Summary run/source mismatch')
     from scripts.validation.build_reliability import latest_jobs
-    jobs=latest_jobs(pages(f'repos/{repo}/actions/runs/{run_id}/jobs?filter=all','jobs'))
+    rows = pages(f'repos/{repo}/actions/runs/{run_id}/jobs?filter=all', 'jobs')
+    jobs = latest_jobs(rows)
+    for job in jobs:
+        prior = [r for r in rows if r['name'] == job['name']
+                 and 0 < r.get('run_attempt', 0) < job.get('run_attempt', 0)
+                 and r.get('conclusion') in ('failure', 'timed_out', 'cancelled')]
+        if prior:
+            previous = max(prior, key=lambda r: r['run_attempt'])
+            job['prior_failure'] = dict(attempt=previous['run_attempt'], result=previous['conclusion'])
     return run,jobs
 
 
@@ -135,12 +143,30 @@ def history(repo, run):
     return sorted(rows, key=lambda r: r['id'], reverse=True)[:5]
 
 
+def same_scope(repo, jobs, candidates):
+    """Compare complete job inventories only. A truncated page is inconclusive."""
+    def scope(rows):
+        return sorted(j['name'] for j in rows if j.get('conclusion') != 'skipped')
+    current = scope(jobs)
+    if not current:
+        return []
+    matched = []
+    for row in candidates:
+        path = f"repos/{repo}/actions/runs/{row['id']}/jobs?per_page=100"
+        data = json.loads(subprocess.run(['gh', 'api', path], check=True, capture_output=True,
+                                         text=True, timeout=5).stdout)
+        if data.get('total_count') == len(data['jobs']) and scope(data['jobs']) == current:
+            matched.append(row)
+    return matched
+
+
 def publish_run(repo,run_id,recovery=None,maximum=None,output=None):
     try:
         run,jobs,upstream,variants=collect(repo,run_id)
         evidence=dict(run=run,jobs=jobs,upstream=upstream,variants=variants)
         try:
-            evidence['history'] = history(repo, run)
+            if run.get('status') == 'completed' and run.get('run_attempt') == 1:
+                evidence['history'] = same_scope(repo, jobs, history(repo, run))
         except Exception:
             print('Historical timing unavailable. Current evidence retained.')
         if recovery:evidence['recovery']=recovery

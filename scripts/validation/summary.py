@@ -114,11 +114,8 @@ def compatibility_cards(variants, gate=None):
 
 
 def duration(start, end):
-    try:
-        seconds = int((datetime.fromisoformat(end.replace('Z','+00:00')) - datetime.fromisoformat(start.replace('Z','+00:00'))).total_seconds())
-        return f'{max(0,seconds)//60}m {max(0,seconds)%60}s'
-    except (AttributeError,ValueError,TypeError):
-        return None
+    seconds = interval(start, end)
+    return f'{seconds//60}m {seconds%60}s' if seconds is not None else None
 
 
 def overview_card(run, jobs=None, upstream=None):
@@ -130,8 +127,7 @@ def overview_card(run, jobs=None, upstream=None):
     end = max(ends) if ends else None
     if run.get('status') != 'completed':
         end = datetime.now(timezone.utc).isoformat()
-    targets = sorted({j['name'].rsplit(' / ',1)[-1] for j in jobs
-                      if re.search(r'(?:android|linux|macos|windows|wayland).*(?:standard|sos)',j.get('name',''))})
+    targets = sorted({label for j in jobs if (label := worker_label(j.get('name', '')))})
     counts = [(label, sum(j.get('conclusion') in conclusions for j in jobs) if known else None)
               for label, conclusions in (('Succeeded',('success',)),('Failed',('failure','timed_out','startup_failure')),('Skipped',('skipped',)),('Cancelled',('cancelled',)))]
     return card('📊 Run overview', [
@@ -168,7 +164,7 @@ def worker_label(name):
     leaf = name.rsplit(' / ', 1)[-1]
     if re.fullmatch(r'(windows|android|macos|DEB \+ RPM) · [\w-]+ · (standard|sos|Standard \+ SOS)', leaf):
         return leaf.replace('DEB + RPM', 'Linux')
-    if re.fullmatch(r'(?:build/windows-|(?:android|linux|macos)-)[\w-]*(?:standard|sos)', leaf):
+    if re.fullmatch(r'(?:build/windows-(?:aarch64-)?|(?:android|linux|macos)-[\w]+-)(?:standard|sos)', leaf):
         return leaf.removeprefix('build/')
     if re.fullmatch(r'unattended-wayland-(standard|sos)-[\w-]+', leaf):
         return leaf
@@ -176,17 +172,32 @@ def worker_label(name):
 
 
 def worker_table(jobs):
-    rows = []
+    matrix = {}
     for job in jobs or []:
         label = worker_label(job.get('name', ''))
-        if label:
-            result = job.get('conclusion') or job.get('status')
-            elapsed = duration(job.get('started_at'), job.get('completed_at')) if result != 'skipped' else None
-            rows.append((label, result, job.get('run_attempt'), elapsed))
-    if not rows:
+        if not label:
+            continue
+        if label.startswith('unattended-wayland-'):
+            variant, arch = label.removeprefix('unattended-wayland-').split('-', 1)
+            target = 'Wayland · ' + arch
+        elif ' · ' in label:
+            target, variant = label.rsplit(' · ', 1)
+        else:
+            target, variant = label.rsplit('-', 1)
+            if target == 'windows':
+                target = 'windows-x86_64'
+            target = target.replace('-', ' · ', 1)
+        result = job.get('conclusion') or job.get('status') or 'unknown'
+        elapsed = duration(job.get('started_at'), job.get('completed_at')) if result != 'skipped' else None
+        cell = ' · '.join(filter(None, [result, elapsed, f"try {job['run_attempt']}" if job.get('run_attempt') else None]))
+        matrix.setdefault(target, {}).setdefault(variant, []).append(cell)
+    if not matrix:
         return ''
-    return '### Build workers\n\n' + table(
-        ('Worker', 'GitHub result', 'Attempt', 'Runtime'), sorted(rows, key=lambda row: row[0]))
+    variants = ['standard', 'sos']
+    if any('Standard + SOS' in row for row in matrix.values()):
+        variants.append('Standard + SOS')
+    rows = [(target, *['\n'.join(row.get(v, [])) for v in variants]) for target, row in sorted(matrix.items())]
+    return '### Build workers\n\n' + table(['Target', 'Standard', 'SOS', 'Paired'][:len(variants)+1], rows)
 
 
 def interval(start, end):
@@ -212,6 +223,18 @@ def insights(run, jobs, recovery, history, repo):
         if job.get('conclusion') in ('failure', 'cancelled', 'timed_out', 'startup_failure'):
             step = next((s.get('name') for s in steps if s.get('conclusion') in ('failure', 'timed_out')), None)
             failures.append((job.get('id'), name, step, reasons.get(job.get('id'))))
+    retries = [(j['name'], j['prior_failure']['attempt'], j['prior_failure']['result'],
+                j.get('run_attempt'), j['conclusion']) for j in jobs or []
+               if j.get('prior_failure') and j.get('conclusion') in ('success', 'failure', 'timed_out', 'cancelled')]
+    if retries:
+        recovered = sum(r[-1] == 'success' for r in retries)
+        output += f'### Retry outcomes · {recovered}/{len(retries)} recovered\n\n'
+        output += table(('Job', 'Earlier attempt', 'Earlier result', 'Latest attempt', 'Latest result'), retries)
+        output += 'Includes manual reruns. Retry initiator is unknown.\n\n'
+    stages = [(j['name'], j.get('conclusion') or j.get('status')) for j in jobs or []
+              if j.get('name', '').startswith(('05 · Android signing', '06 · Verify packages', '07 · '))]
+    if stages:
+        output += '### Release stages\n\n' + table(('Stage', 'GitHub result'), stages)
     if failures:
         output += '### Failure diagnostics\n\n' + table(('Job ID', 'Job', 'First failed step', 'BRF reason'), failures)
         if re.fullmatch(r'[\w.-]+/[\w.-]+', repo) and type(run.get('id')) is int:
@@ -230,7 +253,9 @@ def insights(run, jobs, recovery, history, repo):
         if (run.get('status') == 'completed' and run.get('conclusion') == 'success'
                 and run.get('run_attempt') == 1 and current is not None and baseline):
             output += f'Current run {current} s ({current / baseline - 1:+.1%} vs median). '
-        output += 'Creation to last update includes waits. Build scope and inputs may differ.\n\n'
+            if len(history) >= 3 and current >= baseline * 1.25 and current - baseline >= 300:
+                output += '**Timing warning** · at least 25% and 5 minutes above median. '
+        output += 'Same active job names. Times include waits and inputs may differ.\n\n'
     return output
 
 
