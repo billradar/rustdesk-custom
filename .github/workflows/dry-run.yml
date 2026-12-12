@@ -13,6 +13,9 @@ permissions:
   actions: read
 jobs:
   matrix-plan:
+    concurrency:
+      group: ${{ vars.RELEASE_PRIORITY != 'off' && 'rustdesk-production-v1' || format('admit-dry-run-{0}', github.run_id) }}
+      queue: max
     name: Targets
     runs-on: ubuntu-22.04
     outputs:
@@ -32,11 +35,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Wait for active production releases
-        if: vars.RELEASE_PRIORITY != 'off'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -m scripts.ci.release_priority
       - run: python3 -m pip install -r requirements.txt
       - id: plan
         env:

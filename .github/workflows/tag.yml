@@ -28,9 +28,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: stable-${{ inputs.upstream_ref || 'latest' }}-${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
+  group: ${{ inputs.release_mode == 'draft' && inputs.formal_source_sha == '' && 'rustdesk-production-v1' || format('stable-{0}-{1}', inputs.upstream_ref || 'latest', vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false') }}
+  queue: max
   cancel-in-progress: false
-
 jobs:
   formal-gate:
     name: 01 · DRF policy (CI only)
@@ -61,6 +61,9 @@ jobs:
     with:
       cif_plan: ${{ needs.formal-gate.outputs.plan }}
   resolve:
+    concurrency:
+      group: ${{ inputs.release_mode == 'dry-run' && vars.RELEASE_PRIORITY != 'off' && 'rustdesk-production-v1' || format('admit-tag-{0}', github.run_id) }}
+      queue: max
     name: 01 · Source
     if: inputs.formal_source_sha == ''
     runs-on: ubuntu-22.04
@@ -81,11 +84,6 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
-    - name: Wait for active production releases
-      if: inputs.release_mode == 'dry-run' && vars.RELEASE_PRIORITY != 'off'
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 -m scripts.ci.release_priority
     - name: Validate Stable branch and mode boundary
       env:
         RELEASE_MODE: ${{ inputs.release_mode }}

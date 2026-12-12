@@ -57,7 +57,7 @@ python3 scripts/validation/repository_contract.py
 
 ## 发布优先与依赖复用
 
-CI 分类、原生验证矩阵规划和两个频道的普通 dry-run 在展开任务前查询 main 上正在运行的 Stable 与 Nightly draft 及 Stable 正式发布。每 90 秒重查，等待上限四小时，连续三次 API 错误则停止。等待会占用当前 Ubuntu 任务。该检查不抢占已有任务，不锁定后续启动的发布，也不等待尚未启动的发布，以免与工作流并发组互相等待。仓库变量 RELEASE_PRIORITY 设为 off 可停用。
+Stable 和 Nightly 草稿及 Stable 正式发布在整个运行期间持有同一并发组。CI 分类、原生矩阵规划和普通 dry-run 的来源解析仅在入口使用该组。GitHub 负责排队，等待时无需 Runner。队列最多容纳 100 个等待项，不能抢占已启动的任务，也不保证后到的发布插队。RELEASE_PRIORITY 设为 off 可让非发布入口绕过队列。草稿解析使用独立任务组以免等待自身。原有分支取消策略和签名锁保持独立。
 
 快速检查对照 15 个基础目标的编译命令、共享依赖动作和频道入口。Linux 验证使用容器和 worker-pool，Wayland 保留独立发布路径。签名、发布、产物验收和恢复授权仍由各自流程控制。
 
