@@ -46,11 +46,11 @@ jobs:
       patchset: v4
       channel: ci
   native:
+    name: DEB + RPM · ${{ matrix.arch }} · ${{ matrix.variant }}
     needs: [compatibility, formal-prepare]
     if: >-
       always() && !cancelled() &&
       (inputs.reuse_prepared || (needs.compatibility.result == 'success' && needs.formal-prepare.result == 'success'))
-    name: Real DEB/RPM Linux ${{ matrix.arch }} ${{ matrix.variant }} (no publication)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     strategy:

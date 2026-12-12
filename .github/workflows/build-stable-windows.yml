@@ -21,7 +21,7 @@ permissions:
   actions: read
 jobs:
   windows-helper:
-    name: Build shared Windows helper
+    name: Shared helper
     env:
       BUILD_CHANNEL: ${{ inputs.channel }}
     runs-on: windows-2022
@@ -250,7 +250,7 @@ jobs:
         retention-days: 14
     needs: windows-helper
   validate:
-    name: Validate Windows build provenance
+    name: Verify x64
     needs: build
     runs-on: ubuntu-22.04
     permissions:
@@ -285,6 +285,7 @@ jobs:
           .work/production-release-assets/'
         if-no-files-found: error
   arm64-bridge:
+    name: ARM64 bridge
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
@@ -537,7 +538,7 @@ jobs:
         retention-days: 14
     needs: arm64-bridge
   validate-arm64:
-    name: Validate native Windows ARM64 provenance
+    name: Verify ARM64
     needs: build-arm64
     runs-on: ubuntu-22.04
     permissions:

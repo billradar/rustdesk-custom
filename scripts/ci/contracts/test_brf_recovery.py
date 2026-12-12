@@ -208,3 +208,32 @@ class RecoveryTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class DagLabels(unittest.TestCase):
+    def test_worker_labels_match_recovery(self):
+        def jobs(file):
+            return yaml.safe_load((ROOT / '.github/workflows' / file).read_text())['jobs']
+
+        native = jobs('dry-run.yml')
+        linux = jobs('build-validation-linux.yml')
+        ci = jobs('ci.yml')
+        self.assertEqual(ci['cif-required-gate']['name'], 'CIF Required Gate')
+        targets = Fixture().plan['targets']
+        entries, pairs = b.worker_names(b.CI, targets)
+        prefix = ci['native'].get('name', 'native') + ' / '
+        for target in targets:
+            platform, arch = target['platform'], target['arch']
+            if platform == 'linux':
+                label = native['linux']['name'] + ' / ' + linux['native']['name']
+            elif platform == 'windows' and arch == 'aarch64':
+                label = native['windows-arm64-fixture']['name']
+            else:
+                label = native['package']['name']
+            for key in ('platform', 'arch', 'variant'):
+                label = label.replace('${{ matrix.' + key + ' }}', target[key])
+            variant = "${{ matrix.paired && 'Standard + SOS' || matrix.variant }}"
+            single = prefix + label.replace(variant, target['variant'])
+            self.assertEqual(entries[single][0], target['id'])
+            if platform in ('windows', 'macos'):
+                self.assertIn(target['id'], pairs[prefix + label.replace(variant, 'Standard + SOS')])

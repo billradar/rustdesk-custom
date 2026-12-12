@@ -13,6 +13,7 @@ permissions:
   actions: read
 jobs:
   matrix-plan:
+    name: Targets
     runs-on: ubuntu-22.04
     outputs:
       package: ${{ steps.plan.outputs.package }}
@@ -41,6 +42,7 @@ jobs:
           PATCHSET: v4
         run: python3 -m scripts.ci.native_scope
   compatibility:
+    name: Compatibility
     needs: matrix-plan
     uses: ./.github/workflows/compat-check.yml
     with:
@@ -50,8 +52,8 @@ jobs:
       channel: ci
       isolate_artifacts: true
   formal-prepare:
+    name: Prepare sources
     needs: matrix-plan
-    name: Validate existing formal prepared-source pipeline (no production credentials)
     uses: ./.github/workflows/prepare-source.yml
     with:
       formal_validation: true
@@ -60,9 +62,9 @@ jobs:
       patchset: v4
       channel: ci
   macos-arm64-bridge:
+    name: macOS ARM64 bridge
     if: ${{ needs.matrix-plan.outputs.need_bridge == 'true' }}
     needs: matrix-plan
-    name: Generate exact-source Flutter 3.44 CI bridge
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     env:
@@ -126,9 +128,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   package:
+    name: ${{ matrix.platform }} · ${{ matrix.arch }} · ${{ matrix.paired && 'Standard + SOS' || matrix.variant }}
     needs: [matrix-plan, compatibility, macos-arm64-bridge, formal-prepare]
     if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_package == 'true' && needs.compatibility.result == 'success' && needs.formal-prepare.result == 'success' && (needs.matrix-plan.outputs.need_bridge != 'true' || needs.macos-arm64-bridge.result == 'success') }}
-    name: Fixture ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.paired && 'Standard + SOS' || matrix.variant }} (no publication)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.paired && 360 || 240 }}
     strategy:
@@ -445,7 +447,7 @@ jobs:
           python3 -m scripts.ci.bfp_telemetry
 
   linux:
-    name: Reuse the same formal source pair for planned Linux targets
+    name: Linux
     if: ${{ needs.matrix-plan.outputs.has_linux == 'true' }}
     needs: [matrix-plan, compatibility, formal-prepare]
     uses: ./.github/workflows/build-validation-linux.yml
@@ -457,7 +459,7 @@ jobs:
       prepared_standard: ${{ needs.formal-prepare.outputs.standard_artifact }}
       prepared_sos: ${{ needs.formal-prepare.outputs.sos_artifact }}
   formal-summary:
-    name: Verify planned same-run base package reports (no release authority)
+    name: Verify packages
     if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_base == 'true' }}
     needs: [matrix-plan, compatibility, formal-prepare, macos-arm64-bridge, package, linux]
     outputs:
@@ -520,7 +522,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   windows-arm64-fixture:
-    name: Supplemental Windows ARM64 ${{ matrix.paired && 'Standard + SOS' || matrix.variant }} (no publication)
+    name: windows · aarch64 · ${{ matrix.paired && 'Standard + SOS' || matrix.variant }}
     if: ${{ needs.matrix-plan.outputs.has_windows_arm64 == 'true' }}
     needs: [matrix-plan, compatibility, formal-prepare, macos-arm64-bridge]
     runs-on: ${{ matrix.runner }}
@@ -757,7 +759,7 @@ jobs:
           python3 -m scripts.ci.bfp_telemetry
 
   windows-arm64-summary:
-    name: Verify planned supplemental Windows ARM64 reports (no release authority)
+    name: Verify Windows ARM64
     if: ${{ always() && !cancelled() && needs.matrix-plan.result == 'success' && needs.matrix-plan.outputs.has_windows_arm64 == 'true' }}
     needs: [matrix-plan, windows-arm64-fixture]
     outputs:

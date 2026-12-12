@@ -20,7 +20,7 @@ permissions:
   actions: read
 jobs:
   plan:
-    name: Resolve build target matrix
+    name: Targets
     runs-on: ubuntu-22.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -45,7 +45,7 @@ jobs:
         path: .work/target-plan.json
         if-no-files-found: error
   macos-arm64-bridge:
-    name: Generate reviewed macOS ARM64 bridge
+    name: macOS ARM64 bridge
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     permissions:
@@ -103,7 +103,7 @@ jobs:
           .work/macos-arm64-bridge/macos-arm64-bridge-info.json
         if-no-files-found: error
   platforms:
-    name: Build Linux and macOS targets
+    name: ${{ matrix.platform }} · ${{ matrix.arch }} · ${{ matrix.paired && 'Standard + SOS' || matrix.variant }}
     needs: [plan, macos-arm64-bridge]
     strategy:
       fail-fast: false
