@@ -68,11 +68,14 @@ class PoolTests(unittest.TestCase):
         for file,jobs in [('dry-run.yml',('package','windows-arm64-fixture')),('build-validation-linux.yml',('native',))]:
             w=yaml.safe_load((ROOT/'.github/workflows'/file).read_text())
             for job in jobs:
-                steps=w['jobs'][job]['steps'];plan=next(s for s in steps if s.get('id')=='bfp-pool')
+                steps=w['jobs'][job]['steps'];plan=next(s for s in steps if s.get('id')=='worker-pool')
                 self.assertIn("vars.CIF_BFP_CACHE != 'off'",plan['if'])
+                self.assertEqual(plan['uses'],'./.github/actions/worker-pool')
+                steps=yaml.safe_load((ROOT/'.github/actions/worker-pool/action.yml').read_text())['runs']['steps']
+                self.assertIn("env.PLATFORM == 'android'",steps[-1]['if'])
                 caches=[s for s in steps if s.get('uses','').startswith('actions/cache@')]
                 expected={'${{ steps.bfp-pool.outputs.cargo_path }}','${{ steps.bfp-pool.outputs.vcpkg_path }}'}
-                if job=='package':expected.add('${{ steps.bfp-pool.outputs.gradle_path }}')
+                expected.add('${{ steps.bfp-pool.outputs.gradle_path }}')
                 self.assertEqual(len(caches),len(expected))
                 self.assertTrue(all(s['continue-on-error'] is True for s in caches))
                 self.assertEqual({s['with']['path'] for s in caches},expected)

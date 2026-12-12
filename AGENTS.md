@@ -490,3 +490,6 @@ Use `scripts/build/stable_dryrun_admission.py` only for protected-main `tag.yml`
 
 ### CD retry evidence
 Stable and Nightly recovery shares BRF inventory, job identity, failure classification and artifact retention checks. Only the latest same-workflow main dispatch at the exact observer SHA may retry. Recheck the complete evidence twice, including source, target coverage and package collisions. Preserve dry-run-only admission and do not execute artifact content. An ambiguous POST requires manual review.
+
+### Shared native execution
+Both CI and CD enter scripts/platform/run_platform.py for standard native builds. scripts/build/worker.py selects the same compiler command for each target. Keep the fixture reports in CI and signing, packaging authority and publication gates in CD. Shared worker-sdk and worker-pool actions select separate channel admission and cache namespaces. Pair scheduling projects the original target list onto runners without removing required evidence. Update the shared recipes and their contracts whenever platform setup changes.

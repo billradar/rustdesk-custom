@@ -171,39 +171,9 @@ jobs:
       run: echo "Dependency recipes are from verified Prepared Source"
     - name: Install the official custom Flutter engine
       shell: pwsh
-      run: '$ErrorActionPreference = ''Stop''
-
-        flutter precache --windows
-
-        if ($LASTEXITCODE -ne 0) { throw ''flutter precache failed'' }
-
-        $sdk = Split-Path (Split-Path (Get-Command flutter).Source)
-
-        $engine = Join-Path $sdk ''bin/cache/artifacts/engine/windows-x64-release''
-
-        Invoke-WebRequest https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile .work/engine.zip
-
-        Expand-Archive .work/engine.zip .work/engine
-
-        Copy-Item .work/engine/* $engine -Recurse -Force
-
-        $hash = (Get-FileHash .work/engine.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-
-        "ENGINE_ARCHIVE_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-        Write-Output "Official engine SHA256: $hash"
-
-        '
+      run: '& ./scripts/build/prepare_windows_x64_flutter.ps1'
     - name: Apply official Flutter SDK dropdown patch
-      run: 'sdk=$(dirname "$(dirname "$(command -v flutter)")")
-
-        patch="$PWD/.work/prepared-input/source/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
-
-        git -C "$sdk" apply --check "$patch"
-
-        git -C "$sdk" apply "$patch"
-
-        '
+      run: bash scripts/build/patch_windows_sdk.sh .work/prepared-input/source
     - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
       with:
         vcpkgDirectory: C:\vcpkg
@@ -233,13 +203,8 @@ jobs:
         UPSTREAM_REF: ${{ inputs.upstream_sha }}
         VARIANT: ${{ matrix.variant }}
         RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
-      run: 'export PREPARED_SOURCE_DIR="$PWD/.work/prepared-input/source"
-
-        export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/x64/Release/WindowInjection.dll")"
-
-        bash "scripts/build/$VARIANT.sh" "$UPSTREAM_REF"
-
-        '
+        PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/prepared-input/source
+      run: python3 scripts/platform/run_platform.py
     - name: Upload verified production bundle
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
@@ -257,23 +222,10 @@ jobs:
     - name: Restore verified x64 engine to the clean SOS SDK
       if: env.CD_PAIR == 'true'
       shell: pwsh
-      run: |
-        flutter precache --windows
-        if ($LASTEXITCODE -ne 0) { throw 'Flutter precache failed' }
-        if ((Get-FileHash .work/engine.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:ENGINE_ARCHIVE_SHA256) { throw 'Engine drift' }
-        Expand-Archive .work/engine.zip .work/sos-engine
-        Copy-Item .work/sos-engine/* "$env:FLUTTER_ROOT/bin/cache/artifacts/engine/windows-x64-release" -Recurse -Force
+      run: '& ./scripts/build/prepare_windows_x64_flutter.ps1 -Reuse'
     - name: Apply official Flutter SDK dropdown patch
       if: env.CD_PAIR == 'true'
-      run: 'sdk=$(dirname "$(dirname "$(command -v flutter)")")
-
-        patch="$PWD/.work/prepared-input/source/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
-
-        git -C "$sdk" apply --check "$patch"
-
-        git -C "$sdk" apply "$patch"
-
-        '
+      run: bash scripts/build/patch_windows_sdk.sh .work/prepared-input/source
     - name: Install official vcpkg dependencies
       if: env.CD_PAIR == 'true'
       working-directory: .work/prepared-input/source
@@ -286,13 +238,8 @@ jobs:
         UPSTREAM_REF: ${{ inputs.upstream_sha }}
         VARIANT: sos
         RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
-      run: 'export PREPARED_SOURCE_DIR="$PWD/.work/prepared-input/source"
-
-        export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/x64/Release/WindowInjection.dll")"
-
-        bash "scripts/build/$VARIANT.sh" "$UPSTREAM_REF"
-
-        '
+        PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/prepared-input/source
+      run: python3 scripts/platform/run_platform.py
     - name: Upload verified SOS bundle
       if: env.CD_PAIR == 'true'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -536,13 +483,8 @@ jobs:
         VARIANT: ${{ matrix.variant }}
         RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
         RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/arm-bridge
-      run: 'export PREPARED_SOURCE_DIR="$PWD/.work/prepared-input/source"
-
-        export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")"
-
-        bash "scripts/build/$VARIANT.sh" "$UPSTREAM_REF"
-
-        '
+        PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/prepared-input/source
+      run: python3 scripts/platform/run_platform.py
     - name: Upload verified production bundle
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
@@ -583,13 +525,8 @@ jobs:
         VARIANT: sos
         RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
         RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/arm-bridge
-      run: 'export PREPARED_SOURCE_DIR="$PWD/.work/prepared-input/source"
-
-        export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")"
-
-        bash "scripts/build/$VARIANT.sh" "$UPSTREAM_REF"
-
-        '
+        PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/prepared-input/source
+      run: python3 scripts/platform/run_platform.py
     - name: Upload verified SOS bundle
       if: env.CD_PAIR == 'true'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

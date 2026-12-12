@@ -3,80 +3,26 @@ description: Isolated SDK and dependency archives for hosted release workers
 outputs:
   sdk:
     description: Successful verified extraction allows skipping Flutter setup
-    value: ${{ steps.bfp-sdk-install.outcome }}
+    value: ${{ steps.worker-sdk.outputs.sdk }}
 runs:
   using: composite
   steps:
-    - name: Resolve official Flutter archive identity (optional BFP)
-      id: bfp-sdk-plan
-      if: env.PLATFORM != 'linux'
-      continue-on-error: true
+    - id: worker-sdk
+      uses: ./.github/actions/worker-sdk
       env:
-        BFP_FLUTTER_VERSION: ${{ env.CD_FLUTTER }}
-      shell: bash
-      run: python3 -m scripts.build.cd_dependencies plan
-    - name: Restore only compressed official Flutter distribution
-      id: bfp-sdk-cache
-      if: steps.bfp-sdk-plan.outcome == 'success'
-      continue-on-error: true
-      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
-      with:
-        path: ${{ steps.bfp-sdk-plan.outputs.path }}
-        key: ${{ steps.bfp-sdk-plan.outputs.key }}
-    - name: Verify official archive digest and privately extract Flutter
-      id: bfp-sdk-install
-      if: steps.bfp-sdk-plan.outcome == 'success'
-      continue-on-error: true
+        WORKER_FLUTTER: ${{ env.CD_FLUTTER }}
+    - id: worker-pool
+      uses: ./.github/actions/worker-pool
       env:
-        BFP_FLUTTER_VERSION: ${{ env.CD_FLUTTER }}
-      shell: bash
-      run: python3 -m scripts.build.cd_dependencies install
-    - name: Save verified compressed SDK before variant mutations
-      if: steps.bfp-sdk-install.outcome == 'success' && steps.bfp-sdk-cache.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
-      with:
-        path: ${{ steps.bfp-sdk-plan.outputs.path }}
-        key: ${{ steps.bfp-sdk-plan.outputs.key }}
-    - name: Plan isolated BFP dependency pools
-      id: bfp-pool
-      continue-on-error: true
-      env:
-        BFP_VCPKG: ${{ env.CD_VCPKG }}
-      shell: bash
-      run: python3 -m scripts.build.cd_dependencies pool
-    - name: Reuse Cargo crate download archives (not target output)
-      id: bfp-crates-cache
-      if: steps.bfp-pool.outputs.cargo_key != ''
-      continue-on-error: true
-      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-      with:
-        path: ${{ steps.bfp-pool.outputs.cargo_path }}
-        key: ${{ steps.bfp-pool.outputs.cargo_key }}
-    - name: Reuse vcpkg third-party ABI cache (not installed tree)
-      id: bfp-native-cache
-      if: steps.bfp-pool.outputs.vcpkg_key != ''
-      continue-on-error: true
-      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-      with:
-        path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
-        key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
-    - name: Reuse Android Gradle dependency downloads only
-      id: bfp-gradle-cache
-      if: env.PLATFORM == 'android' && steps.bfp-pool.outputs.gradle_key != ''
-      continue-on-error: true
-      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-      with:
-        path: ${{ steps.bfp-pool.outputs.gradle_path }}
-        key: ${{ steps.bfp-pool.outputs.gradle_key }}
+        WORKER_VCPKG: ${{ env.CD_VCPKG }}
     - name: Report dependency observations
       shell: bash
       continue-on-error: true
       env:
-        SDK_REUSED: ${{ steps.bfp-sdk-install.outputs.archive_reused }}
-        SDK_SECONDS: ${{ steps.bfp-sdk-install.outputs.setup_seconds }}
-        SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
-        CRATES_HIT: ${{ steps.bfp-crates-cache.outputs.cache-hit }}
-        VCPKG_HIT: ${{ steps.bfp-native-cache.outputs.cache-hit }}
-        GRADLE_HIT: ${{ steps.bfp-gradle-cache.outputs.cache-hit }}
+        SDK_REUSED: ${{ steps.worker-sdk.outputs.archive_reused }}
+        SDK_SECONDS: ${{ steps.worker-sdk.outputs.setup_seconds }}
+        SDK_RESULT: ${{ steps.worker-sdk.outputs.sdk }}
+        CRATES_HIT: ${{ steps.worker-pool.outputs.crates }}
+        VCPKG_HIT: ${{ steps.worker-pool.outputs.native }}
+        GRADLE_HIT: ${{ steps.worker-pool.outputs.gradle }}
       run: python3 -m scripts.ci.bfp_telemetry

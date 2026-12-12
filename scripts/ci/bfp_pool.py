@@ -119,6 +119,10 @@ def main():
         return pair_main()
     if sys.argv[1:]:
         raise ValueError('BFP: unexpected arguments')
+    ci_pool()
+
+
+def ci_pool():
     env = os.environ
     # No fork, production, signing or self-hosted worker can use this pool.
     if not active_context() or env.get('RUNNER_ENVIRONMENT') != 'github-hosted':

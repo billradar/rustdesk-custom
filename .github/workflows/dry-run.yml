@@ -83,35 +83,7 @@ jobs:
           bash scripts/source/prepare.sh "$UPSTREAM_EXPECTED_SHA" .work/mac-arm-ci-bridge
           python3 -m scripts.build.macos_arm64_ci profile .work/mac-arm-ci-bridge
       - name: Official Bridge prerequisites
-        run: |
-          apt_network=(-o Acquire::Retries=1 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-          packages=(ca-certificates clang cmake curl gcc git g++ libclang-dev libgtk-3-dev
-                    llvm-dev nasm ninja-build pkg-config wget)
-          sources=$(mktemp --suffix=.list)
-          trap 'unlink "$sources"' EXIT
-          chmod 644 "$sources"
-          for mirror in runner-default https://archive.ubuntu.com/ubuntu \
-                        https://mirrors.mit.edu/ubuntu https://mirror.math.princeton.edu/pub/ubuntu; do
-            apt_source=()
-            if [[ "$mirror" != runner-default ]]; then
-              printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main restricted universe multiverse\n' \
-                "$mirror" jammy "$mirror" jammy-updates "$mirror" jammy-backports "$mirror" jammy-security > "$sources"
-              apt_source=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
-            fi
-            for attempt in 1 2; do
-              echo "Bridge prerequisites: $mirror attempt $attempt/2"
-              if sudo timeout --kill-after=10s 4m apt-get "${apt_network[@]}" "${apt_source[@]}" \
-                   -o APT::Update::Error-Mode=any update &&
-                 sudo timeout --kill-after=10s 5m apt-get "${apt_network[@]}" "${apt_source[@]}" \
-                   install -y --download-only "${packages[@]}"; then
-                sudo apt-get "${apt_source[@]}" install -y --no-download "${packages[@]}"
-                exit 0
-              fi
-              if [[ "$attempt" == 1 ]]; then sleep 15; fi
-            done
-          done
-          echo 'Ubuntu Bridge prerequisites unavailable from all configured sources' >&2
-          exit 1
+        run: bash scripts/build/bridge_dependencies.sh
       - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: ${{ steps.profile.outputs.bridge_rust }}
@@ -237,37 +209,13 @@ jobs:
         run: |
           source scripts/validation/test_config.sh
           python3 -m scripts.ci.bfp_desktop first
-      - name: Resolve official Flutter archive identity (optional BFP)
-        id: bfp-sdk-plan
+      - id: worker-sdk
         if: vars.CIF_BFP_CACHE != 'off'
-        continue-on-error: true
+        uses: ./.github/actions/worker-sdk
         env:
-          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
-        run: python3 -m scripts.ci.bfp_sdk plan
-      - name: Restore only compressed official Flutter distribution
-        id: bfp-sdk-cache
-        if: steps.bfp-sdk-plan.outcome == 'success'
-        continue-on-error: true
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-sdk-plan.outputs.path }}
-          key: ${{ steps.bfp-sdk-plan.outputs.key }}
-      - name: Verify official archive digest and privately extract Flutter
-        id: bfp-sdk-install
-        if: steps.bfp-sdk-plan.outcome == 'success'
-        continue-on-error: true
-        env:
-          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
-        run: python3 -m scripts.ci.bfp_sdk install
-      - name: Save verified compressed SDK before variant mutations
-        if: steps.bfp-sdk-install.outcome == 'success' && steps.bfp-sdk-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-sdk-plan.outputs.path }}
-          key: ${{ steps.bfp-sdk-plan.outputs.key }}
+          WORKER_FLUTTER: ${{ steps.profile.outputs.flutter }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        if: steps.bfp-sdk-install.outcome != 'success'
+        if: steps.worker-sdk.outputs.sdk != 'success'
         with:
           flutter-version: ${{ steps.profile.outputs.flutter }}
           channel: stable
@@ -307,24 +255,10 @@ jobs:
       - name: Windows official custom Flutter engine (same Stable recipe)
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          flutter precache --windows
-          if ($LASTEXITCODE -ne 0) { throw 'flutter precache failed' }
-          $sdk = Split-Path (Split-Path (Get-Command flutter).Source)
-          $engine = Join-Path $sdk 'bin/cache/artifacts/engine/windows-x64-release'
-          Invoke-WebRequest https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile .work/engine.zip
-          Expand-Archive .work/engine.zip .work/engine
-          Copy-Item .work/engine/* $engine -Recurse -Force
-          $hash = (Get-FileHash .work/engine.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "ENGINE_ARCHIVE_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        run: '& ./scripts/build/prepare_windows_x64_flutter.ps1'
       - name: Apply Windows official Flutter SDK patch
         if: matrix.platform == 'windows'
-        run: |
-          sdk=$(dirname "$(dirname "$(command -v flutter)")")
-          patch="$PWD/.work/native/source/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
-          git -C "$sdk" apply --check "$patch"
-          git -C "$sdk" apply "$patch"
+        run: bash scripts/build/patch_windows_sdk.sh .work/native/source
       - name: Windows pinned native helper
         if: matrix.platform == 'windows'
         env:
@@ -338,15 +272,7 @@ jobs:
       - name: Android official host dependencies
         if: matrix.platform == 'android'
         run: |
-          # All host dependencies come from Ubuntu. Ignore unrelated runner feeds.
-          sources=/etc/apt/sources.list.d/ubuntu.sources
-          if [[ ! -s "$sources" ]]; then
-            sources=/etc/apt/sources.list
-          fi
-          test -s "$sources"
-          apt_opts=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
-          sudo apt-get "${apt_opts[@]}" update -y
-          sudo apt-get "${apt_opts[@]}" install -y clang cmake curl gcc-multilib g++-multilib libayatana-appindicator3-dev libasound2-dev libc6-dev libclang-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxdo-dev libxfixes-dev llvm-dev nasm ninja-build openjdk-17-jdk-headless pkg-config tree wget
+          bash scripts/build/android_host.sh
           export JAVA_HOME="${JAVA_HOME_17_X64:?}"
           export PATH="$JAVA_HOME/bin:$PATH"
           python3 -m scripts.platform.android_sdk --tree .work/native/source --flutter "$FLUTTER_ROOT" --sdk "$ANDROID_HOME"
@@ -365,47 +291,17 @@ jobs:
         env:
           NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
         run: |
-          set -euo pipefail
-          test -n "$NDK_PATH"
-          toolchain="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          test -x "$toolchain/clang" && test -x "$toolchain/clang++"
-          "$toolchain/clang" --version
-          "$toolchain/clang++" --version
+          bash scripts/build/ndk_compilers.sh
       - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
         with:
           vcpkgDirectory: ${{ matrix.platform == 'windows' && 'C:\vcpkg' || matrix.platform == 'macos' && format('{0}/.work/vcpkg', github.workspace) || '/opt/artifacts/vcpkg' }}
           vcpkgGitCommitId: ${{ steps.profile.outputs.vcpkg }}
           doNotCache: true
-      - name: Plan isolated BFP dependency pools
-        id: bfp-pool
+      - id: worker-pool
         if: vars.CIF_BFP_CACHE != 'off'
+        uses: ./.github/actions/worker-pool
         env:
-          BFP_VCPKG: ${{ steps.profile.outputs.vcpkg }}
-        run: python3 -m scripts.ci.bfp_pool
-      - name: Reuse Cargo crate download archives (not target output)
-        id: bfp-crates-cache
-        if: steps.bfp-pool.outputs.cargo_key != ''
-        continue-on-error: true
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-pool.outputs.cargo_path }}
-          key: ${{ steps.bfp-pool.outputs.cargo_key }}
-      - name: Reuse vcpkg third-party ABI cache (not installed tree)
-        id: bfp-native-cache
-        if: steps.bfp-pool.outputs.vcpkg_key != ''
-        continue-on-error: true
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
-          key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
-      - name: Reuse Android Gradle dependency downloads only
-        id: bfp-gradle-cache
-        if: matrix.platform == 'android' && steps.bfp-pool.outputs.gradle_key != ''
-        continue-on-error: true
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-pool.outputs.gradle_path }}
-          key: ${{ steps.bfp-pool.outputs.gradle_key }}
+          WORKER_VCPKG: ${{ steps.profile.outputs.vcpkg }}
       - name: Windows official vcpkg manifest install
         if: matrix.platform == 'windows'
         working-directory: .work/native/source
@@ -416,7 +312,7 @@ jobs:
         id: pair-ready
         if: matrix.paired
         env:
-          SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
+          SDK_RESULT: ${{ steps.worker-sdk.outputs.sdk }}
         run: test "$SDK_RESULT" = success
       - name: Shared Stable build core with fictional fixture only
         env:
@@ -424,13 +320,7 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           source scripts/validation/test_config.sh
-          if [[ "$PLATFORM" == windows ]]; then
-            export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/x64/Release/WindowInjection.dll")"
-            bash "scripts/build/$VARIANT.sh" "$UPSTREAM_EXPECTED_SHA"
-            python3 -m scripts.build.platform_ci_report .work/native/source windows x86_64 "$VARIANT"
-          else
-            bash "scripts/build/$PLATFORM.sh"
-          fi
+          python3 scripts/platform/run_platform.py
       - name: Bind completed package to actual worker observations
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -507,22 +397,11 @@ jobs:
         id: pair-win-engine
         if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-sdk.outcome == 'success' && matrix.platform == 'windows'
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ((Get-FileHash .work/engine.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:ENGINE_ARCHIVE_SHA256) { throw 'Common Windows engine archive changed' }
-          flutter precache --windows
-          if ($LASTEXITCODE -ne 0) { throw 'flutter precache failed' }
-          Expand-Archive .work/engine.zip .work/bfp-desktop/engine-sos
-          $engine = Join-Path $env:FLUTTER_ROOT 'bin/cache/artifacts/engine/windows-x64-release'
-          Copy-Item .work/bfp-desktop/engine-sos/* $engine -Recurse -Force
+        run: '& ./scripts/build/prepare_windows_x64_flutter.ps1 -Reuse'
       - name: Apply the same verified Windows SDK patch to the SOS extraction
         id: pair-win-patch
         if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-win-engine.outcome == 'success' && matrix.platform == 'windows'
-        run: |
-          sdk=$(dirname "$(dirname "$(command -v flutter)")")
-          patch="$PWD/.work/native/source/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
-          git -C "$sdk" apply --check "$patch"
-          git -C "$sdk" apply "$patch"
+        run: bash scripts/build/patch_windows_sdk.sh .work/native/source
       - name: Install independent SOS native dependency tree
         id: pair-win-deps
         if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-win-patch.outcome == 'success' && matrix.platform == 'windows'
@@ -535,14 +414,7 @@ jobs:
         if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-sdk.outcome == 'success' && (matrix.platform != 'windows' || steps.pair-win-deps.outcome == 'success') && (matrix.platform != 'macos' || matrix.arch != 'aarch64' || steps.pair-mac-receipt.outcome == 'success')
         run: |
           source scripts/validation/test_config.sh
-          if [[ "$PLATFORM" == windows ]]; then
-            python3 -c 'from scripts.build.windows_arm64 import pe; pe(".work/topmost/WindowInjection/x64/Release/WindowInjection.dll","x86_64")'
-            export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/x64/Release/WindowInjection.dll")"
-            bash scripts/build/sos.sh "$UPSTREAM_EXPECTED_SHA"
-            python3 -m scripts.build.platform_ci_report .work/native/source windows x86_64 sos
-          else
-            bash scripts/build/macos.sh
-          fi
+          python3 scripts/platform/run_platform.py
       - name: Bind independent SOS completion
         id: pair-completion
         if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-build.outcome == 'success'
@@ -562,12 +434,12 @@ jobs:
       - name: Record observed BFP cache and setup metrics (not qualification)
         if: always()
         env:
-          SDK_REUSED: ${{ steps.bfp-sdk-install.outputs.archive_reused }}
-          SDK_SECONDS: ${{ steps.bfp-sdk-install.outputs.setup_seconds }}
-          SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
-          CRATES_HIT: ${{ steps.bfp-crates-cache.outputs.cache-hit }}
-          VCPKG_HIT: ${{ steps.bfp-native-cache.outputs.cache-hit }}
-          GRADLE_HIT: ${{ steps.bfp-gradle-cache.outputs.cache-hit }}
+          SDK_REUSED: ${{ steps.worker-sdk.outputs.archive_reused }}
+          SDK_SECONDS: ${{ steps.worker-sdk.outputs.setup_seconds }}
+          SDK_RESULT: ${{ steps.worker-sdk.outputs.sdk }}
+          CRATES_HIT: ${{ steps.worker-pool.outputs.crates }}
+          VCPKG_HIT: ${{ steps.worker-pool.outputs.native }}
+          GRADLE_HIT: ${{ steps.worker-pool.outputs.gradle }}
           SOS_SDK_SECONDS: ${{ steps.pair-sdk.outputs.setup_seconds }}
         run: |
           python3 -m scripts.ci.bfp_telemetry
@@ -712,37 +584,13 @@ jobs:
         run: |
           source scripts/validation/test_config.sh
           python3 -m scripts.ci.bfp_desktop first
-      - name: Resolve official Flutter archive identity (optional BFP)
-        id: bfp-sdk-plan
+      - id: worker-sdk
         if: vars.CIF_BFP_CACHE != 'off'
-        continue-on-error: true
+        uses: ./.github/actions/worker-sdk
         env:
-          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
-        run: python3 -m scripts.ci.bfp_sdk plan
-      - name: Restore only compressed official Flutter distribution
-        id: bfp-sdk-cache
-        if: steps.bfp-sdk-plan.outcome == 'success'
-        continue-on-error: true
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-sdk-plan.outputs.path }}
-          key: ${{ steps.bfp-sdk-plan.outputs.key }}
-      - name: Verify official archive digest and privately extract Flutter
-        id: bfp-sdk-install
-        if: steps.bfp-sdk-plan.outcome == 'success'
-        continue-on-error: true
-        env:
-          BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
-        run: python3 -m scripts.ci.bfp_sdk install
-      - name: Save verified compressed SDK before variant mutations
-        if: steps.bfp-sdk-install.outcome == 'success' && steps.bfp-sdk-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-sdk-plan.outputs.path }}
-          key: ${{ steps.bfp-sdk-plan.outputs.key }}
+          WORKER_FLUTTER: ${{ steps.profile.outputs.flutter }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        if: steps.bfp-sdk-install.outcome != 'success'
+        if: steps.worker-sdk.outputs.sdk != 'success'
         with:
           flutter-version: ${{ steps.profile.outputs.flutter }}
           channel: stable
@@ -771,28 +619,11 @@ jobs:
           vcpkgDirectory: C:\vcpkg
           vcpkgGitCommitId: ${{ steps.profile.outputs.vcpkg }}
           doNotCache: true
-      - name: Plan isolated BFP dependency pools
-        id: bfp-pool
+      - id: worker-pool
         if: vars.CIF_BFP_CACHE != 'off'
+        uses: ./.github/actions/worker-pool
         env:
-          BFP_VCPKG: ${{ steps.profile.outputs.vcpkg }}
-        run: python3 -m scripts.ci.bfp_pool
-      - name: Reuse Cargo crate download archives (not target output)
-        id: bfp-crates-cache
-        if: steps.bfp-pool.outputs.cargo_key != ''
-        continue-on-error: true
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-pool.outputs.cargo_path }}
-          key: ${{ steps.bfp-pool.outputs.cargo_key }}
-      - name: Reuse vcpkg third-party ABI cache (not installed tree)
-        id: bfp-native-cache
-        if: steps.bfp-pool.outputs.vcpkg_key != ''
-        continue-on-error: true
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
-          key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
+          WORKER_VCPKG: ${{ steps.profile.outputs.vcpkg }}
       - name: Install pinned native dependencies
         working-directory: .work/native/source
         run: |
@@ -815,16 +646,14 @@ jobs:
         id: pair-ready
         if: matrix.paired
         env:
-          SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
+          SDK_RESULT: ${{ steps.worker-sdk.outputs.sdk }}
         run: test "$SDK_RESULT" = success
       - name: Shared native Windows build and EXE/MSI package validation
         env:
           RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/native/arm-bridge
         run: |
           source scripts/validation/test_config.sh
-          export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")"
-          bash "scripts/build/$VARIANT.sh" "$UPSTREAM_EXPECTED_SHA"
-          python3 -m scripts.build.windows_arm64_fixture report .work/native/source
+          python3 scripts/platform/run_platform.py
       - name: Bind completed ARM64 package to actual worker observations
         run: python3 -m scripts.ci.native_completion .work/native/windows-arm64-report/report.json windows aarch64 "$VARIANT"
       - name: Remove installable test packages and scratch source
@@ -898,10 +727,7 @@ jobs:
           RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/native/arm-bridge
         run: |
           source scripts/validation/test_config.sh
-          python3 -c 'from scripts.build.windows_arm64 import pe; pe(".work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")'
-          export RUSTDESK_TOPMOST_DLL="$(cygpath -w "$PWD/.work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")"
-          bash scripts/build/sos.sh "$UPSTREAM_EXPECTED_SHA"
-          python3 -m scripts.build.windows_arm64_fixture report .work/native/source
+          python3 scripts/platform/run_platform.py
       - name: Bind independent ARM64 SOS completion
         id: pair-completion
         if: always() && !cancelled() && matrix.paired && steps.pair-ready.outcome == 'success' && steps.pair-build.outcome == 'success'
@@ -921,11 +747,11 @@ jobs:
       - name: Record observed BFP cache and setup metrics (not qualification)
         if: always()
         env:
-          SDK_REUSED: ${{ steps.bfp-sdk-install.outputs.archive_reused }}
-          SDK_SECONDS: ${{ steps.bfp-sdk-install.outputs.setup_seconds }}
-          SDK_RESULT: ${{ steps.bfp-sdk-install.outcome }}
-          CRATES_HIT: ${{ steps.bfp-crates-cache.outputs.cache-hit }}
-          VCPKG_HIT: ${{ steps.bfp-native-cache.outputs.cache-hit }}
+          SDK_REUSED: ${{ steps.worker-sdk.outputs.archive_reused }}
+          SDK_SECONDS: ${{ steps.worker-sdk.outputs.setup_seconds }}
+          SDK_RESULT: ${{ steps.worker-sdk.outputs.sdk }}
+          CRATES_HIT: ${{ steps.worker-pool.outputs.crates }}
+          VCPKG_HIT: ${{ steps.worker-pool.outputs.native }}
           SOS_SDK_SECONDS: ${{ steps.pair-sdk.outputs.setup_seconds }}
         run: |
           python3 -m scripts.ci.bfp_telemetry
