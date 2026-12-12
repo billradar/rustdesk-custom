@@ -242,7 +242,7 @@ def inspect(incoming, mode, api, download, diagnostics, observer_sha, now):
         if j['conclusion']=='success':
             retained(artifacts,artifact,run,now)
             if tid.startswith('macos-aarch64-'):
-                retained(artifacts,f'v4-formal-mac-arm64-{tid.rsplit('-',1)[1]}-receipt',run,now)
+                retained(artifacts,f"v4-formal-mac-arm64-{tid.rsplit('-',1)[1]}-receipt",run,now)
             successful.append(tid)
         elif j['conclusion'] in ('failure','cancelled'):
             # A retained worker report or non-overwritable Mac receipt may
@@ -263,7 +263,7 @@ def inspect(incoming, mode, api, download, diagnostics, observer_sha, now):
             for tid in tids:
                 artifact=next(a for t,a in entries.values() if t==tid);retained(artifacts,artifact,run,now)
                 if tid.startswith('macos-aarch64-'):
-                    retained(artifacts,f'v4-formal-mac-arm64-{tid.rsplit('-',1)[1]}-receipt',run,now)
+                    retained(artifacts,f"v4-formal-mac-arm64-{tid.rsplit('-',1)[1]}-receipt",run,now)
                 successful.append(tid)
         else:
             failed.append(dict(job_id=j['id'],targets=tids,reason='PAIRED_JOB_REVIEW',eligible=False,artifact_collision=True));blockers.append('PAIRED_JOB_REVIEW')
