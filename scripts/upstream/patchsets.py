@@ -69,7 +69,11 @@ def profile_for_version(version, channel='ci', source_sha=None):
     if type(profile['stable_allowed']) is not bool:
         raise ValueError('Invalid Stable Patch Profile policy')
     if channel == 'stable' and (fallback or not profile['stable_allowed']):
-        raise ValueError('Stable requires an explicitly maintained Stable Patch Profile; candidate/fallback forbidden')
+        from scripts.build import stable_dryrun_admission as admission
+        if not (normalized == admission.TAG and source_sha == admission.SOURCE
+                and source_entry and not fallback and profile['patchset'] == 'v4'):
+            raise ValueError('Stable requires an explicitly maintained Stable Patch Profile; candidate/fallback forbidden')
+        admission.event_context(source_sha)
     selected = profile['patchset']
     if not re.fullmatch(r'v[1-9][0-9]*', selected):
         raise ValueError('Invalid Patch Profile patchset')
