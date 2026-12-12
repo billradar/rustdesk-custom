@@ -163,15 +163,15 @@ class RecoveryTests(unittest.TestCase):
                       created_at='2026-10-29T17:53:43Z',started_at='2026-10-29T17:53:45Z',
                       completed_at='2026-10-29T17:53:54Z')
 
-    def invoke(self, log='The runner has received a shutdown signal.', annotations=None):
+    def invoke(self, log='The runner has received a shutdown signal.', annotations=None, comparison='identical', snapshots=('ok','ok')):
         def api(path):
-            if '/compare/' in path:return {'status':'ahead'}
+            if '/compare/' in path:return {'status':comparison}
             return self.run
         def pages(path,key=None):
             return [self.job] if '/jobs?' in path else annotations or []
         def gh(*args):
             return '' if '--method' in args else log
-        with patch.object(recovery,'api',side_effect=api),patch.object(recovery,'pages',side_effect=pages),patch.object(recovery,'gh',side_effect=gh) as calls:
+        with patch.object(recovery,'recovery_snapshot',side_effect=snapshots),patch.object(recovery,'api',side_effect=api),patch.object(recovery,'pages',side_effect=pages),patch.object(recovery,'gh',side_effect=gh) as calls:
             report=recovery.process({'workflow_run':copy.deepcopy(self.run)},'example/repo',self.output)
             return report,calls
 
@@ -263,6 +263,13 @@ class RecoveryTests(unittest.TestCase):
         with patch.dict(os.environ,BUILD_INFRA_AUTO_RETRY_ENABLED='false'):
             report,_=self.invoke()
             self.assertEqual(report['recovery'],'MANUAL_REVIEW')
+
+    def test_stale_and_changed_evidence_never_posts(self):
+        for options in (dict(comparison='ahead'), dict(snapshots=['a','b']),
+                        dict(snapshots=[ValueError('MISSING_TARGET')])):
+            report,calls=self.invoke(**options)
+            self.assertEqual(report['recovery'],'MANUAL_REVIEW')
+            self.assertFalse(any('--method' in c.args for c in calls.call_args_list))
 
     def test_foreign_main_history_cannot_be_retried(self):
         def api(path):

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import zipfile
 from datetime import datetime, timezone
 
 WORKFLOWS = {'.github/workflows/tag.yml', '.github/workflows/nightly.yml'}
@@ -106,6 +107,11 @@ def verify_run(run, repo):
     return bool(re.search(r' / (?:dry-run|draft) / wayland=(?:true|false) / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
 
 
+def recovery_snapshot(repo, run, jobs, candidates):
+    from scripts.ci.cd_recovery import audit
+    return audit(repo, run, jobs, [j['id'] for j in candidates], api, target_job)
+
+
 def process(event, repo, output):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
         raise ValueError('Invalid repository')
@@ -152,10 +158,23 @@ def process(event, repo, output):
             report['recovery'] = 'RETIRED_ADMISSION_REVIEW' if legacy_admission else 'MANUAL_REVIEW'
             if (not blockers and not legacy_admission and retry_mode and run['conclusion'] == 'failure' and run['run_attempt'] < MAX_ATTEMPTS
                     and os.environ.get('BUILD_INFRA_AUTO_RETRY_ENABLED', 'true') == 'true'):
-                # Only trusted main history may regain the original workflow's privileges.
+                # A historical ancestor cannot regain release worker privileges.
                 comparison = api(f'repos/{repo}/compare/{run["head_sha"]}...main')
                 if comparison['status'] not in ('ahead', 'identical'):
                     raise ValueError('Recovery source is not in main history')
+                if comparison['status'] != 'identical':
+                    report['recovery_reason'] = 'STALE_MAIN'
+                    return report
+                try:
+                    evidence = recovery_snapshot(repo, run, jobs, candidates)
+                    report['evidence_digest'] = evidence
+                    if recovery_snapshot(repo, run, jobs, candidates) != evidence:
+                        report['recovery_reason'] = 'RECOVERY_STATE_CHANGED'
+                        return report
+                except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+                    code = str(exc)
+                    report['recovery_reason'] = code if re.fullmatch('[A-Z_]{3,64}',code) else 'INVALID_EVIDENCE'
+                    return report
                 fresh = api(f'repos/{repo}/actions/runs/{run_id}')
                 if (not verify_run(fresh, repo) or any(fresh.get(k) != run.get(k) for k in
                         ('id', 'run_attempt', 'head_sha', 'path', 'display_title', 'conclusion'))):
@@ -163,7 +182,11 @@ def process(event, repo, output):
                 chosen = candidates[0]
                 report.update(recovery='REQUESTING', retry_job_id=chosen['id'])
                 output.write_text(json.dumps(report, indent=2) + '\n')
-                gh('api', '--method', 'POST', f'repos/{repo}/actions/jobs/{chosen["id"]}/rerun')
+                try:
+                    gh('api', '--method', 'POST', f'repos/{repo}/actions/jobs/{chosen["id"]}/rerun')
+                except (OSError, subprocess.SubprocessError):
+                    report['recovery'] = 'REQUEST_UNCONFIRMED'
+                    raise
                 report['recovery'] = 'REQUESTED'
         return report
     finally:
