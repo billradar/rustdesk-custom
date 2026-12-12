@@ -104,6 +104,11 @@ def event_context(sha=SOURCE, *, env=None, event=None):
 def lock_marker(sha=SOURCE, *, env=None, event=None):
     # The existing artifact selector binds the planning attempt separately.
     identity = event_context(sha, env=env, event=event)
+    return marker_fields(identity)
+
+
+def marker_fields(identity):
+    # Comparison only. Admission always goes through event_context above.
     return dict(schema='stable-155-dry-run-lock-v1', upstream_sha=SOURCE,
                 upstream_tag=TAG, official_release_id=473646319,
                 patchset='v4', patch_revision=2, patch_hashes=review.PATCH_HASHES,
