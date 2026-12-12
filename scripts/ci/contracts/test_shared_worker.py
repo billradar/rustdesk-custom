@@ -16,7 +16,8 @@ from scripts.ci.planner import ROOT
 
 
 class Workers(unittest.TestCase):
-    def test_all_release_targets_match_fixture_compilers(self):
+    @patch.object(worker, 'windows_bash', return_value='C:/Program Files/Git/bin/bash.exe')
+    def test_all_release_targets_match_fixture_compilers(self, shell):
         rows = planned_targets('stable', False)
         self.assertEqual(len(rows), 15)
         for row in rows:
@@ -30,8 +31,29 @@ class Workers(unittest.TestCase):
                 self.assertEqual(release, ci[:1])
             self.assertEqual(len(ci), 2 if platform=='windows' else 1)
             if platform=='windows':
-                self.assertEqual(ci[0],['bash',f'scripts/build/{variant}.sh','b'*40])
+                self.assertEqual(ci[0],[shell.return_value,f'scripts/build/{variant}.sh','b'*40])
                 self.assertIn('scripts.build.',ci[1][2])
+
+    def test_git_bash_with_wsl_first_and_nonstandard_git_location(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            wsl = root/'System32/bash.exe'
+            wsl.parent.mkdir()
+            wsl.touch()
+            git = root/'Program Files/Git'
+            for filename in ('cmd/git.exe','bin/bash.exe','usr/bin/cygpath.exe','clangarm64/bin/git.exe'):
+                path = git/filename
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.touch()
+            for directory in ('cmd','clangarm64/bin'):
+                with patch.object(worker.shutil, 'which', return_value=str(git/directory/'git.exe')) as which:
+                    self.assertEqual(worker.windows_bash({}),str(git/'bin/bash.exe'))
+                    which.assert_called_once_with('git.exe')
+            with patch.object(worker.shutil, 'which', return_value=None):
+                self.assertEqual(worker.windows_bash({'ProgramFiles':str(git.parent)}),str(git/'bin/bash.exe'))
+                (git/'usr/bin/cygpath.exe').unlink()
+                with self.assertRaisesRegex(RuntimeError,'refusing WSL'):
+                    worker.windows_bash({'ProgramFiles':str(git.parent)})
 
     def test_reject_mixed_authority(self):
         env = dict(PLATFORM='macos', PLATFORM_ARCH='x86_64', VARIANT='sos', BUILD_CHANNEL='ci',

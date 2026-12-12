@@ -1,10 +1,34 @@
 """Common native entry point policy. No signer, uploader or publisher."""
 from pathlib import Path
 import re
+import shutil
 import sys
 
 ARCHES = {p: {'x86_64','aarch64'} for p in ('linux','windows','macos')}
 ARCHES['android'] = {'x86_64','aarch64','armv7'}
+
+
+def windows_bash(env):
+    """Resolve Git for Windows explicitly. System32/bash.exe starts WSL."""
+    roots = []
+    git = shutil.which('git.exe')
+    if git:
+        directory = Path(git).resolve().parent
+        if directory.name.lower() in ('cmd', 'bin'):
+            root = directory.parent
+            if root.name.lower() in ('mingw64', 'mingw32', 'clangarm64', 'usr'):
+                root = root.parent
+            roots.append(root)
+    for key in ('ProgramFiles', 'ProgramW6432'):
+        if env.get(key):
+            roots.append(Path(env[key]) / 'Git')
+    for root in roots:
+        shell = root / 'bin/bash.exe'
+        if (root.is_absolute() and shell.is_file() and
+                (root/'usr/bin/cygpath.exe').is_file() and
+                shell.resolve().is_relative_to(root.resolve())):
+            return str(shell)
+    raise RuntimeError('TOOLCHAIN: Git for Windows bash.exe missing; refusing WSL fallback')
 
 
 def commands(env):
@@ -30,7 +54,7 @@ def commands(env):
     sha = env['UPSTREAM_EXPECTED_SHA']
     if env.get('WINDOWS_ARCH','x86_64') != arch or not re.fullmatch('[a-f0-9]{40}',sha):
         raise ValueError('BUILD_COMPAT: Windows architecture or source drift')
-    result = [['bash',f'scripts/build/{variant}.sh',sha]]
+    result = [[windows_bash(env),f'scripts/build/{variant}.sh',sha]]
     if channel == 'ci':
         if arch == 'aarch64':
             result.append([sys.executable,'-m','scripts.build.windows_arm64_fixture','report','.work/native/source'])
