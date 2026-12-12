@@ -1,0 +1,46 @@
+name: worker-sdk
+description: Shared dependency setup with isolated channel admission
+outputs:
+  sdk:
+    description: Worker observation for sdk
+    value: ${{ steps.bfp-sdk-install.outcome }}
+  archive_reused:
+    description: Worker observation for archive_reused
+    value: ${{ steps.bfp-sdk-install.outputs.archive_reused }}
+  setup_seconds:
+    description: Worker observation for setup_seconds
+    value: ${{ steps.bfp-sdk-install.outputs.setup_seconds }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve official Flutter archive identity (optional BFP)
+      id: bfp-sdk-plan
+      if: env.PLATFORM != 'linux'
+      continue-on-error: true
+      env:
+        BFP_FLUTTER_VERSION: ${{ env.WORKER_FLUTTER }}
+      shell: bash
+      run: python3 -m scripts.build.worker_dependencies plan
+    - name: Restore only compressed official Flutter distribution
+      id: bfp-sdk-cache
+      if: steps.bfp-sdk-plan.outcome == 'success'
+      continue-on-error: true
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ steps.bfp-sdk-plan.outputs.path }}
+        key: ${{ steps.bfp-sdk-plan.outputs.key }}
+    - name: Verify official archive digest and privately extract Flutter
+      id: bfp-sdk-install
+      if: steps.bfp-sdk-plan.outcome == 'success'
+      continue-on-error: true
+      env:
+        BFP_FLUTTER_VERSION: ${{ env.WORKER_FLUTTER }}
+      shell: bash
+      run: python3 -m scripts.build.worker_dependencies install
+    - name: Save verified compressed SDK before variant mutations
+      if: steps.bfp-sdk-install.outcome == 'success' && steps.bfp-sdk-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ steps.bfp-sdk-plan.outputs.path }}
+        key: ${{ steps.bfp-sdk-plan.outputs.key }}

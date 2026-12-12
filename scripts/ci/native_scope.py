@@ -42,18 +42,8 @@ def partition(matrix, target_ids):
 
 def desktop_schedule(rows, enabled=False):
     """Optional same-runner pairs; never change the target inventory/gate."""
-    groups = {}
-    for row in rows:
-        key = (row['platform'],row['arch'],row['runner'])
-        groups.setdefault(key,[]).append(row)
-    result = []
-    for key, members in groups.items():
-        variants = {r['variant'] for r in members}
-        if enabled and key[0] in ('windows','macos') and len(members)==2 and variants=={'standard','sos'}:
-            result.append(dict(next(r for r in members if r['variant']=='standard'),paired=True))
-        else:
-            result.extend(dict(r,paired=False) for r in members)
-    return result
+    from scripts.build.schedule import project
+    return project(rows, ('windows','macos') if enabled else ())
 
 
 def verify_plan(plan, metadata, custom_sha):

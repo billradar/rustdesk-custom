@@ -79,7 +79,7 @@ class DesktopTests(unittest.TestCase):
             self.assertIn('--variant sos',ids['pair-source']['run'])
             self.assertIn('scripts.ci.bfp_desktop second',ids['pair-source']['run'])
             self.assertIn('scripts.ci.bfp_sdk reset',ids['pair-sdk']['run'])
-            self.assertIn('scripts/build/sos.sh',ids['pair-build']['run'])
+            self.assertIn('scripts/platform/run_platform.py',ids['pair-build']['run'])
             self.assertIn('scripts.ci.native_completion',ids['pair-completion']['run'])
             self.assertIn('sos-report',ids['pair-report']['with']['name'])
             self.assertIn("steps.pair-completion.outcome == 'success'",ids['pair-report']['if'])

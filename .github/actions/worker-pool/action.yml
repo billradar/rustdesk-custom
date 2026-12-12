@@ -1,0 +1,46 @@
+name: worker-pool
+description: Shared dependency setup with isolated channel admission
+outputs:
+  crates:
+    description: Worker observation for crates
+    value: ${{ steps.bfp-crates-cache.outputs.cache-hit }}
+  native:
+    description: Worker observation for native
+    value: ${{ steps.bfp-native-cache.outputs.cache-hit }}
+  gradle:
+    description: Worker observation for gradle
+    value: ${{ steps.bfp-gradle-cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Plan isolated BFP dependency pools
+      id: bfp-pool
+      continue-on-error: ${{ env.BUILD_CHANNEL != 'ci' }}
+      env:
+        BFP_VCPKG: ${{ env.WORKER_VCPKG }}
+      shell: bash
+      run: python3 -m scripts.build.worker_dependencies pool
+    - name: Reuse Cargo crate download archives (not target output)
+      id: bfp-crates-cache
+      if: steps.bfp-pool.outputs.cargo_key != ''
+      continue-on-error: true
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ steps.bfp-pool.outputs.cargo_path }}
+        key: ${{ steps.bfp-pool.outputs.cargo_key }}
+    - name: Reuse vcpkg third-party ABI cache (not installed tree)
+      id: bfp-native-cache
+      if: steps.bfp-pool.outputs.vcpkg_key != ''
+      continue-on-error: true
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
+        key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
+    - name: Reuse Android Gradle dependency downloads only
+      id: bfp-gradle-cache
+      if: env.PLATFORM == 'android' && steps.bfp-pool.outputs.gradle_key != ''
+      continue-on-error: true
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ steps.bfp-pool.outputs.gradle_path }}
+        key: ${{ steps.bfp-pool.outputs.gradle_key }}

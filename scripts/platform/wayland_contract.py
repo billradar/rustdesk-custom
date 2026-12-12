@@ -187,6 +187,7 @@ class BuildEntrypointContract(unittest.TestCase):
 
     def run_entrypoint(self,folder,platform,variant,flavor,arch='x86_64'):
         env={'PLATFORM':platform,'PLATFORM_ARCH':arch,'VARIANT':variant,
+             'BUILD_CHANNEL':'nightly','BUILD_CONFIGURATION':'PRODUCTION',
              'BUILD_FLAVOR':flavor,'GITHUB_RUN_ID':'42','GITHUB_JOB':'fixture',
              'UPSTREAM_EXPECTED_SHA':'a'*40,'PATCHSET':'v2'}
         previous=Path.cwd()
