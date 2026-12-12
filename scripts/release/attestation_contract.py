@@ -32,6 +32,21 @@ def fixture(directory, channel='stable', *, unsigned_android=False):
 
 
 class AttestationTests(unittest.TestCase):
+    def test_compare_independent_verified_inventories(self):
+        from scripts.release.compare_verified import compare
+        with tempfile.TemporaryDirectory() as tmp:
+            value = fixture(Path(tmp))
+            other = dict(value, build_run='43')
+            with patch('scripts.release.compare_verified.verify_local', side_effect=[value, other]):
+                self.assertTrue(compare('left', 'right')['byte_identical'])
+            changed = dict(other, assets=[dict(value['assets'][0], sha256='e'*64)])
+            with patch('scripts.release.compare_verified.verify_local', side_effect=[value, changed]):
+                self.assertEqual(compare('left', 'right')['differences'], [value['assets'][0]['name']])
+            for invalid in (value, dict(other, upstream_sha='f'*40)):
+                with patch('scripts.release.compare_verified.verify_local', side_effect=[value, invalid]):
+                    with self.assertRaises(ValueError):
+                        compare('left', 'right')
+
     def test_configured_signing_allows_dry_run_inventory_but_blocks_publication_and_reuse(self):
         for channel in ('stable','nightly'):
             with self.subTest(channel=channel),tempfile.TemporaryDirectory() as td,patch.dict(os.environ,ANDROID_PRODUCTION_SIGNING_ENABLED='true',REQUIRE_ANDROID_PRODUCTION_SIGNING='false',RELEASE_MODE='dry-run',clear=True):

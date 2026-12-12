@@ -10,6 +10,12 @@ import re
 import sys
 import unittest
 
+# Shared observer policy. Timing hints never gate CI or release.
+HISTORY_LIMIT = 20
+MIN_SAMPLES = 3
+MIN_SLOWDOWN = 0.25
+MIN_EXTRA_SECONDS = 300
+
 STATES = {'PASS':'✅', 'FAIL':'❌', 'WARNING':'⚠️', 'NOT RUN':'⬜', 'SKIPPED':'⏭️', 'RUNNING':'🔄'}
 CHECKS = ('Patch Apply', 'Rust Compile', 'Flutter Analyze', 'Build System', 'SDK Preflight')
 ALIASES = {'Rust Compile':'Rust real-config compile'}
@@ -249,12 +255,16 @@ def insights(run, jobs, recovery, history, repo):
         output += '### Recent successful runs\n\n' + table(
             ('Run ID', 'Approx. elapsed (s)'), [(row['id'], row['seconds']) for row in history])
         output += f'Median {baseline:g} s across earlier first attempts on this branch. '
+        if len(history) >= 10:
+            from math import ceil
+            p90 = sorted(row['seconds'] for row in history)[ceil(len(history) * 0.9) - 1]
+            output += f'P90 {p90} s. '
         current = interval(run.get('created_at'), run.get('updated_at'))
         if (run.get('status') == 'completed' and run.get('conclusion') == 'success'
                 and run.get('run_attempt') == 1 and current is not None and baseline):
             output += f'Current run {current} s ({current / baseline - 1:+.1%} vs median). '
-            if len(history) >= 3 and current >= baseline * 1.25 and current - baseline >= 300:
-                output += '**Timing warning** · at least 25% and 5 minutes above median. '
+            if len(history) >= MIN_SAMPLES and current >= baseline * (1 + MIN_SLOWDOWN) and current - baseline >= MIN_EXTRA_SECONDS:
+                output += f'**Timing warning** · at least {MIN_SLOWDOWN:.0%} and {MIN_EXTRA_SECONDS // 60} minutes above median. '
         output += 'Same active job names. Times include waits and inputs may differ.\n\n'
     return output
 

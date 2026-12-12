@@ -125,7 +125,7 @@ def history(repo, run):
     workflow = run.get('workflow_id')
     if not (type(workflow) is int and workflow > 0 and run.get('head_branch') and run.get('event')):
         return []
-    query = urlencode(dict(branch=run['head_branch'], event=run['event'], status='success', per_page=20))
+    query = urlencode(dict(branch=run['head_branch'], event=run['event'], status='success', per_page=100))
     path = f'repos/{repo}/actions/workflows/{workflow}/runs?{query}'
     data = json.loads(subprocess.run(['gh', 'api', path], check=True, capture_output=True,
                                      text=True, timeout=10).stdout)
@@ -140,7 +140,7 @@ def history(repo, run):
         elapsed = summary.interval(item.get('created_at'), item.get('updated_at'))
         if elapsed is not None:
             rows.append(dict(id=item['id'], seconds=elapsed))
-    return sorted(rows, key=lambda r: r['id'], reverse=True)[:5]
+    return sorted(rows, key=lambda r: r['id'], reverse=True)[:summary.HISTORY_LIMIT]
 
 
 def same_scope(repo, jobs, candidates):
@@ -150,11 +150,18 @@ def same_scope(repo, jobs, candidates):
     current = scope(jobs)
     if not current:
         return []
+    import time
+    deadline = time.monotonic() + 30
     matched = []
     for row in candidates:
+        if time.monotonic() >= deadline:
+            break
         path = f"repos/{repo}/actions/runs/{row['id']}/jobs?per_page=100"
-        data = json.loads(subprocess.run(['gh', 'api', path], check=True, capture_output=True,
-                                         text=True, timeout=5).stdout)
+        try:
+            data = json.loads(subprocess.run(['gh', 'api', path], check=True, capture_output=True,
+                                             text=True, timeout=5).stdout)
+        except (subprocess.SubprocessError, ValueError):
+            break
         if data.get('total_count') == len(data['jobs']) and scope(data['jobs']) == current:
             matched.append(row)
     return matched
