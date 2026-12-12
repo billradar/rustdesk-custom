@@ -163,8 +163,35 @@ def recovery_card(report, maximum, current_attempt=None):
     return output
 
 
+def worker_label(name):
+    """Return a worker label only for known CI and release matrix formats."""
+    leaf = name.rsplit(' / ', 1)[-1]
+    if re.fullmatch(r'(windows|android|macos|DEB \+ RPM) · [\w-]+ · (standard|sos|Standard \+ SOS)', leaf):
+        return leaf.replace('DEB + RPM', 'Linux')
+    if re.fullmatch(r'(?:build/windows-|(?:android|linux|macos)-)[\w-]*(?:standard|sos)', leaf):
+        return leaf.removeprefix('build/')
+    if re.fullmatch(r'unattended-wayland-(standard|sos)-[\w-]+', leaf):
+        return leaf
+    return None
+
+
+def worker_table(jobs):
+    rows = []
+    for job in jobs or []:
+        label = worker_label(job.get('name', ''))
+        if label:
+            result = job.get('conclusion') or job.get('status')
+            elapsed = duration(job.get('started_at'), job.get('completed_at')) if result != 'skipped' else None
+            rows.append((label, result, job.get('run_attempt'), elapsed))
+    if not rows:
+        return ''
+    return '### Build workers\n\n' + table(
+        ('Worker', 'GitHub result', 'Attempt', 'Runtime'), sorted(rows, key=lambda row: row[0]))
+
+
 def dashboard(run, jobs=None, upstream=None, variants=None, recovery=None, maximum=None, evidence=None):
     output = overview_card(run,jobs,upstream)
+    output += worker_table(jobs)
     output += compatibility_cards(variants or merge_compatibility([]))
     output += recovery_card(recovery,maximum,run.get('run_attempt'))
     repo = os.environ.get('GITHUB_REPOSITORY','')

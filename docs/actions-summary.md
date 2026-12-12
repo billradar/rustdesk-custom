@@ -25,6 +25,8 @@ Summary 是展示层，不参与补丁选择、构建成败、资格、恢复次
 
 Rust Compile 指已有的真实配置 Rust probe，不代表完整客户端编译。桌面兼容性流程没有执行 Android SDK 预检时，该项为 NOT RUN；需要全部列出检查的 Overall Compatibility 不会因此显示为 PASS。原有 workflow gate 的结果单独列出，判定表达式保持不变。
 
+CI 快照等待 CIF Required Gate 完成，门禁不依赖快照。CI 和发布观察器按构建任务显示 GitHub 结果、执行轮次和耗时。配对构建只显示一个任务，任务状态不能替代产物验收。
+
 CI 原运行最后的 Dashboard Job 提供运行中快照。这个新增的纯展示 Job 是 advisory，失败仍可在日志中查看，但不改变已有构建和资格门禁；原有检查 Job 不使用该豁免。Workflow 完成后的最终 Dashboard 由 `build-reliability.yml` 的只读 `ci-dashboard` Job 展示；它从 main 检出代码，只有 contents/actions read，无恢复或签名权限。该 Job 不进入原有 Tag/Nightly 恢复路径。观察 Workflow 必须先存在于 main，新增后不会主动扫描历史运行。
 
 Stable/Nightly 的实际恢复任务继续使用原来的受保护来源与权限。其原始 `report.json` 保持保留，补充的 dashboard evidence 单独保存。现有兼容性 JSON、MD、log 与诊断 Artifact 均保留。专用硬件签名 smoke Workflow 的授权、稀疏检出和签名执行边界不变。

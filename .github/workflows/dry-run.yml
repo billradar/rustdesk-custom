@@ -524,7 +524,7 @@ jobs:
   windows-arm64-fixture:
     name: windows · aarch64 · ${{ matrix.paired && 'Standard + SOS' || matrix.variant }}
     if: ${{ needs.matrix-plan.outputs.has_windows_arm64 == 'true' }}
-    needs: [matrix-plan, compatibility, formal-prepare, macos-arm64-bridge]
+    needs: [matrix-plan, compatibility, formal-prepare]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.paired && 360 || 240 }}
     strategy:

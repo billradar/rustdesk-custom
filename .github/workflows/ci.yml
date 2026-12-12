@@ -277,7 +277,7 @@ jobs:
     name: 07 · Dashboard
     # Presentation only: failure must not change the existing build/qualification gates.
     continue-on-error: true
-    needs: [classify, resolve, compatibility, qualification]
+    needs: [classify, cif-required-gate]
     if: always() && needs.classify.outputs.validation_mode != 'NONE'
     runs-on: ubuntu-22.04
     env:

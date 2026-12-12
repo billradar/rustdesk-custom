@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 import yaml
 from scripts.validation import summary as ui
+from scripts.validation.graph_contract import GraphContract
 from scripts.validation import summary_dashboard as collector
 
 ROOT=Path(__file__).resolve().parents[2]
