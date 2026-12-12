@@ -48,6 +48,13 @@ def enabled(upstream_sha):
         from scripts.build import formal_validation
         formal_validation.context(upstream_sha)
         return True
+    if upstream_sha == CI_STABLE_SOURCE and os.environ.get('BUILD_CHANNEL','stable') == 'stable':
+        from scripts.build import stable_dryrun_admission
+        try:
+            stable_dryrun_admission.event_context(upstream_sha)
+        except ValueError:
+            return False
+        return True
     return upstream_sha == SOURCE
 
 
@@ -178,9 +185,13 @@ def payload(root, arch):
 
 
 def validate_source_evidence(info, manifest):
-    require(info.get('upstream_sha')==manifest.get('upstream_sha')==SOURCE
+    actual=manifest.get('upstream_sha')
+    if actual==CI_STABLE_SOURCE:
+        from scripts.build import stable_dryrun_admission
+        stable_dryrun_admission.validate_manifest(manifest,info)
+    require(info.get('upstream_sha')==actual and enabled(actual)
             and manifest.get('files',{}).get('build.py')==BUILD_SHA256
-            and info.get('platform_adapter_signature')==PLATFORM_SIGNATURE
+            and info.get('platform_adapter_signature')==recipe_signature(actual)
             and not info.get('build_flavor'), 'unified production source mismatch')
     verify_evidence(info.get('drm',{}))
 

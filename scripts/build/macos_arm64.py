@@ -57,6 +57,10 @@ def policy():
 
 
 def approved(profile):
+    from scripts.build import stable_dryrun_admission
+    if profile.get('signature')==stable_dryrun_admission.review.PLATFORMS['macos']:
+        stable_dryrun_admission.mac_identity(profile)
+        return profile
     if profile.get('signature')==LOCKED_PLATFORM_SIGNATURE:
         from scripts.build import nightly_admission
         nightly_admission.mac_identity(profile)
@@ -124,6 +128,16 @@ def locked_production_profile(p):
 
 
 def check_profile(tree, profile):
+    from scripts.build import stable_dryrun_admission
+    if profile.get('signature')==stable_dryrun_admission.review.PLATFORMS['macos']:
+        from scripts.build import macos_arm64_ci as candidate
+        from scripts.platform.platform_adapter import _ci_platform_candidate
+        stable_dryrun_admission.event_context(candidate.source_sha(tree))
+        original_profile,_=candidate.original(tree,reviewed_source=True)
+        live=candidate.check_profile(tree,_ci_platform_candidate(tree,dict(profile),'macos','aarch64'))
+        require(all(live.get(k)==original_profile.get(k) for k in POLICY_KEYS),
+                'Stable Mac live recipe differs from immutable Git source')
+        return stable_dryrun_admission.mac_profile(original_profile)
     if profile.get('signature')==LOCKED_PLATFORM_SIGNATURE:
         from scripts.build import macos_arm64_ci as candidate
         from scripts.platform.platform_adapter import _ci_platform_candidate
@@ -151,6 +165,14 @@ def production_transform_inputs(sha):
 
 def production_inputs(profile, manifest):
     approved(profile)
+    if manifest.get('upstream_sha')==bridge_recipe.CI_STABLE_SOURCE:
+        from scripts.build import stable_dryrun_admission
+        stable_dryrun_admission.manifest_context(manifest)
+        stable_dryrun_admission.mac_identity(profile)
+        require(profile['patch_sha256']==manifest['files'].get(bridge_recipe.PATCH)
+                and profile['source_workflow_sha256']==manifest['files'].get('.github/workflows/flutter-build.yml'),
+                'Stable Mac production recipe manifest mismatch')
+        return production_transform_inputs(manifest['upstream_sha'])+BRIDGE_FILES
     require('formal_validation' not in manifest and
             not profile.get('ci_candidate_only') and
             (profile.get('release_eligible') is not False or
@@ -271,6 +293,11 @@ def original(tree):
     tree=Path(tree)
     actual=subprocess.check_output(['git','-C',str(tree),'rev-parse','HEAD'],text=True).strip()
     require(actual==os.environ['UPSTREAM_EXPECTED_SHA'], 'Mac ARM Git source drift')
+    if actual==bridge_recipe.CI_STABLE_SOURCE:
+        from scripts.build import macos_arm64_ci as candidate, stable_dryrun_admission
+        stable_dryrun_admission.event_context(actual)
+        p,job=candidate.original(tree,reviewed_source=True)
+        return stable_dryrun_admission.mac_profile(p),job
     if actual==bridge_recipe.LOCKED_SOURCE:
         p,job=locked_original(tree)
         return locked_production_profile(p),job
@@ -301,11 +328,11 @@ def bridge_info(tree, *, formal_validation=False):
         (Path(tree)/BRIDGE_INFO).write_text(json.dumps(info,sort_keys=True,indent=2)+'\n')
         return
     p,_=original(tree)
-    if p.get('candidate_source_sha')==bridge_recipe.LOCKED_SOURCE:
+    if p.get('candidate_source_sha') in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
         # A dedicated Mac Bridge is independently source-bound. Do not require
         # the Windows package policy or reuse its production receipt.
         tree=Path(tree)
-        info={'upstream_sha':bridge_recipe.LOCKED_SOURCE,'custom_sha':os.environ['GITHUB_SHA'],
+        info={'upstream_sha':p['candidate_source_sha'],'custom_sha':os.environ['GITHUB_SHA'],
               'workflow_run':os.environ['GITHUB_RUN_ID'],'flutter':p['bridge_flutter'],
               'patch_sha256':p['patch_sha256'],'files':{n:sha(tree/n) for n in BRIDGE_FILES}}
         (tree/BRIDGE_INFO).write_text(json.dumps(info,sort_keys=True,indent=2)+'\n')
@@ -351,14 +378,14 @@ def transform(tree, bridge, *, formal_validation=False):
     else:
         require('formal_validation' not in manifest,'Formal source cannot acquire production receipt')
         inputs=production_inputs(p,manifest)
-        if manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+        if manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
             bridge_recipe.locked_inputs(tree,manifest['upstream_sha'])
     verify_bridge(info,p,manifest)
     before={name:sha(tree/name) for name in inputs}
     require(all(before[n]==manifest['files'].get(n) for n in inputs), 'Mac transformation input drift')
     require(all(sha(bridge/n)==info['files'][n] for n in BRIDGE_FILES), 'Mac bridge content drift')
     bridge_recipe.apply(tree)
-    if formal_validation or manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+    if formal_validation or manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
         transforms=p['reviewed_transform_inputs'] if formal_validation else production_transform_inputs(manifest['upstream_sha'])
         require(all(sha(tree/n)!=before[n] for n in transforms),
                 'Incomplete Mac transformation')
@@ -369,7 +396,7 @@ def transform(tree, bridge, *, formal_validation=False):
              'bridge':info,'before':before,'after':{name:sha(tree/name) for name in inputs}}
     if formal_validation:
         receipt.update(schema_version=2,profile=normalized_profile(p),formal_validation=marker,release_eligible=False)
-    if not formal_validation and manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+    if not formal_validation and manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
         receipt['profile']=normalized_profile(p)
     (tree/RECEIPT).write_text(json.dumps(receipt,sort_keys=True,indent=2)+'\n')
     if formal_validation:verified(tree,formal_validation=True)
@@ -396,7 +423,7 @@ def receipt_checks(receipt, manifest, manifest_sha, *, formal_validation=False):
             'Mac transformation inventory mismatch')
     require(all(receipt['before'][n]==manifest['files'].get(n) for n in inputs),
             'Mac transformation before-state mismatch')
-    if formal_validation or manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+    if formal_validation or manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
         transforms=p['reviewed_transform_inputs'] if formal_validation else production_transform_inputs(manifest['upstream_sha'])
         require(all(receipt['before'][n]!=receipt['after'][n] for n in transforms),
                 'Incomplete Mac transformation receipt')
@@ -427,7 +454,7 @@ def verified(tree, *, post_build=False, formal_validation=False):
         inputs=p['reviewed_transform_inputs']+BRIDGE_FILES
     else:
         expected,job=original(tree);inputs=production_inputs(p,manifest)
-        if manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+        if manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
             original_profile=expected;expected=normalized_profile(expected)
     require(p==expected, 'Mac receipt differs from exact official recipe')
     for name in inputs:
@@ -442,7 +469,7 @@ def verified(tree, *, post_build=False, formal_validation=False):
         require(digest==manifest['files'].get(name), 'Mac protected recipe input drift: '+name)
     verify_sdk(p)
     # Preserve upstream YAML matrix key types for recipe rendering.
-    return (original_profile if formal_validation or manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE else p),job
+    return (original_profile if formal_validation or manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES else p),job
 
 
 def requires_receipt(info, manifest):
@@ -451,7 +478,7 @@ def requires_receipt(info, manifest):
     policies=policy()['profiles']
     signature=info.get('platform_adapter_signature',info.get('signature'))
     sdk=info.get('build_toolchain',{}).get('flutter',info.get('flutter',''))
-    return (manifest.get('upstream_sha')==bridge_recipe.LOCKED_SOURCE
+    return (manifest.get('upstream_sha') in bridge_recipe.LOCKED_TRANSFORM_SOURCES
             or info.get('macos_flutter344') is True or sdk.startswith('3.44.')
             or any(signature==p['signature'] or manifest.get('files',{}).get(
                 '.github/workflows/flutter-build.yml')==p['source_workflow_sha256'] for p in policies))
@@ -460,7 +487,11 @@ def requires_receipt(info, manifest):
 def validate_receipt(folder, info):
     folder=Path(folder);manifest=read(folder/'source-manifest.json')
     p=receipt_checks(read(folder/RECEIPT),manifest,sha(folder/'source-manifest.json'))
-    if manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
+    if manifest['upstream_sha']==bridge_recipe.CI_STABLE_SOURCE:
+        from scripts.build import stable_dryrun_admission
+        stable_dryrun_admission.validate_manifest(manifest,info)
+        stable_dryrun_admission.mac_identity(p)
+    elif manifest['upstream_sha']==bridge_recipe.LOCKED_SOURCE:
         from scripts.build import nightly_admission
         nightly_admission.validate_manifest(manifest,info)
         require(p.get('nightly_dry_run_admitted') is True and p.get('release_eligible') is False,

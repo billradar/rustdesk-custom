@@ -236,6 +236,11 @@ elif command == 'package':
                     raise ValueError('Windows Nightly build adapter signature mismatch')
             else:
                 profile=check(tree)
+                from scripts.build import stable_dryrun_admission as admission
+                if sha==admission.SOURCE:
+                    admission.validate_manifest(manifest,info)
+                    if profile['signature']!=manifest['build_adapter_signature']:
+                        raise ValueError('Stable dry-run Windows adapter signature mismatch')
         if WINDOWS_ARCH=='aarch64':
             if 'formal_validation' in manifest:
                 from scripts.build.windows_arm64_fixture import verify, RECEIPT

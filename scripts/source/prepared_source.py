@@ -64,7 +64,11 @@ def verify_tree(tree,variant,sha,patchset,custom_sha,run_id,*,formal_validation=
         profile=check(tree,channel='nightly')
     else:
         profile=build_profile(tree,sha) if formal_validation else check(tree)
-    if (formal_validation or update_identity['channel']=='nightly') and profile['signature']!=manifest['build_adapter_signature']:
+    from scripts.build import stable_dryrun_admission as admission
+    if manifest.get('upstream_sha')==admission.SOURCE and update_identity['channel']=='stable':
+        admission.manifest_context(manifest)
+    if (formal_validation or update_identity['channel']=='nightly' or
+            (manifest.get('upstream_sha')==admission.SOURCE and update_identity['channel']=='stable')) and profile['signature']!=manifest['build_adapter_signature']:
         raise ValueError('Formal prepared source build signature mismatch')
     return manifest
 

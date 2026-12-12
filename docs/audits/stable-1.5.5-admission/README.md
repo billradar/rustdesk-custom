@@ -16,3 +16,7 @@ The companion `scripts/build/stable_recipe_review.py` independently rechecks the
 4. Verify protected workflow dispatch authorization and the complete production-configuration dry-run; keep signing/publication disabled for this test. Only then consider production eligibility, merge and release separately.
 
 Production configuration, real signing, interactive runtime and remote-session testing remain unverified. No release authority is conferred by this checkpoint.
+
+## Candidate integration draft (#315)
+
+The candidate dry-run branch connects a dispatch-bound exact 1.5.5 exception to Stable discovery, same-run source lock, patch selection, common/native adapters, Windows/macOS ARM64 transformations, unified Linux DRM, and DRF plan/execution/completion. It does not set the maintained Profile's stable_allowed flag or alter historical approval files, router authorization, signing, Draft or publication conditions. The old 1.5.4 Nightly path remains separately pinned. Existing fixture receipts cannot supply ordinary CD completion. This is an unvalidated implementation checkpoint, not a production approval; require independent source/worker contract review and actual protected-main CD dry-run before claiming acceptance.
