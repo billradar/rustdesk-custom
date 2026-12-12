@@ -23,7 +23,7 @@ REPO={'full_name':b.REPO}
 
 
 class Fixture:
-    def __init__(self,path=b.DRF):
+    def __init__(self,path=b.DRF,failed_target='android-aarch64-standard'):
         self.path=path;self.run=dict(id=42,run_attempt=1,run_number=12,head_sha=SHA,head_branch='main',
             path=path,event='workflow_dispatch',status='completed',conclusion='failure',repository=REPO,head_repository=REPO,
             display_title='manual native test',created_at='2026-12-11T00:00:00Z')
@@ -38,7 +38,7 @@ class Fixture:
         self.event=copy.deepcopy(self.run);self.jobs=[];self.artifacts=[];self.downloads={};self.posts=[];self.newer=False;self.stale=False
         self.job(b.PLANNER[path]);self.plan_archive()
         entries,_=b.worker_names(path,self.plan['targets'])
-        self.failure_name=next(n for n,(tid,_) in entries.items() if tid=='android-aarch64-standard')
+        self.failure_name=next(n for n,(tid,_) in entries.items() if tid==failed_target)
         for name,(tid,artifact) in entries.items():
             j=self.job(name,'failure' if name==self.failure_name else 'success')
             if name==self.failure_name:self.failure=j
