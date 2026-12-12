@@ -40,7 +40,7 @@ def context(env, event):
     inputs = event.get('inputs') if isinstance(event, dict) else None
     return (env.get('GITHUB_ACTIONS') == 'true' and env.get('GITHUB_REPOSITORY') == REPO
             and env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
-            and ref in ('refs/heads/main', 'refs/heads/stack/cif-bfp-linux', 'refs/heads/stack/cif-bfp-metrics')
+            and ref in ('refs/heads/main', 'refs/heads/stack/cif-bfp-linux', 'refs/heads/stack/cif-bfp-metrics', 'refs/heads/stack/cif-bfp-pools')
             and env.get('GITHUB_WORKFLOW_REF') == f'{REPO}/.github/workflows/{WORKFLOW}@{ref}'
             and isinstance(inputs, dict) and set(inputs) == {'source_sha','arch','mode'}
             and inputs.get('source_sha') == read(POLICY)['native_source']['sha']

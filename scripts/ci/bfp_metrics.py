@@ -134,7 +134,7 @@ def compare(fresh,paired):
         fresh=dict(run_id=f['plan']['run_id'],attempt=f['plan']['run_attempt'],archive_digest=fd),
         paired=dict(run_id=p['plan']['run_id'],attempt=p['plan']['run_attempt'],archive_digest=pd),metrics=rows,
         samples_per_mode=1,billed_minutes=None,release_eligible=False,cross_run_reusable=False,build_skip_authorized=False,
-        rollout_authorized=False,limitations=['one observation per mode; no variance or causal claim','image preparation is included in variant build time','job duration is not actual billed minutes','host observations are optional diagnostics, not toolchain attestations','dependency versions are not pinned or fingerprinted by this comparison; environment drift may confound measured differences'])
+        rollout_authorized=False,limitations=['one observation per mode; no variance or causal claim','image preparation is included in variant build time','paired trials may also reuse ABI-compatible third-party vcpkg archives; total savings cannot be attributed to the image alone','job duration is not actual billed minutes','host observations are optional diagnostics, not toolchain attestations','dependency versions are not pinned or fingerprinted by this comparison; environment drift may confound measured differences'])
 
 
 def main():

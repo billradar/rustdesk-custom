@@ -46,9 +46,12 @@ manifest=json.loads((Path(os.environ['PREPARED_SOURCE_DIR'])/'vcpkg.json').read_
 assert manifest['vcpkg-configuration']['default-registry']['baseline']==p['vcpkg']
 assert p['triplet'] in ('x64-linux','arm64-linux')
 PY
-export VCPKG_DEFAULT_BINARY_CACHE="$root/.work/bfp/$variant/vcpkg-cache"
-mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+# Fresh remains a clean control. Paired shares only ABI-keyed third-party
+# archives for matching manifests; vcpkg still installs into each own tree.
 export VCPKG_BINARY_SOURCES=clear
+if [[ "$(python3 -c 'import json,os;print(json.loads(os.environ["BFP_PLAN"])["mode"])')" == paired ]]; then
+  export VCPKG_BINARY_SOURCES="$(python3 -m scripts.ci.bfp_pool pair)"
+fi
 # Host tools and Docker image may be reused, but Rust/Flutter are installed
 # afresh inside each ephemeral container; no variant-native output is reused.
 start=$SECONDS
