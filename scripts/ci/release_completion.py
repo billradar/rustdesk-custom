@@ -89,7 +89,9 @@ def complete(plan, report, roots, *, attempt, aggregate_checksums):
     from scripts.build import stable_dryrun_admission as admission
     candidate = plan['channel']=='stable' and plan['upstream_sha']==admission.SOURCE
     if candidate:
-        require(plan.get('source',{}).get('dry_run_admission')==admission.lock_marker(),
+        require(plan.get('source',{}).get('dry_run_admission')==admission.lock_marker()
+                and report.get('dry_run_admission')==plan['source']['dry_run_admission']
+                and report.get('release_eligible') is False,
                 'missing exact Stable dry-run completion marker')
         require({r['id']:r['runner'] for r in plan['targets']}==admission.review.expected_targets(),
                 'candidate dry-run requires exact full target matrix')

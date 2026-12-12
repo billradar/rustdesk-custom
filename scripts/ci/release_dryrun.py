@@ -159,7 +159,16 @@ def make_plan(channel, path, event, *, plan_attempt=None):
                          'scripts/platform/unified_drm.py',
                          'scripts/source/prepared_source.py',
                          'scripts/build/windows.sh',
-                         'scripts/build/generate_flutter344_bridge.sh')
+                         'scripts/build/generate_flutter344_bridge.sh',
+                         'scripts/build/windows_arm64_native.py',
+                         'scripts/build/macos_arm64_ci.py',
+                         'scripts/source/apply_patches.sh',
+                         'scripts/release/package.py',
+                         'scripts/release/github.py',
+                         'scripts/platform/platform_package.py',
+                         'scripts/platform/platform_commands.py',
+                         'scripts/build/linux.sh',
+                         'scripts/build/macos.sh')
     recipes = {name: hashlib.sha256((ROOT/name).read_bytes().replace(b'\r\n', b'\n')).hexdigest() for name in recipe_files}
     plan = dict(schema='drf-release-plan-v1', purpose='ordinary-cd-dry-run-preflight',
                 result='PLAN_READY', channel=channel, upstream_sha=sha, upstream_version=version,

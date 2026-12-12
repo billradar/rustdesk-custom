@@ -105,6 +105,7 @@ def lock_marker(sha=SOURCE, *, env=None, event=None):
     identity = event_context(sha, env=env, event=event)
     return dict(schema='stable-155-dry-run-lock-v1', upstream_sha=SOURCE,
                 upstream_tag=TAG, official_release_id=473646319,
+                patchset='v4', patch_revision=2, patch_hashes=review.PATCH_HASHES,
                 custom_sha=identity['custom_sha'], run_id=identity['run_id'],
                 stable_allowed=False, release_eligible=False, production_signing=False)
 
@@ -165,6 +166,8 @@ def manifest_context(manifest):
     variant = manifest.get('variant')
     require('formal_validation' not in manifest and variant in ('standard', 'sos')
             and manifest.get('client_update_identity', {}).get('channel') == 'stable'
+            and manifest.get('upstream_repository') == 'rustdesk/rustdesk'
+            and manifest.get('custom_repository') == REPO
             and manifest.get('upstream_version') == TAG and manifest.get('patchset') == 'v4'
             and manifest.get('build_adapter_signature') == review.COMMON
             and manifest.get('custom_repository_sha') == identity['custom_sha']
@@ -185,6 +188,9 @@ def validate_manifest(manifest, info):
             and variant == manifest['variant'] and (name != 'android' or variant == 'standard')
             and info.get('configuration') == 'PRODUCTION'
             and info.get('channel') == 'stable' and info.get('upstream_sha') == SOURCE
+            and info.get('upstream_version') == TAG and info.get('patchset') == 'v4'
+            and info.get('common_patch_hash') == review.PATCH_HASHES['common']
+            and info.get('sos_patch_hash') == (review.PATCH_HASHES['sos'] if variant == 'sos' else None)
             and info.get('custom_repository_sha') == identity['custom_sha']
             and str(info.get('build_run')) == str(identity['run_id'])
             and not info.get('formal_source_evidence') and not info.get('build_flavor'),

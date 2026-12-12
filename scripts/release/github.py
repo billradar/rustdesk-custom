@@ -58,6 +58,11 @@ def validate(folder):
             if evidence!={'formal_validation':marker,'source_manifest_sha256':hashlib.sha256((folder/'source-manifest.json').read_bytes()).hexdigest(),
                           'variant':info['variant'],'release_eligible':False}:
                 raise ValueError('Formal Windows source evidence mismatch')
+    from scripts.build import stable_dryrun_admission as admission
+    if info.get('upstream_sha')==admission.SOURCE and info.get('configuration')=='PRODUCTION':
+        if not (folder/'source-manifest.json').is_file():
+            raise ValueError('Stable candidate source manifest required')
+        admission.validate_manifest(json.loads((folder/'source-manifest.json').read_bytes()),info)
     if os.environ.get('BUILD_CONFIGURATION') == 'PRODUCTION':
         expected_repository = os.environ.get('GITHUB_REPOSITORY', 'billradar/rustdesk-custom')
         if info.get('custom_repository') != expected_repository or info.get('architecture') != arch:

@@ -51,6 +51,9 @@ def validate(folder):
   if os.environ.get(e) and str(i[k])!=os.environ[e]:raise ValueError('PROVENANCE: '+k)
  if i['common_patch_hash']!=patch_hash('common',i['patchset']) or i['sos_patch_hash']!=(patch_hash('sos',i['patchset']) if i['variant']=='sos' else None):raise ValueError('PROVENANCE: patch hash')
  m=json.loads((folder/'source-manifest.json').read_text())
+ from scripts.build import stable_dryrun_admission as admission
+ if i.get('upstream_sha')==admission.SOURCE and i.get('configuration')=='PRODUCTION':
+  admission.validate_manifest(m,i)
  for k in ('upstream_sha','upstream_version','patchset','common_patch_hash','sos_patch_hash','custom_repository_sha','variant'):
   if m[k]!=i[k]:raise ValueError('PROVENANCE: prepared source '+k)
  if sha(folder/'source-manifest.json')!=i['prepared_source_identity']:raise ValueError('PROVENANCE: source identity hash')
