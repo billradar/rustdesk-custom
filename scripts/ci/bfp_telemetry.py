@@ -24,6 +24,9 @@ def main():
     rows=observations(os.environ)
     summary='## BFP cache observations\n\n| Resource | Observed |\n|---|---|\n'+''.join(f'| {k} | {v} |\n' for k,v in rows.items())
     summary+='\nCache hits are not evidence of successful compilation or billed-time savings.\n'
+    observed = [v for v in rows.values() if v in ('hit', 'miss')]
+    if observed:
+        summary += f"\nObserved cache hits **{observed.count('hit')} / {len(observed)}** (unreported resources excluded).\n"
     print(summary)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as out:out.write(summary)

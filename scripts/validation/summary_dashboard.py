@@ -111,10 +111,38 @@ def collect(repo,run_id):
     return run,jobs,upstream,variants
 
 
+def history(repo, run):
+    """One bounded read for earlier successful first attempts on this branch."""
+    from urllib.parse import urlencode
+    workflow = run.get('workflow_id')
+    if not (type(workflow) is int and workflow > 0 and run.get('head_branch') and run.get('event')):
+        return []
+    query = urlencode(dict(branch=run['head_branch'], event=run['event'], status='success', per_page=20))
+    path = f'repos/{repo}/actions/workflows/{workflow}/runs?{query}'
+    data = json.loads(subprocess.run(['gh', 'api', path], check=True, capture_output=True,
+                                     text=True, timeout=10).stdout)
+    rows = []
+    for item in data['workflow_runs']:
+        if (item.get('workflow_id') != workflow or item.get('head_branch') != run['head_branch']
+                or item.get('event') != run['event'] or item.get('conclusion') != 'success'
+                or item.get('run_attempt') != 1 or item.get('status') != 'completed'
+                or (item.get('head_repository') or {}).get('full_name') != repo
+                or type(item.get('id')) is not int or not 0 < item['id'] < run['id']):
+            continue
+        elapsed = summary.interval(item.get('created_at'), item.get('updated_at'))
+        if elapsed is not None:
+            rows.append(dict(id=item['id'], seconds=elapsed))
+    return sorted(rows, key=lambda r: r['id'], reverse=True)[:5]
+
+
 def publish_run(repo,run_id,recovery=None,maximum=None,output=None):
     try:
         run,jobs,upstream,variants=collect(repo,run_id)
         evidence=dict(run=run,jobs=jobs,upstream=upstream,variants=variants)
+        try:
+            evidence['history'] = history(repo, run)
+        except Exception:
+            print('Historical timing unavailable. Current evidence retained.')
         if recovery:evidence['recovery']=recovery
         if output:
             output.parent.mkdir(parents=True,exist_ok=True)

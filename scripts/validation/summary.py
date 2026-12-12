@@ -189,12 +189,58 @@ def worker_table(jobs):
         ('Worker', 'GitHub result', 'Attempt', 'Runtime'), sorted(rows, key=lambda row: row[0]))
 
 
+def interval(start, end):
+    try:
+        seconds = (datetime.fromisoformat(end.replace('Z', '+00:00')) -
+                   datetime.fromisoformat(start.replace('Z', '+00:00'))).total_seconds()
+        return int(seconds) if seconds >= 0 else None
+    except (AttributeError, ValueError, TypeError):
+        return None
+
+
+def insights(run, jobs, recovery, history, repo):
+    from statistics import median
+    output = ''
+    waits, failures = [], []
+    reasons = {j.get('id'): j.get('reason') for j in (recovery or {}).get('jobs', [])}
+    for job in jobs or []:
+        name = job.get('name', '')
+        steps = job.get('steps') or []
+        wait = interval(job.get('created_at'), job.get('started_at'))
+        if steps and wait is not None and job.get('conclusion') != 'skipped':
+            waits.append((wait, name, ', '.join(job.get('labels') or [])))
+        if job.get('conclusion') in ('failure', 'cancelled', 'timed_out', 'startup_failure'):
+            step = next((s.get('name') for s in steps if s.get('conclusion') in ('failure', 'timed_out')), None)
+            failures.append((job.get('id'), name, step, reasons.get(job.get('id'))))
+    if failures:
+        output += '### Failure diagnostics\n\n' + table(('Job ID', 'Job', 'First failed step', 'BRF reason'), failures)
+        if re.fullmatch(r'[\w.-]+/[\w.-]+', repo) and type(run.get('id')) is int:
+            output += ' · '.join(f"[Job {jid}](https://github.com/{repo}/actions/runs/{run['id']}/job/{jid})"
+                                 for jid, *_ in failures if type(jid) is int and jid > 0) + '\n\n'
+    if waits:
+        output += '### Longest waits before start\n\n' + table(
+            ('Wait (s)', 'Job', 'Runner labels'), sorted(waits, reverse=True)[:5])
+        output += 'Creation to start includes scheduling delays. It does not isolate runner capacity.\n\n'
+    if history:
+        baseline = median(row['seconds'] for row in history)
+        output += '### Recent successful runs\n\n' + table(
+            ('Run ID', 'Approx. elapsed (s)'), [(row['id'], row['seconds']) for row in history])
+        output += f'Median {baseline:g} s across earlier first attempts on this branch. '
+        current = interval(run.get('created_at'), run.get('updated_at'))
+        if (run.get('status') == 'completed' and run.get('conclusion') == 'success'
+                and run.get('run_attempt') == 1 and current is not None and baseline):
+            output += f'Current run {current} s ({current / baseline - 1:+.1%} vs median). '
+        output += 'Creation to last update includes waits. Build scope and inputs may differ.\n\n'
+    return output
+
+
 def dashboard(run, jobs=None, upstream=None, variants=None, recovery=None, maximum=None, evidence=None):
     output = overview_card(run,jobs,upstream)
     output += worker_table(jobs)
     output += compatibility_cards(variants or merge_compatibility([]))
     output += recovery_card(recovery,maximum,run.get('run_attempt'))
     repo = os.environ.get('GITHUB_REPOSITORY','')
+    output += insights(run, jobs, recovery, (evidence or {}).get('history', []), repo)
     run_id = run.get('id')
     if re.fullmatch(r'[\w.-]+/[\w.-]+',repo) and re.fullmatch(r'[1-9][0-9]*',str(run_id or '')):
         output += f'[Full logs and Artifacts](https://github.com/{repo}/actions/runs/{run_id})\n\n'
