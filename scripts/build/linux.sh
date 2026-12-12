@@ -4,6 +4,11 @@ set -euo pipefail
 root=$PWD
 source=$PREPARED_SOURCE_DIR
 configuration=${BUILD_CONFIGURATION:-PRODUCTION}
+if [[ "${BFP_LINUX_PILOT:-}" == true ]]; then
+  # Explicit manual pilot; production and ordinary CI cannot opt in by flag alone.
+  python3 -m scripts.ci.bfp_linux verify-worker
+  [[ "$VCPKG_ROOT" == "$root/.work/bfp/$VARIANT/artifacts/vcpkg" ]] || exit 1
+fi
 case "$configuration" in
   PRODUCTION)
     # Candidate CI source must never enter production packaging/signing.
@@ -115,11 +120,19 @@ case "$PLATFORM_ARCH" in
  *) exit 1 ;;
 esac
 printf 'FROM %s\nCOPY install.sh /install.sh\nRUN bash /install.sh\n' "$image" > .work/linux-recipe/Dockerfile
-docker build --tag "rustdesk-build-$PLATFORM_ARCH-$VARIANT-$GITHUB_RUN_ID" .work/linux-recipe
+build_image="rustdesk-build-$PLATFORM_ARCH-$VARIANT-$GITHUB_RUN_ID"
+artifacts=/opt/artifacts
+if [[ "${BFP_LINUX_PILOT:-}" == true ]]; then
+  build_image=$(python3 -m scripts.ci.bfp_linux image)
+  [[ "$build_image" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+  artifacts="$root/.work/bfp/$VARIANT/artifacts"
+else
+  docker build --tag "$build_image" .work/linux-recipe
+fi
 # Forward only client build inputs, by environment name. No GitHub token or CI credentials.
 args=()
 for n in RUSTDESK_ID_SERVER RUSTDESK_RELAY_SERVER RUSTDESK_API_SERVER RUSTDESK_KEY RUSTDESK_PASSWORD;do args+=(-e "$n");done
-docker run --rm "${args[@]}" -v "$source:/workspace" -v "$root:/custom:ro" -v "$root/.work/linux-recipe:/recipe:ro" -v /opt/artifacts:/opt/artifacts "rustdesk-build-$PLATFORM_ARCH-$VARIANT-$GITHUB_RUN_ID" bash /recipe/build.sh
+docker run --rm "${args[@]}" -v "$source:/workspace" -v "$root:/custom:ro" -v "$root/.work/linux-recipe:/recipe:ro" -v "$artifacts:/opt/artifacts" "$build_image" bash /recipe/build.sh
 sudo chown -R "$(id -u):$(id -g)" "$source"
 if [[ "$configuration" == CI_PACKAGE_TEST ]]; then
   # Never call production_config/platform_package.create for fictional binaries.

@@ -36,7 +36,7 @@ class WorkflowTests(unittest.TestCase):
         ci=yaml.safe_load((ROOT/'.github/workflows/ci.yml').read_text());p=self.plan(None)
         self.assertEqual(set(ci['jobs']['cif-required-gate']['needs']),set(p['jobs']))
         self.assertEqual(set(ci['jobs'])-{'cif-required-gate','dashboard'},set(p['jobs']))
-        self.assertEqual(ci['jobs']['cif-required-gate']['if'],'always()')
+        self.assertEqual(ci['jobs']['cif-required-gate']['if'],"always() && needs.classify.outputs.validation_mode != 'NONE'")
         self.assertEqual(ci['jobs']['native']['uses'],'./.github/workflows/dry-run.yml')
         self.assertIs(ci['jobs']['dashboard']['continue-on-error'],True)
         for name in ('action-runtime','api-failover','diagnostic-logs','macos-arm64-compatibility','nightly-admission-audit','dry-run'):
