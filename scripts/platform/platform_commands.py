@@ -16,6 +16,13 @@ if platform=='macos' and arch=='aarch64' and phase=='setup' and profile.get('mac
 for name in selected:
  s=next(s for s in job['steps'] if s.get('name')==name)
  script=render(s['run'],profile).replace('/workspace',str(root))
+ if platform=='macos' and name=='Install build runtime':
+  from scripts.build.macos_intel_runtime import applies, validate_recipe
+  if applies(os.environ,arch):
+   validate_recipe(script)
+   if os.environ.get('BFP_MACOS_INTEL_RUNTIME')!='1':
+    raise ValueError('BFP_INTEL_RUNTIME: required host preflight missing')
+   continue  # Only the reviewed runtime installation is replaced.
  if platform=='macos':
   # Official GNU sed spelling cannot be used with BSD sed on hosted macOS.
   script=script.replace('sed -i -e','sed -i \'\' -e')
