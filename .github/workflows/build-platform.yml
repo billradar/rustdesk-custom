@@ -4,6 +4,7 @@ env:
 'on':
   workflow_call:
     inputs:
+      paired_source: {type: string, default: ""}
       macos_bridge_artifact: {type: string, default: ""}
       platform: {type: string, required: true}
       arch: {type: string, required: true}
@@ -24,10 +25,11 @@ jobs:
   platform-build:
     name: ${{ inputs.platform }}-${{ inputs.arch }}-${{ inputs.variant }}
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 240
+    timeout-minutes: ${{ inputs.paired_source != '' && 360 || 240 }}
     defaults:
       run: {shell: bash}
     env:
+      CD_PAIR: ${{ inputs.paired_source != '' }}
       PLATFORM: ${{ inputs.platform }}
       PLATFORM_ARCH: ${{ inputs.arch }}
       VARIANT: ${{ inputs.variant }}
@@ -78,9 +80,29 @@ jobs:
         p=json.load(open('.work/platform-profile.json'))
         if p['runner']!=os.environ['EXPECTED_RUNNER']:raise ValueError('BUILD_COMPAT: official runner mismatch')
         PY
+    - name: Restore isolated release dependencies
+      id: cd-deps
+      if: vars.CD_BFP_CACHE != 'off'
+      uses: ./.github/actions/cd-dependencies
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        PLATFORM_ARCH: ${{ inputs.arch }}
+        CD_FLUTTER: ${{ steps.profile.outputs.flutter }}
+        CD_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+    - name: Download independent SOS prepared source
+      if: env.CD_PAIR == 'true'
+      uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      with:
+        name: ${{ inputs.paired_source }}
+        path: .work/sos-bundle
+    - name: Check both source identities and shared dependency inputs
+      if: env.CD_PAIR == 'true'
+      env:
+        SDK_RESULT: ${{ steps.cd-deps.outputs.sdk }}
+      run: python3 -m scripts.build.cd_pair first
     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
       id: android-flutter
-      if: inputs.platform == 'android'
+      if: inputs.platform == 'android' && steps.cd-deps.outputs.sdk != 'success'
       with:
         flutter-version: ${{ steps.profile.outputs.flutter }}
         channel: stable
@@ -99,7 +121,7 @@ jobs:
         components: rustfmt
     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
       id: flutter
-      if: inputs.platform == 'macos'
+      if: inputs.platform == 'macos' && steps.cd-deps.outputs.sdk != 'success'
       with:
         flutter-version: ${{ steps.profile.outputs.flutter }}
         channel: stable
@@ -124,14 +146,33 @@ jobs:
       id: dependencies
       if: inputs.platform == 'android'
       run: |
-        sudo apt-get update -y
-        sudo apt-get install -y clang cmake curl gcc-multilib g++-multilib libayatana-appindicator3-dev libasound2-dev libc6-dev libclang-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxdo-dev libxfixes-dev llvm-dev nasm ninja-build openjdk-17-jdk-headless pkg-config tree wget
+        # All host dependencies come from Ubuntu. Ignore unrelated runner feeds.
+        sources=/etc/apt/sources.list.d/ubuntu.sources
+        if [[ ! -s "$sources" ]]; then
+          sources=/etc/apt/sources.list
+        fi
+        test -s "$sources"
+        apt_opts=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+        sudo apt-get "${apt_opts[@]}" update -y
+        sudo apt-get "${apt_opts[@]}" install -y clang cmake curl gcc-multilib g++-multilib libayatana-appindicator3-dev libasound2-dev libc6-dev libclang-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxdo-dev libxfixes-dev llvm-dev nasm ninja-build openjdk-17-jdk-headless pkg-config tree wget
     - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779
       id: ndk
       if: inputs.platform == 'android'
       with:
         ndk-version: ${{ steps.profile.outputs.ndk }}
         add-to-path: true
+        local-cache: false
+    - name: Verify Android NDK compiler interface
+      if: inputs.platform == 'android'
+      env:
+        NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
+      run: |
+        set -euo pipefail
+        test -n "$NDK_PATH"
+        toolchain="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        test -x "$toolchain/clang" && test -x "$toolchain/clang++"
+        "$toolchain/clang" --version
+        "$toolchain/clang++" --version
     - name: Exact-source ARM Linux CMake requirement
       if: inputs.platform == 'linux' && inputs.arch == 'aarch64' && steps.profile.outputs.cmake != ''
       env:
@@ -156,6 +197,33 @@ jobs:
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
         name: ${{ inputs.platform == 'android' && 'android-build-input' || 'rustdesk' }}-${{ inputs.channel }}-${{ inputs.upstream_version }}-${{ inputs.upstream_sha }}-${{ inputs.variant }}-${{ inputs.platform }}-${{ inputs.arch }}
+        path: artifacts/rustdesk-*/
+        if-no-files-found: error
+        retention-days: 14
+    - name: Verify SOS again and isolate all mutable build inputs
+      if: env.CD_PAIR == 'true'
+      env:
+        BFP_VCPKG: ${{ steps.profile.outputs.vcpkg }}
+        BFP_FLUTTER_VERSION: ${{ steps.profile.outputs.flutter }}
+      run: python3 -m scripts.build.cd_pair second
+    - name: Apply independent Mac ARM SOS transform
+      if: env.CD_PAIR == 'true' && inputs.platform == 'macos' && inputs.arch == 'aarch64' && steps.profile.outputs.macos_flutter344 == 'true'
+      env:
+        VARIANT: sos
+      run: |
+        export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+        python3 -m scripts.build.macos_arm64 transform "$PREPARED_SOURCE_DIR" --bridge .work/macos-arm64-bridge
+    - name: Compile and qualify independent SOS target
+      if: env.CD_PAIR == 'true'
+      env:
+        VARIANT: sos
+        RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
+      run: python3 scripts/platform/run_platform.py
+    - name: Upload validated SOS target
+      if: env.CD_PAIR == 'true'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ inputs.platform == 'android' && 'android-build-input' || 'rustdesk' }}-${{ inputs.channel }}-${{ inputs.upstream_version }}-${{ inputs.upstream_sha }}-sos-${{ inputs.platform }}-${{ inputs.arch }}
         path: artifacts/rustdesk-*/
         if-no-files-found: error
         retention-days: 14

@@ -67,6 +67,7 @@ jobs:
     timeout-minutes: 120
     env:
       PYTHONPATH: .
+      PYTHONUTF8: "1"
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
@@ -166,6 +167,7 @@ jobs:
         shell: bash
     env:
       PYTHONPATH: .
+      PYTHONUTF8: "1"
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
@@ -594,6 +596,7 @@ jobs:
       actions: read
     env:
       PYTHONPATH: .
+      PYTHONUTF8: "1"
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
@@ -658,6 +661,7 @@ jobs:
         shell: bash
     env:
       PYTHONPATH: .
+      PYTHONUTF8: "1"
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'
@@ -935,6 +939,7 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       PYTHONPATH: .
+      PYTHONUTF8: "1"
       PATCHSET: v4
       BUILD_CHANNEL: ci
       BUILD_CONFIGURATION: 'TEST ONLY'

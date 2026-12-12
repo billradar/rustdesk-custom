@@ -19,6 +19,7 @@ import subprocess
 from urllib.parse import quote, urlencode
 import zipfile
 
+from scripts.ci.brf_reason import reason
 from scripts.ci import branch_ci, dryrun_entry, stack_ci
 from scripts.ci.native_scope import verify_plan
 from scripts.ci.planner import digest
@@ -209,21 +210,6 @@ def worker_names(path, targets):
         if platform in ('windows','macos'):
             pairs.setdefault(prefix+leaf.replace(' '+variant+' (no publication)',' Standard + SOS (no publication)'),[]).append(tid)
     return entries, {k:sorted(v) for k,v in pairs.items() if len(v)==2}
-
-
-def reason(job, annotations, log):
-    if job.get('conclusion') not in ('failure','cancelled'):
-        return 'NOT_FAILED'
-    msgs = '\n'.join(a.get('message','') for a in annotations if a.get('annotation_level') == 'failure')
-    if not job.get('steps') and ('Due to capacity constraints' in msgs or 'The job was not acquired by Runner of type hosted' in msgs):
-        return 'RUNNER_CAPACITY'
-    if 'The hosted runner lost communication with the server' in msgs:
-        return 'RUNNER_COMMUNICATION_LOSS'
-    if job['conclusion']=='failure' and 'The runner has received a shutdown signal.' in log:
-        return 'RUNNER_SHUTDOWN'
-    if job['conclusion']=='failure' and any(s.get('name')=='Android official host dependencies' and s.get('conclusion')=='failure' for s in job.get('steps',[])) and 'INFRASTRUCTURE: SDK_INSTALL_RETRY_EXHAUSTED' in log:
-        return 'SDK_DOWNLOAD'
-    return 'BUILD_OR_UNKNOWN'
 
 
 def inspect(incoming, mode, api, download, diagnostics, observer_sha, now):

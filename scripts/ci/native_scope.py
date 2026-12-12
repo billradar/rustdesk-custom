@@ -117,7 +117,7 @@ def cif_context(env, event):
 
 def active_context():
     try:
-        return cif_context(os.environ, json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()))
+        return cif_context(os.environ, json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig')))
     except (OSError, KeyError, TypeError, ValueError):
         return False
 
@@ -132,7 +132,7 @@ def native_inputs():
     verify_identity(p,custom_sha=os.environ['GITHUB_SHA'],run_id=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
     if not active_context():raise ValueError('not a verified CIF/DRF-only caller')
     from scripts.ci.dryrun_entry import verify_caller_plan
-    event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))
     verify_caller_plan(p, os.environ, event)
     require_native_stack(p, os.environ, event)
     if p.get('stack') is not None:verify_native_checkout(p['stack'], os.environ['GITHUB_SHA'])

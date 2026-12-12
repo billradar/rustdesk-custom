@@ -31,10 +31,11 @@ jobs:
         persist-credentials: false
     - id: plan
       env:
+        CD_PAIR: ${{ vars.CD_BFP_PAIR == 'on' && vars.CD_BFP_CACHE != 'off' }}
         CHANNEL: ${{ inputs.channel }}
       run: |
         python3 scripts/release/qualification.py plan --channel "$CHANNEL"
-        matrix=$(jq -c '{include: [.selected[] | select(.platform != "android" and .platform != "windows")]}' .work/target-plan.json)
+        matrix=$(python3 -m scripts.build.cd_pair matrix)
         count=$(jq '[.selected[] | select(.platform != "android" and .platform != "windows")] | length' .work/target-plan.json)
         echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
         echo "count=$count" >> "$GITHUB_OUTPUT"
@@ -66,9 +67,7 @@ jobs:
       run: python3 -m scripts.build.macos_arm64 profile .work/macos-arm64-bridge
     - name: Install reviewed bridge host dependencies
       if: steps.profile.outputs.required == 'true'
-      run: |
-        sudo apt-get update -y
-        sudo apt-get install -y clang cmake libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config
+      run: bash scripts/build/bridge_dependencies.sh
     - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
       if: steps.profile.outputs.required == 'true'
       with:
@@ -112,6 +111,7 @@ jobs:
     uses: ./.github/workflows/build-platform.yml
     with:
       macos_bridge_artifact: ${{ needs.macos-arm64-bridge.outputs.artifact }}
+      paired_source: ${{ matrix.paired && inputs.sos_artifact || '' }}
       platform: ${{ matrix.platform }}
       arch: ${{ matrix.arch }}
       variant: ${{ matrix.variant }}

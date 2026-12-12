@@ -111,7 +111,7 @@ def _legacy_candidate_context(sha):
                 '1.5.5 fixture requires the Stable migration PR')
     if os.environ.get('GITHUB_HEAD_REF') != 'development':
         try:
-            event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+            event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))
             pr = event['pull_request']
             require(pr['head']['repo']['full_name'] == os.environ['GITHUB_REPOSITORY']
                     and pr['head']['ref'] == os.environ['GITHUB_HEAD_REF']
