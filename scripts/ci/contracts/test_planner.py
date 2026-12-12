@@ -47,6 +47,13 @@ class Tests(unittest.TestCase):
         self.assertNotIn('stack/cif-',cond)
         self.assertIn('github.event.pull_request.draft == true',cond)
         self.assertIn('github.event.pull_request.base.repo.full_name == github.repository',cond)
+        self.assertIn('closed',control['on']['pull_request']['types'])
+        restore=control['jobs']['restore-parent-ci']
+        self.assertIn("github.event.action == 'closed'",restore['if'])
+        self.assertIn('github.event.pull_request.merged == false',restore['if'])
+        self.assertEqual(restore['permissions']['actions'],'write')
+        self.assertEqual(restore['steps'][0]['with']['ref'],'${{ github.event.pull_request.head.sha }}')
+        self.assertIn('scripts.ci.stack_lifecycle',restore['steps'][1]['run'])
     def test_gate(self):
         p=self.p(['scripts/build/windows.sh']); args=dict(custom_sha=SHA,run_id=5,run_attempt=1)
         receipts=[dict(job=j,result='success',plan_digest=p['plan_digest'],**args) for j in p['required']]

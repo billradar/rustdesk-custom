@@ -9,6 +9,14 @@ else
     python3 scripts/signing/production_config.py inputs
 fi
 python3 scripts/platform/platform_adapter.py "$source" --platform macos --arch "$PLATFORM_ARCH" --output .work/platform-profile.json
+# CI-only reviewed Intel candidate: reuse the host LLVM, never brew install llvm.
+if [[ "${BUILD_CHANNEL:-stable}" == ci && "${FORMAL_VALIDATION:-}" == true &&
+      "$PLATFORM_ARCH" == x86_64 && "${UPSTREAM_EXPECTED_SHA:-}" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ]]; then
+    runtime_env=$(mktemp "${RUNNER_TEMP:?}/rustdesk-intel-env.XXXXXX")
+    python3 -m scripts.build.macos_intel_runtime "$runtime_env"
+    source "$runtime_env"
+    rm -f "$runtime_env"
+fi
 python3 scripts/platform/platform_commands.py "$source" macos "$PLATFORM_ARCH" setup
 triplet=$(python3 -c 'import json;print(json.load(open(".work/platform-profile.json"))["triplet"])')
 "$VCPKG_ROOT/vcpkg" install --triplet "$triplet" --x-install-root="$VCPKG_ROOT/installed" --x-manifest-root="$source"

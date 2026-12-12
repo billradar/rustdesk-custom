@@ -40,6 +40,22 @@ def partition(matrix, target_ids):
     return groups
 
 
+def desktop_schedule(rows, enabled=False):
+    """Optional same-runner pairs; never change the target inventory/gate."""
+    groups = {}
+    for row in rows:
+        key = (row['platform'],row['arch'],row['runner'])
+        groups.setdefault(key,[]).append(row)
+    result = []
+    for key, members in groups.items():
+        variants = {r['variant'] for r in members}
+        if enabled and key[0] in ('windows','macos') and len(members)==2 and variants=={'standard','sos'}:
+            result.append(dict(next(r for r in members if r['variant']=='standard'),paired=True))
+        else:
+            result.extend(dict(r,paired=False) for r in members)
+    return result
+
+
 def verify_plan(plan, metadata, custom_sha):
     if plan.get('schema') != 'cif-plan-v1' or plan.get('release_eligible') is not False:
         raise ValueError('not a CI-only plan')
@@ -122,7 +138,8 @@ def native_inputs():
     if p.get('stack') is not None:verify_native_checkout(p['stack'], os.environ['GITHUB_SHA'])
     g=verify_plan(p,metadata,os.environ['GITHUB_SHA'])
     for name in ('package','linux','windows_arm64'):
-        write_output(name,{'include':g[name]})
+        rows=desktop_schedule(g[name],os.environ.get('BFP_DESKTOP_PAIR')=='true') if name in ('package','windows_arm64') else g[name]
+        write_output(name,{'include':rows})
         write_output('has_'+name,'true' if g[name] else 'false')
     write_output('has_base','true' if g['package'] or g['linux'] else 'false')
     write_output('has_mac_receipts','true' if any(r['platform']=='macos' and r['arch']=='aarch64' for r in g['package']) else 'false')
