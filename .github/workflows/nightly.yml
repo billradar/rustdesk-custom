@@ -1,10 +1,14 @@
 name: Nightly Build Pipeline
-run-name: Nightly ${{ inputs.stable_probe && format('Stable probe {0}', inputs.expected_sha) || inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
+run-name: Nightly ${{ inputs.stable_probe && format('Stable probe {0}{1}', inputs.expected_sha, inputs.candidate_pin && format(' candidate {0}', inputs.candidate_pin) || '') || inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
 env:
   PYTHONPATH: .
 'on':
   workflow_dispatch:
     inputs:
+      candidate_pin:
+        type: string
+        default: ''
+        description: Router-only development snapshot for a Stable compatibility dry-run
       stable_probe:
         type: string
         default: ''
@@ -117,11 +121,14 @@ jobs:
         fi
     - name: Nightly source, matrix and signing isolation contracts
       run: python3 -m scripts.release.nightly_contract
+    - name: Restrict promotion probes to router dry-runs
+      if: inputs.candidate_pin != '' && (github.actor != 'github-actions[bot]' || inputs.stable_probe == '' || inputs.release_mode != 'dry-run' || inputs.main_route_plan != '' || inputs.official_run_id != '')
+      run: exit 1
     - name: Load pinned Nightly patch data
       id: snapshot
-      if: github.ref == 'refs/heads/main' && inputs.main_route_plan == '' && inputs.stable_probe == '' && inputs.official_run_id == ''
+      if: github.ref == 'refs/heads/main' && inputs.main_route_plan == '' && (inputs.stable_probe == '' || inputs.candidate_pin != '') && inputs.official_run_id == ''
       env:
-        PATCH_PIN: resolve
+        PATCH_PIN: ${{ inputs.candidate_pin || 'resolve' }}
       run: python3 -m scripts.upstream.nightly_snapshot
     - id: resolve
       env:

@@ -66,3 +66,34 @@ class Wiring(unittest.TestCase):
             for job in jobs(name).values():
                 if job.get('uses','').endswith('build-platform.yml'):
                     self.assertEqual(job['with']['patch_pin'], '${{ inputs.patch_pin }}')
+
+
+class Promotion(unittest.TestCase):
+    def test_history_guard(self):
+        import copy
+        from scripts.release.patch_promotion import lineage
+        old = ns.current('v4')
+        self.assertFalse(lineage(old, old))
+        new = copy.deepcopy(old)
+        new['revision'] += 1
+        new['versioning']['history'].append({'revision': new['revision']})
+        self.assertTrue(lineage(old, new))
+        new['versioning']['history'][0]['reason'] = 'diverged'
+        with self.assertRaises(ValueError):
+            lineage(old, new)
+
+    def test_probe_pin(self):
+        from scripts.release import compat_proof as proof
+        data = dict(upstream_sha='a'*40, version='1.5.6', upstream_tag='1.5.6')
+        with patch.dict(os.environ, GITHUB_SHA='b'*40, COORDINATED_HEAD=''), \
+                patch.object(proof,'history',return_value=[]), patch('subprocess.run') as launch:
+            self.assertIsNone(proof.find_or_probe(data, candidate='c'*40))
+        args = launch.call_args.args[0]
+        for item in ('candidate_pin='+'c'*40, 'release_mode=dry-run', 'stable_probe=1.5.6'):
+            self.assertIn(item, args)
+
+    def test_no_stable_drift(self):
+        from scripts.release.patch_promotion import candidate
+        with patch.object(ns, 'main') as resolve:
+            self.assertFalse(candidate(dict(version='1.5.5'), ns.ROOT))
+            resolve.assert_not_called()

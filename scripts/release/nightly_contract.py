@@ -609,7 +609,7 @@ class NightlyTests(unittest.TestCase):
         self.assertTrue(w['run-name'].startswith('Nightly ${{ inputs.stable_probe'))
         self.assertIn("format('latest / {0}', github.sha)", w['run-name'])
         self.assertEqual(set(w['on']['workflow_dispatch']['inputs']), {
-            'release_mode', 'force_retry', 'display_label', 'stable_probe',
+            'release_mode', 'force_retry', 'display_label', 'stable_probe', 'candidate_pin',
             'official_run_id', 'expected_sha', 'formal_source_sha', 'main_route_plan'})
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['main_route_plan']['default'], '')
         self.assertNotIn('main-route-handoff', w['jobs'])

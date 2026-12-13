@@ -69,7 +69,7 @@ def install(repo, sha, root):
         return data
 
 
-def main():
+def main(*, baseline=None):
     env = os.environ
     if (env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/main'
             or env['GITHUB_WORKFLOW_REF'] not in {
@@ -84,7 +84,15 @@ def main():
         sha = check_sha(git(directory, 'rev-parse', 'FETCH_HEAD').decode().strip())
         if pin != 'resolve' and sha != pin:
             raise ValueError('Snapshot mismatch')
+        if baseline is not None:
+            with tempfile.TemporaryDirectory() as scratch:
+                candidate = export(directory, sha, Path(scratch))
+                if baseline == candidate:
+                    return False
         data = install(directory, sha, ROOT)
+    env['NIGHTLY_PATCH_SHA'] = sha
+    if baseline is not None:
+        return True
     with open(env['GITHUB_OUTPUT'], 'a') as output:
         print('sha='+sha, file=output)
     with open(env['GITHUB_ENV'], 'a') as output:
