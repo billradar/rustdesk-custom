@@ -426,7 +426,7 @@ def route(data):
             or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule', 'workflow_dispatch')):
         raise ValueError('Nightly router requires trusted main context')
     require_nightly_build_profile(data)
-    generation = (wayland_generation if data.get('source_kind') == 'upstream-head' else require_reviewed_wayland_generation)(data['upstream_sha'])
+    generation = build_generation(data)
     force_retry = requested_force_retry()
     rows = []
     for page in range(1, 11):
@@ -500,8 +500,7 @@ def dedup():
             raise ValueError('Nightly source lock drift')
         resolved = locked
     require_nightly_build_profile(resolved, allow_dry_run=mode=='dry-run')
-    generation = (wayland_generation if resolved.get('source_kind') == 'upstream-head'
-                  else require_reviewed_wayland_generation)(resolved['upstream_sha'])
+    generation = build_generation(resolved)
     if generation == 'UNIFIED' and wayland != 'false':
         raise ValueError('Unified Wayland source cannot schedule a separate lane')
     force_retry = requested_force_retry()
@@ -603,9 +602,16 @@ def require_reviewed_wayland_generation(upstream_sha):
     return generation
 
 
+def build_generation(data):
+    if data.get('source_kind') == 'upstream-head':
+        head_context(data)
+        return 'UNIFIED'
+    return require_reviewed_wayland_generation(data['upstream_sha'])
+
+
 def save(data):
     Path('.work').mkdir(exist_ok=True)
-    generation = wayland_generation(data['upstream_sha'])
+    generation = build_generation(data) if data.get('source_kind') == 'upstream-head' else wayland_generation(data['upstream_sha'])
     data['wayland_generation'] = generation
     data['separate_wayland'] = generation == 'LEGACY'
     data['wayland_policy_sha256'] = wayland_policy_hash(data['separate_wayland'])
@@ -688,7 +694,7 @@ def aggregate(root, discovery):
         if data.get('source_kind') == 'main-route-plan':
             raise ValueError('Main Route discovery requires explicit plan input')
         require_nightly_build_profile(data,allow_dry_run=mode=='dry-run')
-        generation = (wayland_generation if data.get('source_kind') == 'upstream-head' else require_reviewed_wayland_generation)(data['upstream_sha'])
+        generation = build_generation(data)
     if generation == 'UNIFIED' and (data.get('wayland_generation') != generation
             or data.get('separate_wayland') is not False
             or os.environ.get('INCLUDE_WAYLAND') != 'false'

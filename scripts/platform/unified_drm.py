@@ -66,6 +66,18 @@ def recipe_signature(upstream_sha):
     return CI_STABLE_PLATFORM_SIGNATURE if upstream_sha == CI_STABLE_SOURCE else PLATFORM_SIGNATURE
 
 
+def dependency_pin(tree, *, optional=False):
+    if not nightly_head.active():
+        return PIN
+    # Parse the immutable upstream declaration without importing build.py.
+    text = (Path(tree)/'build.py').read_text()
+    pins = re.findall(r"^LIBDRMTAP_SHA_PINNED\s*=\s*['\"]([a-f0-9]{40})['\"]\s*$", text, re.M)
+    if optional and len(pins)!=1:
+        return None  # Report an incompatible dependency in the Linux job.
+    require(len(pins)==1, 'missing or ambiguous upstream DRM pin')
+    return pins[0]
+
+
 def validate_recipe(tree, profile, job):
     from scripts.platform.platform_adapter import digest
     tree = Path(tree)
@@ -80,7 +92,7 @@ def validate_recipe(tree, profile, job):
             not any(k.startswith('DRMTAP_') for k in os.environ),
             'dedicated flavor or dependency override forbidden')
     text=(tree/'build.py').read_text()
-    for key,value in [('LIBDRMTAP_REPO_PINNED',REPOSITORY),('LIBDRMTAP_SHA_PINNED',PIN)]:
+    for key,value in [('LIBDRMTAP_REPO_PINNED',REPOSITORY),('LIBDRMTAP_SHA_PINNED',dependency_pin(tree))]:
         require(re.search(r'^'+key+r' = '+re.escape(repr(value))+r'$',text,re.M),
                 'dependency pin mismatch')
     return True
@@ -141,6 +153,7 @@ def prepare_dependency(tree):
             (nightly_head.unified(source(tree)) or current['signature']==recipe_signature(source(tree))),
             'missing or changed verified platform profile')
     validate_recipe(tree,reviewed,job)
+    pin=dependency_pin(tree)
     spec=importlib.util.spec_from_file_location('upstream_build',tree/'build.py')
     module=importlib.util.module_from_spec(spec)
     sys.argv=['build.py']
@@ -148,20 +161,21 @@ def prepare_dependency(tree):
     output=Path(module.build_libdrmtap_so())
     require(output.name=='libdrmtap.so.'+VERSION and output.is_file()
             and not output.is_symlink(),'unexpected built dependency')
-    require(source(tree/'third_party/libdrmtap')==PIN,'dependency source drift')
+    require(source(tree/'third_party/libdrmtap')==pin,'dependency source drift')
     module.assert_so_satisfies_the_runtime_abi_gate(str(output))
     print('Unified DRM pinned dependency and upstream ABI check: PASS')
 
 
 def test_evidence(tree):
-    require(source(Path(tree)/'third_party/libdrmtap')==PIN,'built dependency source drift')
+    pin=dependency_pin(tree)
+    require(source(Path(tree)/'third_party/libdrmtap')==pin,'built dependency source drift')
     p=Path(tree)/'unified-drm-tests.json'
     result=json.loads(p.read_text())
     groups=len(TEST_GROUPS)+1
     require(set(result)=={'groups','tests'} and result['groups']==groups
             and type(result['tests']) is int and result['tests']>=groups,
             'missing nonzero DRM test execution evidence')
-    return dict(mode='UNIFIED_DRM',libdrmtap_sha=PIN,libdrmtap_version=VERSION,
+    return dict(mode='UNIFIED_DRM',libdrmtap_sha=pin,libdrmtap_version=VERSION,
                 test_groups=groups,test_count=result['tests'])
 
 
@@ -195,7 +209,9 @@ def validate_source_evidence(info, manifest):
         require(info.get('upstream_sha') == actual and info.get('channel') == 'nightly'
                 and manifest.get('client_update_identity',{}).get('channel') == 'nightly'
                 and not info.get('build_flavor'), 'Nightly unified source mismatch')
-        verify_evidence(info.get('drm',{}))
+        pin=manifest.get('libdrmtap_sha','')
+        require(re.fullmatch('[0-9a-f]{40}',pin), 'missing prepared DRM pin')
+        verify_evidence(info.get('drm',{}),pin)
         return
     if actual==CI_STABLE_SOURCE:
         from scripts.build import stable_dryrun_admission
@@ -216,9 +232,9 @@ def deb_identity(package):
                 'legacy Wayland package migration relationship missing: '+k)
 
 
-def verify_evidence(d):
+def verify_evidence(d,pin=PIN):
     groups=len(TEST_GROUPS)+1
-    require(d.get('mode')=='UNIFIED_DRM' and d.get('libdrmtap_sha')==PIN
+    require(d.get('mode')=='UNIFIED_DRM' and d.get('libdrmtap_sha')==pin
             and d.get('libdrmtap_version')==VERSION and d.get('test_groups')==groups
             and type(d.get('test_count')) is int and d['test_count']>=groups,
             'unified DRM report evidence absent')

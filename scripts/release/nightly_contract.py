@@ -175,6 +175,8 @@ class NightlyTests(unittest.TestCase):
     def test_latest_head_without_workflow_history(self):
         result = self.discover(self.run_fixture(), '1.5.5', pinned='')
         self.assertEqual(result['source_kind'], 'upstream-head')
+        with patch.object(nightly,'api',side_effect=AssertionError('no compare API for HEAD')):
+            self.assertEqual(nightly.build_generation(result),'UNIFIED')
         self.assertEqual(result['upstream_sha'], 'b'*40)
         self.assertNotIn('official_run_id',result)
         self.assertEqual(result['patchset'],'v4')

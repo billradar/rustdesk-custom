@@ -414,7 +414,7 @@ def transform(tree, bridge, *, formal_validation=False):
              'bridge':info,'before':before,'after':{name:sha(tree/name) for name in inputs}}
     if formal_validation:
         receipt.update(schema_version=2,profile=normalized_profile(p),formal_validation=marker,release_eligible=False)
-    if not formal_validation and manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
+    if not formal_validation and (p.get('nightly_head') or manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES):
         receipt['profile']=normalized_profile(p)
     (tree/RECEIPT).write_text(json.dumps(receipt,sort_keys=True,indent=2)+'\n')
     if formal_validation:verified(tree,formal_validation=True)
@@ -472,7 +472,7 @@ def verified(tree, *, post_build=False, formal_validation=False):
         inputs=p['reviewed_transform_inputs']+BRIDGE_FILES
     else:
         expected,job=original(tree);inputs=production_inputs(p,manifest)
-        if manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
+        if expected.get('nightly_head') or manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES:
             original_profile=expected;expected=normalized_profile(expected)
     require(p==expected, 'Mac receipt differs from exact official recipe')
     for name in inputs:
@@ -487,7 +487,7 @@ def verified(tree, *, post_build=False, formal_validation=False):
         require(digest==manifest['files'].get(name), 'Mac protected recipe input drift: '+name)
     verify_sdk(p)
     # Preserve upstream YAML matrix key types for recipe rendering.
-    return (original_profile if formal_validation or manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES else p),job
+    return (original_profile if formal_validation or p.get('nightly_head') or manifest['upstream_sha'] in bridge_recipe.LOCKED_TRANSFORM_SOURCES else p),job
 
 
 def requires_receipt(info, manifest):
