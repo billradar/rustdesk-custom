@@ -62,7 +62,8 @@ class WorkflowContract(unittest.TestCase):
             self.assertNotIn('permissions',job)
         for file, channel in [('nightly.yml','nightly')]:
             parent=yaml.safe_load((ROOT/'.github/workflows'/file).read_text())
-            self.assertTrue(parent['on']['workflow_dispatch']['inputs']['include_wayland']['default'])
+            self.assertNotIn('include_wayland',parent['on']['workflow_dispatch']['inputs'])
+            self.assertNotIn('wayland=',parent['run-name'])
             call=parent['jobs']['wayland-build']
             self.assertEqual(call['uses'],'./.github/workflows/wayland.yml')
             self.assertEqual(call['with']['channel'],channel)

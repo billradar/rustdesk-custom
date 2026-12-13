@@ -162,6 +162,10 @@ def recovery_card(report, maximum, current_attempt=None):
         output += table(('Fault job','Category','Recovery selection'),[
             (j.get('name') or j.get('id'),j.get('reason'),
              decision if j.get('id') == report.get('retry_job_id') else 'MANUAL REVIEW' if not j.get('retry_eligible') or decision=='MANUAL_REVIEW' else 'NOT SELECTED') for j in faults])
+        if str(report.get('workflow','')).split('@')[0] == '.github/workflows/nightly.yml':
+            output += table(('Nightly job','Step number','First failed step'), [
+                (j.get('name'), j.get('failed_step_number'), j.get('failed_step') or 'No failed step reported')
+                for j in faults])
     return output
 
 

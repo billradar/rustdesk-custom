@@ -1,9 +1,21 @@
-name: Upstream Main Compatibility
+name: Upstream · Main / Nightly / Stable
+run-name: Upstream ${{ inputs.targets || 'both' }}
 
 'on':
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: Select upstream routes
+        type: choice
+        options: [both, nightly, stable, history]
+        default: both
+      force_retry:
+        description: Bypass cooldown on selected routes only
+        type: boolean
+        default: false
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '41 * * * *'
+    - cron: '17 7,19 * * *'
 
 permissions:
   contents: read
@@ -11,11 +23,12 @@ permissions:
 
 concurrency:
   group: upstream-main-compatibility
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   resolve:
-    name: Resolve official upstream main
+    if: github.ref == 'refs/heads/main'
+    name: 01 · Resolve HEAD
     runs-on: ubuntu-22.04
     outputs:
       upstream_branch: ${{ steps.resolve.outputs.upstream_branch }}
@@ -39,6 +52,7 @@ jobs:
                 return json.load(response)
         repo = api('repos/rustdesk/rustdesk')
         branch = repo['default_branch']
+        if branch not in ('master','main'): raise SystemExit('Unexpected official branch')
         sha = api('repos/rustdesk/rustdesk/commits/' + branch)['sha']
         if not re.fullmatch(r'[0-9a-f]{40}', sha):
             raise SystemExit('Invalid upstream main SHA')
@@ -50,127 +64,85 @@ jobs:
             out.write(f'upstream_branch={branch}\n')
             out.write(f'upstream_sha={sha}\n')
         PY
-    - name: Validate CI channel identity
+
+  history:
+    name: 02 · Commits and changes
+    needs: resolve
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - name: Compare last recorded HEAD
       env:
-        PYTHONPATH: .
         GH_TOKEN: ${{ github.token }}
-        UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
-      run: |
-        set -euo pipefail
-        python3 scripts/release/channel.py resolve --channel ci --ref "$UPSTREAM_SHA"
+        UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
+      run: python3 -m scripts.upstream.history
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: upstream-history-${{ github.run_id }}-${{ github.run_attempt }}-${{ needs.resolve.outputs.upstream_sha }}
+        path: .work/history/
+        if-no-files-found: error
+        retention-days: 90
+
+  nightly:
+    name: 03 · Nightly Draft
+    needs: resolve
+    if: >-
+      github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || inputs.targets == 'both' || inputs.targets == 'nightly')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: write
+    env:
+      PYTHONPATH: .
+      MAIN_HEAD: ${{ needs.resolve.outputs.upstream_sha }}
+      MAIN_BRANCH: ${{ needs.resolve.outputs.upstream_branch }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - id: selection
+      name: Lock official default branch HEAD and deduplicate the build
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FORCE_RETRY: ${{ github.event_name == 'workflow_dispatch' && inputs.force_retry && 'true' || 'false' }}
+        ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
+      run: python3 scripts/release/nightly.py route
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
       with:
-        name: upstream-main-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-        path: |
-          .work/upstream-main.json
-          .work/channel.json
+        name: nightly-route-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/nightly-discovery.json
         if-no-files-found: warn
-        retention-days: 14
 
-  compatibility:
-    name: Validate upstream main API and patch compatibility
+  stable:
+    name: 04 · Stable qualification and Draft
     needs: resolve
-    uses: ./.github/workflows/compat-check.yml
-    with:
-      upstream_repository: rustdesk/rustdesk
-      upstream_ref: ${{ needs.resolve.outputs.upstream_branch }}
-      upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
-      channel: ci
-
-  compatibility-receipt:
-    name: Decide Main Route dry-run build plan (dispatch disabled)
-    needs: [resolve, compatibility, interface-review]
-    if: always() && !cancelled() && needs.resolve.result == 'success'
+    if: >-
+      github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || inputs.targets == 'both' || inputs.targets == 'stable')
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
+      actions: write # Required to dispatch tag.yml
     env:
       PYTHONPATH: .
-      UPSTREAM_BRANCH: ${{ needs.resolve.outputs.upstream_branch }}
-      UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
-      UPSTREAM_VERSION: ${{ needs.compatibility.outputs.upstream_version }}
-      SELECTED_PATCHSET: ${{ needs.compatibility.outputs.patchset }}
-      BUILD_SIGNATURE: ${{ needs.compatibility.outputs.signature }}
-      COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
-      INTERFACE_REVIEW_RESULT: ${{ needs.interface-review.result }}
-      REVIEW_NEEDED: ${{ needs.interface-review.outputs.review_needed }}
       GH_TOKEN: ${{ github.token }}
+      COORDINATED_HEAD: ${{ inputs.targets != 'stable' && needs.resolve.outputs.upstream_sha || '' }}
+      FORCE_RETRY: ${{ github.event_name == 'workflow_dispatch' && inputs.force_retry && 'true' || 'false' }}
+      ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
     - run: python3 -m pip install -r requirements.txt
-    - name: Test Main Route receipt contract
-      run: python3 -m unittest scripts.upstream.main_route_receipt_contract
-    - name: Decide admission plan and bind immutable build inputs
-      run: python3 -m scripts.upstream.main_route_receipt
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      with:
-        name: main-route-compatibility-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-        path: .work/main-route-compatibility.json
-        if-no-files-found: error
-        retention-days: 14
-
-  interface-review:
-    name: Record unknown build interface without approving it
-    needs: resolve
-    if: needs.resolve.result == 'success'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
-    outputs:
-      review_needed: ${{ steps.review.outputs.review_needed }}
-    env:
-      PYTHONPATH: .
-      UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
-    steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with:
-        ref: ${{ github.sha }}
-        persist-credentials: false
-    - run: python3 -m pip install -r requirements.txt
-    - name: Fetch immutable official source for static inspection only
-      run: bash scripts/source/prepare.sh "$UPSTREAM_SHA" .work/review-source
-    - id: review
-      name: Record differences and independently check both patch variants
-      run: python3 scripts/upstream/interface_review.py collect --source .work/review-source --sha "$UPSTREAM_SHA" --out .work/interface-review --channel ci
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: steps.review.outputs.review_needed == 'true'
-      with:
-        name: upstream-interface-review-${{ github.run_id }}
-        path: .work/interface-review/proposal.json
-        if-no-files-found: error
-        retention-days: 30
-
-  propose-interface-review:
-    name: Propose report-only review draft
-    needs: interface-review
-    if: >-
-      github.repository == 'billradar/rustdesk-custom' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-      github.workflow_ref == format('{0}/.github/workflows/upstream-main-compatibility.yml@refs/heads/main', github.repository) &&
-      needs.interface-review.result == 'success' &&
-      needs.interface-review.outputs.review_needed == 'true'
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: read
-    env:
-      PYTHONPATH: .
-    steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with:
-        ref: ${{ github.sha }}
-        persist-credentials: false
-    - run: python3 -m pip install -r requirements.txt
-    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
-      with:
-        name: upstream-interface-review-${{ github.run_id }}
-        path: .work/interface-review
-    - name: Create or deduplicate review draft; never change approved profiles
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 scripts/upstream/interface_review.py publish --packet .work/interface-review/proposal.json
+    - name: Validate Stable router and proof contracts
+      run: python3 -m unittest scripts.release.stable_router_contract scripts.release.compat_proof_contract
+    - name: Follow official Stable release and dispatch qualified private draft
+      run: python3 -m scripts.release.stable_router

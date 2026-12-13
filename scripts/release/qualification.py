@@ -122,7 +122,8 @@ def aggregate(root,channel,experimental, *, release_context=None, report_only=Fa
             'runtime_ui':'SKIPPED BY USER','real_remote_session':'NOT TESTED','code_signing':'DESKTOP NOT ENABLED; ANDROID '+('PRODUCTION IDENTITY VERIFIED' if android_signed else 'NOT ENABLED')}
     if release_context:report.update(release_context)
     from scripts.build import stable_dryrun_admission as admission
-    if channel=='stable' and report['upstream_sha']==admission.SOURCE:
+    from scripts.build import nightly_head
+    if channel=='stable' and report['upstream_sha']==admission.SOURCE and not nightly_head.active(report['upstream_sha']):
         report.update(release_eligible=False,dry_run_admission=admission.lock_marker())
     out=ROOT/'.work/qualification-aggregate';out.mkdir(parents=True,exist_ok=True)
     (out/'aggregate.json').write_text(json.dumps(report,indent=2)+'\n')
@@ -440,7 +441,7 @@ def _release(root, publish, channel='stable', experimental=False):
         and i.get('signing_identity_verified') is True
         and {2,3}.issubset(set(i.get('signing_schemes',[]))) for i in android_infos)
     from scripts.release.channel import next_patch_revision
-    expected_content_revision=next_patch_revision(version, standard['patchset'])
+    expected_content_revision=next_patch_revision(version, standard['patchset'], source_sha=standard['upstream_sha'])
     if standard['patch_revision'] != expected_content_revision:
         raise ValueError('Artifact Patchset content revision differs from metadata')
     tag=f'v{version}-custom.{expected_content_revision}'

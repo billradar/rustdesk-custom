@@ -65,9 +65,10 @@ def verify_tree(tree,variant,sha,patchset,custom_sha,run_id,*,formal_validation=
     else:
         profile=build_profile(tree,sha) if formal_validation else check(tree)
     from scripts.build import stable_dryrun_admission as admission
-    if manifest.get('upstream_sha')==admission.SOURCE and update_identity['channel']=='stable':
+    from scripts.build import nightly_head
+    if manifest.get('upstream_sha')==admission.SOURCE and not nightly_head.active(manifest.get('upstream_sha')) and update_identity['channel']=='stable':
         admission.manifest_context(manifest)
-    if (formal_validation or update_identity['channel']=='nightly' or
+    if (formal_validation or nightly_head.active(sha) or update_identity['channel']=='nightly' or
             (manifest.get('upstream_sha')==admission.SOURCE and update_identity['channel']=='stable')) and profile['signature']!=manifest['build_adapter_signature']:
         raise ValueError('Formal prepared source build signature mismatch')
     return manifest
@@ -166,6 +167,9 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False):
                   'branding_sha256':branding_sha256,
                   'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   'build_adapter_signature':profile['signature'],'files':inventory(tree)}
+        if profile.get('nightly_head'):
+            from scripts.platform.unified_drm import dependency_pin
+            manifest['libdrmtap_sha'] = dependency_pin(tree, optional=True)
         if name in ('v3', 'v4'):
             manifest['api_policy_sha256'] = api_digest
         if formal_marker is not None:manifest['formal_validation']=formal_marker

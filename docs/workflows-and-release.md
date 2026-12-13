@@ -12,9 +12,7 @@
 | `.github/workflows/build-stable-platforms.yml` | Stable Linux / macOS 等平台构建入口 |
 | `.github/workflows/build-stable-android.yml` | Stable Android 构建入口；可选生产签名在独立的受保护 Job 中执行 |
 | `.github/workflows/tag.yml` | Stable 解析、revision 预检、构建、产物聚合、可选 Android 生产签名及 Dry-run / Draft / Release 决策 |
-| `.github/workflows/upstream-stable.yml` | 定期发现官方 Stable Release，并将最新版本路由到已签名的私有 Draft 构建 |
-| `.github/workflows/upstream-main-compatibility.yml` | 定期验证官方上游默认分支的兼容性；不构建或发布 Nightly 产物 |
-| `.github/workflows/upstream-nightly.yml` | 发现官方最新获准 Nightly：已批准版本进入受控构建；未知/候选版本仅在原始 SHA 上运行兼容性检查，退役版本跳过 |
+| `.github/workflows/upstream-main-compatibility.yml` | 统一定时入口，记录提交差异并调度 Nightly 和 Stable 私有草稿 |
 | `.github/workflows/android-yubikey-signing-test.yml` | 需要手动触发并明确授权的 YubiKey 签名冒烟测试，不发布或提升 Release |
 
 本表用于导航。触发器、输入、权限、条件、Job 依赖和发布语义均以当前工作流文件为准。不要引用仓库中不存在的旧工作流名。
@@ -28,11 +26,13 @@ Pull Request、受支持的 push 或手动触发首先进行变更分类：
 - `force_rebuild` 是 `ci.yml` 的输入，用于请求完整功能性路径；不能据此推断 Stable 工作流也有同名输入。
 - 不得通过忽略错误、放宽契约或错误设置路径过滤，让必需检查变成永久 Pending。
 
-## 3. 上游兼容性检查
+## 3. 上游调度与变更记录
 
-`upstream-main-compatibility.yml` 定期解析官方 `rustdesk/rustdesk` 默认分支的当前提交 SHA，并运行兼容性检查。它只提供持续兼容性信号，不触发 Nightly 构建、不生成开发版发布，也不能替代 Stable 版本的资格验证。
+Main 锁定 rustdesk/rustdesk 默认分支并并行记录差异、调度 Nightly 和检查 Stable。历史任务独立于构建资格。首次显示最近 20 条提交，后续比较上一次快照，摘要给出作者、日期、提交链接、文件增删行数和完整比较链接。可下载 history.md 和 history.json，保留 90 天。每次最多记录 1000 个提交和 300 个文件，超出时显示提示。
 
-Nightly 根据用户 2026-10-25 的要求恢复为独立构建通道；它不能替代 Stable 资格验证，也不能绕过来源、补丁、构建接口和包检查。详见下面的同步策略。
+Nightly 和 Stable 分别重建各自的私有 Draft。Main 通过 workflow_dispatch 调度签名，ANDROID_PRODUCTION_SIGNING_ENABLED 为 true 时由原有 YubiKey 任务完成。任何补测仅允许 dry-run。正式发布仍由所有者手动操作。
+
+证明索引来自 main 上成功的 nightly.yml 运行及其对应尝试中的 Compatibility 任务。摘要包含上游提交、版本、两个补丁哈希、平台矩阵和本仓库提交。证明缺失时按官方 Stable 标签补测，通过后下次轮询进入 Stable。
 
 ## 4. Stable 资格验证与发布
 
@@ -91,7 +91,7 @@ Wayland 开关和启用时的策略 SHA-256，以及 Android 签名策略。自�
 
 ## Wayland unattended build
 
-`wayland.yml` is an internal reusable amd64/ARM64 experimental build, enabled by default through `include_wayland` in Tag and Nightly. Tag draft/release revalidates and attaches both DEBs; Nightly includes them in its aggregate. The flavor remains separately qualified. See [contracts and usage](wayland-unattended.md).
+Only legacy Nightly sources use the internal four-target [Wayland workflow](wayland-unattended.md). Stable and unified Nightly use ordinary Linux targets.
 
 ## Unknown-interface review automation
 
@@ -100,92 +100,21 @@ signals only; it does not collect native platform fingerprints or propose
 interface-review PRs. Its reviewed bridge/build recipe gate remains in place
 before executing dependency or generator commands.
 
-Nightly owns interface discovery for the exact upstream SHA selected from a
-admitted official Nightly run. After source resolution and duplicate checks,
-a separate read-only job inspects that same immutable source, independently of
-source preparation. Known signatures produce no review. Unknown ones produce a
-same-run JSON report with interface fingerprints, a full upstream compare link,
-and Standard/SOS patch application and API-structure results. Compilation,
-bridge generation, Flutter analysis and runtime are **not run** by this report
-collector. Native preflight remains fail-closed before bridge dependencies;
-creating or merging a report never approves an interface.
-
-Reports normalize YAML mapping keys using the same collision-rejecting rules as
-their identity digest before writing JSON. This preserves identity across the
-artifact upload/download boundary, including YAML 1.1 boolean keys such as `on`.
-The writer still rejects changed identities, stale run/commit bindings and
-fabricated validation claims.
-
-A separate job in the protected-main Nightly workflow, restricted to its
-`workflow_dispatch` context and with contents/PR write and Actions read permissions,
-can propose a **draft, report-only PR**. It cannot change the approved profile
-list, patch policy, signing or release settings. Reports live under
-`docs/upstream-interface-reviews/`; automation branches use the full interface
-signature and are deduplicated across repeated runs. Partial PR-creation retries
-can reuse only a branch adding one regular, non-executable JSON report. Recovery
-compares immutable commit IDs, verifies the stored report's filename/source and
-interface digest, and checks its recorded discovery run against this repository's
-trusted Nightly discovery workflow. Immutable historical upstream-main reports
-remain eligible for recovery after the same provenance checks; new CI reports
-cannot create PRs. Different upstream source commits may share an interface
-branch: recovery retains the original file and creates only the missing draft PR,
-with the historical source/run and current discovery clearly distinguished. It
-does not copy old check results onto the new source. Extra files, malformed or
-untrusted reports, truncated trees, executable/symlink reports and refs changing
-during validation stop recovery. Branches are never reset or force-updated.
-Existing closed reviews are not silently reopened.
-
-No PAT or production configuration is used. GitHub Actions must be permitted by
-the repository/organization to create pull requests; otherwise the report artifact
-remains available and the writer fails visibly. GITHUB_TOKEN-created PRs may not
-trigger new CI automatically; the report makes no CI-qualification claim. A human
-must inspect the diff, add a reviewed profile if appropriate, and run the full
-compatibility path. Nothing is automatically approved, merged or published.
-
-## Shared interface approvals for Nightly and Stable
-
-Nightly and Stable consume the same reviewed build/platform metadata and exact
-architecture-specific recipe policies. A fingerprint approved after Nightly
-review is reusable by Stable when its complete checked identity matches; no
-separate Stable copy of the registry or version-wide approval is created.
-Unknown fingerprints still fail closed in both channels. Nightly success or a
-report PR is not itself approval.
-
-Stable separately requires an official Stable tag and locked source SHA,
-Stable-eligible Profile, reviewed patch content revision, complete artifact
-qualification and its signing/publication authorization. Nightly artifacts or
-qualification are not promoted implicitly. In particular, 1.5.1 keeps v2
-revision 8 and candidate/fallback Profiles remain ineligible for Stable.
+For Nightly HEAD, interface reports are diagnostic. Stable and Formal keep their separate approval policies. A successful Nightly does not qualify a Stable release.
 
 ## Nightly 同步与构建
 
-上游任务级准入（第一阶段）：官方整体 success 正常准入；整体 failure 仅在当前 attempt 的完整 Jobs 证据显示 Windows x64/ARM64 最终自解压 EXE 签名为唯一失败步骤，且前置编译、打包和必需上游任务通过时准入。未知错误、缺失任务、取消、非预期跳过或 attempt 变化均拒绝，路由继续寻找较早的获准运行。发现报告记录 `official_admission`，签名例外同时记录 `official_run_attempt` 和 `official_failed_job_ids`。我们的所有目标仍独立构建、完整验证；Patch Profile、Stable、生产签名和 Draft 门禁不变，不生成缺件发布。
-
-
-官方 `flutter-nightly.yml` 每天 UTC 00:00（香港时间 08:00）启动。
-`upstream-nightly.yml` 每小时 UTC 第 41 分钟检查，并在 07:17、19:17 UTC 补充探测，
-但不保证无延迟。手动和自动构建都在解析阶段选择最新获准的官方运行，
-不等待当天运行，不提供运行 ID/SHA 输入；选定后锁定运行 ID 和完整源码 SHA，供下游统一使用。
-GitHub 定时任务可能延迟，因此使用官方运行状态而非猜测完成时间。
-官方计划见 https://github.com/rustdesk/rustdesk/blob/master/.github/workflows/flutter-nightly.yml 。
-
-来源绑定官方仓库、默认分支、工作流路径、准入状态、运行 ID 和完整 40 位 SHA；
-不使用上游可能滞后的 `nightly` 标签，也不追逐尚未完成或未获准的最新 master。
-版本选择先匹配精确 Patch Profile：1.5.1 等 v1/v2 退役映射直接跳过；未知版本回退 v3 或明确标记不可发布的候选版本，只在该获准 Nightly 运行的原始 SHA 上调用只读 `compat-check.yml`，不进入 Nightly 全平台构建、生产签名或 Draft。`resolve`、`dedup`、`aggregate` 还会独立校验一次；兼容性成功不自动授予 Stable/Nightly 构建资格。已准入的 1.5.3 / v3 仍须通过逐补丁及构建接口校验；若上游 SHA 的源码有冲突，流程必须失败并保留诊断证据。
-例如官方运行 40146600534 对应源码 SHA `1297da6d186e58d9096be24072ae3998cdbbf8fe`；
-上游 Release 的 tag 与运行源码 SHA 应分别看待。
+自动和手动 Nightly 读取 rustdesk/rustdesk 默认分支的最新提交，用完整 SHA 读取版本、选择补丁并绑定产物。路由与下游解析的 SHA 必须一致。构建不依赖官方工作流结果或预审接口指纹。历史运行 ID 仅用于隔离试跑。
 
 构建复用 Tag 的 `prepare-source.yml`、Windows/Linux/macOS/Android 构建核心，
 从同批 Common 补丁源码分出 Standard/SOS；目标及 ARM64/amd64 范围来自同一平台矩阵。
 Android 仍仅 Standard。Windows ARM64 作为实验性目标由平台矩阵默认加入 Tag/Nightly，安装包通过架构与来源校验后随发布资产附带；普通 CI 仍不自动构建它，运行时资格待补充。
-DRM/Wayland 实验构建已作为默认开启的子流程接入，保留独立审核策略和资格结果，不冒充普通 Standard 目标。
-v1/v2 的强制关闭软件渲染策略由 Common 层继承。未知构建接口继续阻断。
+只有旧版 Nightly 会单独验证四个 Wayland 目标。
+构建接口变化由实际工具解析、补丁和构建结果验证。
 
-自动路由仅从本仓库 main 执行，按官方上游 SHA、所选 patchset 的 Common/SOS 补丁哈希
-去重；自定义提交 SHA 与官方运行 ID 只作为来源记录，
-不会因无关仓库提交或同一源码的上游重跑而重复构建。
-手动 Nightly 也在源码解析后执行相同检查。相同身份仍在运行或已成功时跳过；
-失败最多自动尝试三次。上游 SHA、所选补丁内容或相关构建策略变化会形成新身份。
+自动路由和手动构建按上游 SHA 与 Common/SOS 补丁哈希去重。已成功或仍在执行的批次不会因 main 更新而重建。
+HEAD 对同一 main 提交最多尝试三次，自动重试间隔至少六小时。耗尽后等待上游、补丁或 main 更新。取消或身份不明的运行仍需核查。
+故障面板记录每个失败任务的首个失败步骤和编号。基础设施故障的单任务恢复继续使用独立的 BRF 规则。
 旧运行标题和同运行 discovery 产物会用于迁移期识别；无法安全确认的历史身份不会用于复用产物。
 
 全矩阵和同批来源验证通过后，安装包、SHA256SUMS 与验证报告出现在
@@ -227,7 +156,7 @@ Nightly refuses to hide/delete an already public canonical Release. Verified out
 lock prevents overlapping builds from replacing each other's assets. Windows/macOS
 signing status remains the same as Tag (not enabled).
 
-Run titles include the upstream SHA, custom SHA, mode and Wayland selection. The
+The Nightly discovery record stores the resolved selection. The
 workflow serializes matching upstream/mode/Wayland batches, and the resolve job checks
 prior runs before source preparation. A successful dry-run cannot suppress a signed
 Draft batch. This workflow must be merged to main before production signing/Draft

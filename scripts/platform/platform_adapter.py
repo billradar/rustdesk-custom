@@ -14,7 +14,12 @@ def inspect(tree,platform,arch):
  if row is None:raise ValueError('BUILD_COMPAT: official architecture not present')
  upstream_runner=row.get('os') or row.get('on') or row.get(True)
  from scripts.platform.runner_migrations import effective_runner
- runner=effective_runner(platform,arch,upstream_runner)
+ from scripts.build import nightly_head
+ if nightly_head.active():
+  from scripts.release.qualification import plan
+  runner=next(t['runner'] for t in plan('nightly')['selected'] if (t['platform'],t['arch'])==(platform,arch))
+ else:
+  runner=effective_runner(platform,arch,upstream_runner)
  # YAML 1.1 parses the official matrix field "on" as boolean True. Normalize keys.
  normalized=json.loads(json.dumps(job));identity={'job':normalized,'env':env,'files':{}}
  for p in FILES:
@@ -84,7 +89,8 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
   receipt=json.loads((Path(tree)/'macos-arm64-transform.json').read_text())
   from scripts.build import nightly_admission
   from scripts.build import stable_dryrun_admission as stable_admission
-  if receipt.get('upstream_sha')==stable_admission.SOURCE:
+  from scripts.build import nightly_head
+  if receipt.get('upstream_sha')==stable_admission.SOURCE and not nightly_head.active(receipt.get('upstream_sha')):
    if channel!='stable':raise ValueError('BUILD_COMPAT: candidate Mac receipt requires Stable dry-run')
    stable_admission.event_context(stable_admission.SOURCE)
   if receipt.get('upstream_sha')==nightly_admission.SOURCE:
@@ -94,7 +100,10 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
  p,j=inspect(tree,platform,arch);known=json.loads((ROOT/'metadata/platform/adapter-profiles.json').read_text())
  if p['official_disabled']:raise ValueError('BUILD_COMPAT: official job is disabled')
  from scripts.build import stable_dryrun_admission as stable_admission
- if channel=='stable' and not recipe_review and p.get('tools',{}).get('VERSION')==stable_admission.TAG:
+ from scripts.build import nightly_head
+ if channel == os.environ.get('BUILD_CHANNEL') and not recipe_review and nightly_head.active():
+  p.update(nightly_head=True,ci_candidate_only=False,stable_allowed=False)
+ elif channel=='stable' and not recipe_review and p.get('tools',{}).get('VERSION')==stable_admission.TAG:
   if (platform,arch)==('windows','aarch64'):
    from scripts.build import windows_arm64
    actual=windows_arm64.source_sha(tree)

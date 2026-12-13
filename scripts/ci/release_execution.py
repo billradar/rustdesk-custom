@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 
+from scripts.upstream.patchsets import valid_version
 from scripts.ci import release_dryrun as plan
 
 
@@ -19,11 +20,12 @@ def request(channel, mode, event):
     inputs = plan.context(channel, event, mode)
     env = os.environ
     require(plan.hex_value(env.get('DRF_EXPECTED_UPSTREAM_SHA'),40)
-            and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', env.get('DRF_EXPECTED_VERSION',''))
+            and valid_version(env.get('DRF_EXPECTED_VERSION',''),channel)
             and re.fullmatch(r'v[1-9][0-9]*', env.get('DRF_EXPECTED_PATCHSET','')),
             'missing resolver source identity')
     from scripts.build import stable_dryrun_admission as admission
-    if channel == 'stable' and env.get('DRF_EXPECTED_UPSTREAM_SHA') == admission.SOURCE:
+    from scripts.release.compat_proof import dispatch_proof
+    if channel == 'stable' and env.get('DRF_EXPECTED_UPSTREAM_SHA') == admission.SOURCE and not dispatch_proof(admission.SOURCE):
         require(mode == 'dry-run' and env.get('DRF_EXPECTED_VERSION') == admission.TAG
                 and env.get('DRF_EXPECTED_PATCHSET') == 'v4', 'candidate is dry-run only')
         admission.event_context(admission.SOURCE, env=env, event=event)

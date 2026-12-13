@@ -288,6 +288,29 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(report['recovery'],'SKIPPED_STALE_EVENT')
         gh.assert_not_called()
 
+    def test_first_failed_step_without_log(self):
+        from scripts.validation.build_reliability import report_job
+        from scripts.validation.summary import recovery_card
+        job=dict(id=4,name='prepare',conclusion='failure',steps=[
+            dict(number=1,name='checkout',conclusion='success'),
+            dict(number=2,name='apply <patch>',conclusion='failure'),
+            dict(number=3,name='cleanup',conclusion='failure')])
+        result=report_job(job,'BUILD_OR_UNKNOWN')
+        self.assertEqual(result['failed_step_number'],2)
+        self.assertFalse(result['retry_eligible'])
+        card=recovery_card(dict(workflow='.github/workflows/nightly.yml',jobs=[result]),3)
+        self.assertIn('apply &lt;patch&gt;',card)
+        self.assertNotIn('cleanup',card)
+
+    def test_auto_wayland_title_only_for_nightly(self):
+        run = dict(self.run, display_title=self.run['display_title'].replace('wayland=true','wayland=auto'))
+        self.assertTrue(recovery.verify_run(run,'example/repo'))
+        run['path'] = '.github/workflows/tag.yml'
+        self.assertFalse(recovery.verify_run(run,'example/repo'))
+        for path in recovery.WORKFLOWS:
+            current = dict(run, path=path, display_title=run['display_title'].replace(' / wayland=auto',''))
+            self.assertTrue(recovery.verify_run(current,'example/repo'))
+
     def test_untrusted_context_cannot_regain_privileges(self):
         for changes in ({'head_branch':'development'},{'event':'pull_request'},
                         {'head_repository':{'full_name':'attacker/repo'}},
