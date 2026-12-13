@@ -1,14 +1,14 @@
-name: Publish verified Stable Draft
-run-name: Publish Stable Draft ${{ inputs.release_id || 'auto' }} / ${{ inputs.tag || 'latest successful Stable build' }}
+name: Publish verified Stable or Nightly Draft
+run-name: Publish verified Draft ${{ inputs.release_id || 'auto' }} / ${{ inputs.tag || 'latest successful Stable build' }}
 'on':
   workflow_dispatch:
     inputs:
       release_id:
-        description: Exact Stable Draft ID; leave all three fields blank to select the latest successful Stable build
+        description: Exact Draft ID. Blank inputs select Stable only.
         required: false
         type: string
       tag:
-        description: Exact custom Stable tag; supply all three fields together or leave all blank
+        description: Exact Stable tag or nightly-<build_run> for a signed prerelease. Supply all three fields together.
         required: false
         type: string
       manifest_sha256:

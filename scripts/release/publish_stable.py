@@ -1,4 +1,4 @@
-"""Manual immutable publication of one already-qualified Stable Draft. No builds."""
+"""Manual immutable publication of one qualified Stable or explicitly selected Nightly Draft. No builds."""
 import argparse
 import json
 import os
@@ -21,7 +21,7 @@ def context():
                     GITHUB_WORKFLOW_REF=f'{REPOSITORY}/.github/workflows/{WORKFLOW}@refs/heads/main')
     if (any(os.environ.get(k) != v for k, v in expected.items())
             or os.environ.get('GITHUB_TRIGGERING_ACTOR','billradar')!='billradar'):
-        raise ValueError('Stable publication requires the owner-manually dispatched main publisher workflow')
+        raise ValueError('Publication requires the owner-manually dispatched main publisher workflow')
 
 
 def identity_inputs(release_id, tag, manifest_sha256):
@@ -39,7 +39,11 @@ def select_inputs(release_id='', tag='', digest=''):
     if any(inputs):
         if not all(inputs):
             raise ValueError('Supply all three publication inputs or leave all three blank')
-        identity_inputs(*inputs)
+        if re.fullmatch(r'nightly-[1-9][0-9]*', inputs[1]):
+            if not re.fullmatch('[1-9][0-9]*', inputs[0]) or not re.fullmatch('[a-f0-9]{64}', inputs[2]):
+                raise ValueError('Nightly requires exact ID, run tag and manifest SHA256')
+        else:
+            identity_inputs(*inputs)
         return inputs
 
     result = api(f'repos/{REPOSITORY}/actions/workflows/tag.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=1')
@@ -94,8 +98,44 @@ def snapshot(release):
                                       'prerelease','immutable','updated_at','assets')}
 
 
+def check_nightly(release, release_id, tag, digest, allow_published):
+    """Publish a verified rolling draft once under an immutable per-run tag."""
+    draft = release.get('draft')
+    if (release.get('id') != int(release_id) or release.get('prerelease') is not True
+            or not ((draft is True and release.get('immutable') is not True
+                     and release.get('tag_name') == 'nightly')
+                    or (allow_published and draft is False and release.get('immutable') is True
+                        and release.get('tag_name') == tag))):
+        raise ValueError('Unexpected Nightly release identity')
+    rows = [a for a in release.get('assets', []) if a.get('name') == attestation.MANIFEST]
+    if len(rows) != 1 or rows[0].get('digest') != 'sha256:'+digest:
+        raise ValueError('Nightly manifest pin mismatch')
+    value = attestation.read_release(release, 'nightly')
+    run_id = tag.removeprefix('nightly-')
+    if (str(value['build_run']) != run_id or value.get('source_kind') != 'upstream-head'
+            or value.get('android_signing_enabled') is not True
+            or value.get('android_production_signed') is not True
+            or not re.fullmatch('[0-9a-f]{40}', value.get('patch_source_sha', ''))):
+        raise ValueError('Require pinned, production-signed Nightly HEAD')
+    run = api(f'repos/{REPOSITORY}/actions/runs/{run_id}')
+    if (run.get('id') != int(run_id) or run.get('status') != 'completed'
+            or run.get('conclusion') != 'success' or run.get('head_branch') != 'main'
+            or run.get('event') != 'workflow_dispatch' or run.get('path') != '.github/workflows/nightly.yml'
+            or run.get('head_sha') != value['custom_repository_sha']):
+        raise ValueError('Nightly build provenance mismatch')
+    from scripts.release.stable_tag import commit_of
+    ref = api(f'repos/{REPOSITORY}/git/ref/tags/{release["tag_name"]}')
+    if commit_of(REPOSITORY, ref) != value['custom_repository_sha']:
+        raise ValueError('Nightly tag moved')
+    if draft and api(f'repos/{REPOSITORY}/git/ref/tags/{tag}', missing=True) is not None:
+        raise ValueError('Refusing to replace an existing Nightly tag')
+    return release, value
+
+
 def check_draft(release_id,tag,digest,allow_published=False):
     release=api(f'repos/{REPOSITORY}/releases/{release_id}')
+    if re.fullmatch(r'nightly-[1-9][0-9]*', tag):
+        return check_nightly(release, release_id, tag, digest, allow_published)
     if (release.get('id')!=int(release_id) or not (release.get('draft') is True or (allow_published and release.get('draft') is False and release.get('immutable') is True))
             or release.get('prerelease') is not False or (release.get('draft') is True and release.get('immutable') is True)
             or (release.get('tag_name')!=tag and release.get('name')!=tag)):
@@ -171,6 +211,7 @@ def publish(release_id='',tag='',digest='',output=Path('.work/stable-publication
     context()
     selection = 'explicit' if any((release_id.strip(), tag.strip(), digest.strip())) else 'latest-successful-stable-build'
     release_id,tag,digest = select_inputs(release_id,tag,digest)
+    nightly = tag.startswith('nightly-')
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     receipt=dict(release_id=int(release_id),tag=tag,manifest_sha256=digest,
                  selection=selection,publication='NOT ATTEMPTED',native_attestation='NOT VERIFIED')
@@ -184,7 +225,7 @@ def publish(release_id='',tag='',digest='',output=Path('.work/stable-publication
         subprocess.run(args,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=30)
     release,value=check_draft(release_id,tag,digest,allow_published=True)
     receipt['build_run'] = value['build_run'];record()
-    print(f'Selected Stable Release ID={release_id}, tag={tag}, manifest_sha256={digest}, build_run={value["build_run"]}', flush=True)
+    print(f'Selected Release ID={release_id}, tag={tag}, manifest_sha256={digest}, build_run={value["build_run"]}', flush=True)
     # A second complete proof/inventory check rejects changes during preflight.
     fresh,fresh_value=check_draft(release_id,tag,digest,allow_published=True)
     if snapshot(fresh)!=snapshot(release) or fresh_value!=value:
@@ -193,8 +234,11 @@ def publish(release_id='',tag='',digest='',output=Path('.work/stable-publication
         receipt['publication']='REQUESTING';record()
         try:
             # Exactly one publication request; never retry an ambiguous write.
-            final=request('PATCH',f'repos/{REPOSITORY}/releases/{release_id}',
-                          dict(tag_name=tag,target_commitish=value['custom_repository_sha'],draft=False,prerelease=False))
+            payload = dict(tag_name=tag, target_commitish=value['custom_repository_sha'],
+                           draft=False, prerelease=nightly)
+            if nightly:
+                payload.update(name=tag, make_latest='false')
+            final=request('PATCH',f'repos/{REPOSITORY}/releases/{release_id}',payload)
         except Exception:
             receipt['publication']='UNKNOWN; inspect Release state before any retry';record();raise
         receipt['publication']='PUBLISHED' if final.get('draft') is False else 'UNEXPECTED STATE';record()
@@ -202,9 +246,9 @@ def publish(release_id='',tag='',digest='',output=Path('.work/stable-publication
         final=release
         receipt['publication']='ALREADY PUBLISHED; READ-ONLY VERIFICATION';record()
     if (final.get('id')!=int(release_id) or final.get('draft') is not False
-            or final.get('prerelease') is not False or final.get('tag_name')!=tag
+            or final.get('prerelease') is not nightly or final.get('tag_name')!=tag
             or final.get('immutable') is not True):
-        raise ValueError('Publication response is not the expected immutable Stable Release; inspect receipt')
+        raise ValueError('Publication response is not the expected immutable Release; inspect receipt')
     for attempt in range(10):
         # Native proof is generated by GitHub AFTER publication; only reads retry.
         try:
@@ -213,7 +257,7 @@ def publish(release_id='',tag='',digest='',output=Path('.work/stable-publication
             inventory=lambda r:sorted([{k:a.get(k) for k in fields} for a in r.get('assets',[])],key=lambda a:a['id'])
             # Draft download aliases change on publication; asset identities do not.
             if (current_release.get('id')!=int(release_id) or current_release.get('draft') is not False
-                    or current_release.get('immutable') is not True or current_release.get('prerelease') is not False
+                    or current_release.get('immutable') is not True or current_release.get('prerelease') is not nightly
                     or current_release.get('tag_name')!=tag or inventory(current_release)!=inventory(release)):
                 receipt['native_attestation']='INVALID AFTER PUBLICATION';record()
                 raise ValueError('Published identity or asset inventory changed')
