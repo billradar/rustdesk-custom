@@ -18,6 +18,25 @@ JOB_SHA256 = 'd9ce68999d57a53d520634e022c05716a5dacb9a8158e4cf0e2ee98189c32d35'
 PLATFORM_SIGNATURE = 'e0088ad3904b46512dbee723259d39c34e8abad6da7f70bd04922119a03abc30'
 PIN = '12600215d37ae66417a8dcef1e56c01ccf2933ac'
 VERSION = '0.6.1'
+HDR_PIN = 'd31b23421681002b4877a2f62bffbe2f915de099'
+
+
+def version_for(pin):
+    return '0.6.3' if pin == HDR_PIN else VERSION
+
+
+def target_pin(upstream_sha):
+    return HDR_PIN if upstream_sha == CI_STABLE_SOURCE else PIN
+
+
+def backport_hdr(tree):
+    # Only the verified Linux worker copy changes, before both host and container builds.
+    path = Path(tree) / 'build.py'
+    require(sha(path) == BUILD_SHA256, 'unexpected 1.5.5 build script')
+    raw = path.read_bytes()
+    require(raw.count(PIN.encode()) == 1, 'ambiguous 1.5.5 DRM pin')
+    path.write_bytes(raw.replace(PIN.encode(), HDR_PIN.encode()))
+
 REPOSITORY = 'https://github.com/rustdesk-org/libdrmtap'
 FEATURES = 'hwcodec,flutter,unix-file-copy-paste,drm,drm-wake'
 NATIVE = 'cargo build --locked --lib $JOBS --features '+FEATURES+' --release'
@@ -154,12 +173,15 @@ def prepare_dependency(tree):
             'missing or changed verified platform profile')
     validate_recipe(tree,reviewed,job)
     pin=dependency_pin(tree)
+    if source(tree) == CI_STABLE_SOURCE:
+        backport_hdr(tree)
+        pin=HDR_PIN
     spec=importlib.util.spec_from_file_location('upstream_build',tree/'build.py')
     module=importlib.util.module_from_spec(spec)
     sys.argv=['build.py']
     spec.loader.exec_module(module)
     output=Path(module.build_libdrmtap_so())
-    require(output.name=='libdrmtap.so.'+VERSION and output.is_file()
+    require(output.name=='libdrmtap.so.'+version_for(pin) and output.is_file()
             and not output.is_symlink(),'unexpected built dependency')
     require(source(tree/'third_party/libdrmtap')==pin,'dependency source drift')
     module.assert_so_satisfies_the_runtime_abi_gate(str(output))
@@ -167,7 +189,7 @@ def prepare_dependency(tree):
 
 
 def test_evidence(tree):
-    pin=dependency_pin(tree)
+    pin=HDR_PIN if source(tree)==CI_STABLE_SOURCE else dependency_pin(tree)
     require(source(Path(tree)/'third_party/libdrmtap')==pin,'built dependency source drift')
     p=Path(tree)/'unified-drm-tests.json'
     result=json.loads(p.read_text())
@@ -175,11 +197,11 @@ def test_evidence(tree):
     require(set(result)=={'groups','tests'} and result['groups']==groups
             and type(result['tests']) is int and result['tests']>=groups,
             'missing nonzero DRM test execution evidence')
-    return dict(mode='UNIFIED_DRM',libdrmtap_sha=pin,libdrmtap_version=VERSION,
+    return dict(mode='UNIFIED_DRM',libdrmtap_sha=pin,libdrmtap_version=version_for(pin),
                 test_groups=groups,test_count=result['tests'])
 
 
-def payload(root, arch):
+def payload(root, arch, pin=PIN):
     from scripts.platform.platform_package import architecture
     root=Path(root)
     libs=list(root.rglob('librustdesk.so'))
@@ -189,7 +211,7 @@ def payload(root, arch):
     require(all(m in binary for m in (b'/usr/lib/rustdesk/libdrmtap.so.0',
                                      b'enable-drm-display-wake')), 'DRM/wake absent from binary')
     directory=root/'usr/lib/rustdesk'
-    real=directory/('libdrmtap.so.'+VERSION)
+    real=directory/('libdrmtap.so.'+version_for(pin))
     link=directory/'libdrmtap.so.0'
     require(real.is_file() and not real.is_symlink() and link.is_symlink()
             and os.readlink(link)==real.name
@@ -211,7 +233,7 @@ def validate_source_evidence(info, manifest):
                 and not info.get('build_flavor'), 'Nightly unified source mismatch')
         pin=manifest.get('libdrmtap_sha','')
         require(re.fullmatch('[0-9a-f]{40}',pin), 'missing prepared DRM pin')
-        verify_evidence(info.get('drm',{}),pin)
+        verify_evidence(info.get('drm',{}),HDR_PIN if actual==CI_STABLE_SOURCE else pin)
         return
     if actual==CI_STABLE_SOURCE:
         from scripts.build import stable_dryrun_admission
@@ -220,7 +242,7 @@ def validate_source_evidence(info, manifest):
             and manifest.get('files',{}).get('build.py')==BUILD_SHA256
             and info.get('platform_adapter_signature')==recipe_signature(actual)
             and not info.get('build_flavor'), 'unified production source mismatch')
-    verify_evidence(info.get('drm',{}))
+    verify_evidence(info.get('drm',{}),target_pin(actual))
 
 
 def deb_identity(package):
@@ -235,7 +257,7 @@ def deb_identity(package):
 def verify_evidence(d,pin=PIN):
     groups=len(TEST_GROUPS)+1
     require(d.get('mode')=='UNIFIED_DRM' and d.get('libdrmtap_sha')==pin
-            and d.get('libdrmtap_version')==VERSION and d.get('test_groups')==groups
+            and d.get('libdrmtap_version')==version_for(pin) and d.get('test_groups')==groups
             and type(d.get('test_count')) is int and d['test_count']>=groups,
             'unified DRM report evidence absent')
     require(set(d)=={'mode','libdrmtap_sha','libdrmtap_version','test_groups','test_count'},
@@ -243,7 +265,7 @@ def verify_evidence(d,pin=PIN):
 
 
 def verify_report(report):
-    verify_evidence(report.get('drm',{}))
+    verify_evidence(report.get('drm',{}),target_pin(report.get('upstream_sha')))
     hashes=[p.get('libdrmtap_sha256','') for p in report.get('packages',[])]
     require(len(hashes)==3 and all(re.fullmatch('[a-f0-9]{64}',h) for h in hashes)
             and all(hashes),'DEB/RPM capture library digest evidence missing')
