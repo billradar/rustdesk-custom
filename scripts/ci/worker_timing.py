@@ -1,5 +1,5 @@
 """Observed native work by attempt. No pricing or cache-hit inference."""
-from scripts.ci.brf_recovery import CI, worker_names
+from scripts.ci.worker_labels import CI, worker_names
 from scripts.validation.build_reliability import seconds
 
 
