@@ -189,6 +189,9 @@ def workflow_runs(tag, identity, signing_enabled=False, prior_run_number=None):
                 raise ValueError('Historical Stable run number unavailable') from error
             if number >= prior_run_number:
                 continue
+        # Admission-only dispatches never create locks or build artifacts.
+        if row.get('display_title', '').endswith(' / admission-only'):
+            continue
         parts = row.get('display_title', '').split(' / ')
         if len(parts) >= 4 and parts[2] in ('wayland=true', 'wayland=false'):
             del parts[2]  # Historical titles included the Wayland switch.
@@ -270,6 +273,28 @@ def dedup():
             output.write('skip=' + str(skip).lower() + '\n')
     print('Stable Lite admission: ' + state + (' / skip' if skip else ' / continue'))
 
+def manual_admission():
+    """Resolve and freeze a proof for a manual Draft without caller-supplied proof."""
+    verify_context()
+    if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
+            or os.environ.get('GITHUB_WORKFLOW_REF') !=
+            f'{REPOSITORY}/.github/workflows/tag.yml@refs/heads/main'):
+        raise ValueError('Manual Stable admission requires protected main Tag dispatch')
+    inputs = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))['inputs']
+    if (inputs.get('release_mode') != 'draft' or inputs.get('nightly_proof')
+            or inputs.get('formal_source_sha')):
+        raise ValueError('Manual admission requires ordinary Draft without proof')
+    data = choose_stable(inputs.get('upstream_ref', ''))
+    from scripts.release.stable_dryrun_proof import find
+    proof = find(data)
+    if not proof:
+        # This entry is read-only until evidence exists. The scheduled router
+        # owns compatibility probing and retries; never launch an extra build here.
+        raise ValueError('No successful verified same-upstream dry-run found; waiting for compatibility evidence')
+    print('Automatic Stable admission:', data['upstream_tag'], proof)
+    dispatch(data['upstream_tag'], force_retry=requested_force_retry(), proof=proof)
+
+
 def route():
     verify_context()
     force_retry = requested_force_retry()
@@ -317,7 +342,9 @@ def route():
 if __name__ == '__main__':
     if sys.argv[1:] == ['dedup']:
         dedup()
+    elif sys.argv[1:] == ['manual-admission']:
+        manual_admission()
     elif not sys.argv[1:]:
         route()
     else:
-        raise SystemExit('Usage: stable_router.py [dedup]')
+        raise SystemExit('Usage: stable_router.py [dedup|manual-admission]')
