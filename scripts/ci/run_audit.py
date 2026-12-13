@@ -5,6 +5,7 @@ from pathlib import Path
 from scripts.ci.brf_recovery import CI, worker_names
 from scripts.ci.planner import enabled_targets
 from scripts.ci.workflow import canonical_matrix
+from scripts.ci.worker_timing import timing
 from scripts.validation.summary_dashboard import snapshot, pages
 
 REPO = 'billradar/rustdesk-custom'
@@ -45,7 +46,9 @@ def audit(run, jobs, artifacts):
                        for j in matches]
     result['recovery'] = [dict(job=j['id'], prior=j['prior_failure'], attempt=j['run_attempt'],
                                result=j.get('conclusion')) for j in jobs if j.get('prior_failure')]
-    entries, _ = worker_names(CI, enabled_targets(canonical_matrix()))
+    targets = list(enabled_targets(canonical_matrix()))
+    result["timing"] = timing(jobs, targets)
+    entries, _ = worker_names(CI, targets)
     result['expected_targets'] = sorted(tid for tid, _ in entries.values())
     # Fixture names are run-scoped. A rerun may inherit earlier reports.
     result['fixture_reports'] = {
