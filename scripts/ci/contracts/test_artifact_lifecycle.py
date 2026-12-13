@@ -102,6 +102,18 @@ class Acceptance(unittest.TestCase):
         self.assertTrue(proof.is_eligible(dict(path=proof.NIGHTLY,
             display_title='Nightly latest / draft / android-signing=true')))
 
+    def test_history_cleanup_does_not_download_original_archives(self):
+        root = acf.ROOT
+        for name in ('artifact_history.py', 'artifact_batch.py'):
+            source = (root/'scripts/ci'/name).read_text()
+            self.assertNotIn('download_archive', source)
+            self.assertNotIn('zipfile', source)
+            self.assertNotIn('HOLD_LEGACY_MIXED', source)
+        workflow = yaml.safe_load((root/'.github/workflows/artifact-history.yml').read_text())
+        self.assertNotIn('migrate', workflow['on']['workflow_dispatch']['inputs'])
+        self.assertEqual(workflow['jobs']['prepare']['outputs']['plan_sha256'],
+                         '${{ steps.plan.outputs.plan_sha256 }}')
+
     def test_new_run_router_and_no_job_replay(self):
         now=datetime.now(timezone.utc)
         row=dict(status='completed',conclusion='failure',
