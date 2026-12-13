@@ -70,15 +70,15 @@ class CleanupTests(unittest.TestCase):
         f = Fixture()
         preview = f.run_cleanup(delete=False)
         self.assertEqual(preview['result'], 'PREVIEW')
-        self.assertEqual(preview['candidate_bytes'], 200)
+        self.assertEqual(preview['candidate_bytes'], 300)
         self.assertEqual(f.removed, [])
         report = f.run_cleanup()
         self.assertEqual(report['result'], 'COMPLETE_WITH_HOLDS')
-        self.assertEqual(report['deleted_bytes'], 200)
-        self.assertEqual(f.removed, [100, 101])
-        self.assertEqual(len(f.rows), 6)
+        self.assertEqual(report['deleted_bytes'], 300)
+        self.assertEqual(f.removed, [100, 101, 106])
+        self.assertEqual(len(f.rows), 5)
         f.run_cleanup()
-        self.assertEqual(f.removed, [100, 101])
+        self.assertEqual(f.removed, [100, 101, 106])
 
     def test_failure_and_cancelled_are_terminal(self):
         for conclusion in ('failure', 'cancelled', 'timed_out'):
@@ -129,7 +129,7 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(acf.classify(name, 42, cfg), 'DELETE_TRANSIENT')
         for name in ('windows-helper-43', 'rustdesk-proof-'+sha, 'rustdesk-stable-1.5.5-'+sha+'-notes'):
             self.assertEqual(acf.classify(name, 42, cfg), 'HOLD_UNKNOWN')
-        self.assertEqual(acf.classify('nightly-qualification-42-attempt-1',42,cfg),'HOLD_LEGACY_MIXED')
+        self.assertEqual(acf.classify('nightly-qualification-42-attempt-1',42,cfg),'HOLD_UNKNOWN')
         self.assertEqual(acf.classify('nightly-qualification-report-42-attempt-1',42,cfg),'KEEP_METADATA')
 
     def test_workflow_is_privileged_only_for_cleanup_and_checks_out_trusted_code(self):
