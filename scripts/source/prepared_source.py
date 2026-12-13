@@ -21,6 +21,8 @@ def inventory(tree):
 def verify_tree(tree,variant,sha,patchset,custom_sha,run_id,*,formal_validation=False):
     require_active(patchset)
     manifest=json.loads((tree/'source-manifest.json').read_text(encoding='utf-8'))
+    if manifest.get('patch_source_sha') != os.environ.get('NIGHTLY_PATCH_SHA'):
+        raise ValueError('Prepared patch source differs from the pinned commit')
     if formal_validation:
         from scripts.build.formal_validation import verify_manifest
         verify_manifest(manifest)
@@ -173,6 +175,8 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False):
         if name in ('v3', 'v4'):
             manifest['api_policy_sha256'] = api_digest
         if formal_marker is not None:manifest['formal_validation']=formal_marker
+        if os.environ.get('NIGHTLY_PATCH_SHA'):
+            manifest['patch_source_sha'] = os.environ['NIGHTLY_PATCH_SHA']
         (tree/'source-manifest.json').write_text(json.dumps(manifest,sort_keys=True,indent=2)+'\n', encoding='utf-8')
         verify_tree(tree,variant,sha,name,os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'],formal_validation=formal_validation)
         bundle=output/('prepared-'+variant);bundle.mkdir()

@@ -489,3 +489,14 @@ Stable and Nightly recovery shares BRF inventory, job identity, failure classifi
 
 ### Shared native execution
 Both CI and CD enter scripts/platform/run_platform.py for standard native builds. scripts/build/worker.py selects the same compiler command for each target. Keep the fixture reports in CI and signing, packaging authority and publication gates in CD. Shared worker-sdk and worker-pool actions select separate channel admission and cache namespaces. Pair scheduling projects the original target list onto runners without removing required evidence. Update the shared recipes and their contracts whenever platform setup changes.
+
+### Nightly patch source
+
+On main, live Nightly resolves development once in the source job. Propagate its
+patch_pin to every patch-consuming worker and recheck the SHA in discovery,
+source manifests and attested metadata. scripts/upstream/nightly_snapshot.py
+reads only v4 patch data, never development workflows, scripts or signing files.
+Keep the YubiKey job on its sparse main checkout. Stable, Stable probes,
+Formal and legacy pinned replays keep the coordinator checkout. The router
+samples development for deduplication. The dispatched resolver pins the
+actual build snapshot. Never use a branch name as a worker pin.

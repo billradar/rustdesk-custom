@@ -48,3 +48,21 @@ class Snapshot(unittest.TestCase):
                         GITHUB_WORKFLOW_REF=ns.REPO+'/.github/workflows/tag.yml@refs/heads/main'):
             with self.assertRaises(ValueError):
                 ns.main()
+
+class Wiring(unittest.TestCase):
+    def test_channels(self):
+        import yaml
+        def jobs(name):
+            return yaml.safe_load((ns.ROOT/'.github/workflows'/(name+'.yml')).read_text())['jobs']
+        nightly = jobs('nightly')
+        stable = jobs('tag')
+        for name in ('prepare','windows-build','platforms-build','android-build','release-execution'):
+            self.assertEqual(nightly[name]['with']['patch_pin'], '${{ needs.resolve.outputs.patch_pin }}')
+        self.assertNotIn('patch_pin', str(stable))
+        self.assertNotIn('nightly_snapshot', str(nightly['android-sign']))
+        for name in ('aggregate','draft'):
+            self.assertIn('needs.resolve.outputs.patch_pin', str(nightly[name]))
+        for name in ('build-stable-platforms', 'build-stable-android'):
+            for job in jobs(name).values():
+                if job.get('uses','').endswith('build-platform.yml'):
+                    self.assertEqual(job['with']['patch_pin'], '${{ inputs.patch_pin }}')

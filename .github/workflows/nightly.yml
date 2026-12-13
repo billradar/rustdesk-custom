@@ -85,6 +85,7 @@ jobs:
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
     runs-on: ubuntu-22.04
     outputs:
+      patch_pin: ${{ steps.snapshot.outputs.sha }}
       proof_digest: ${{ steps.proof.outputs.digest }}
       dedup_skip: ${{ steps.resolve.outputs.dedup_state == 'RETIRED_PROFILE' && 'true' || steps.dedup.outputs.skip }}
       upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
@@ -116,6 +117,12 @@ jobs:
         fi
     - name: Nightly source, matrix and signing isolation contracts
       run: python3 -m scripts.release.nightly_contract
+    - name: Load pinned Nightly patch data
+      id: snapshot
+      if: github.ref == 'refs/heads/main' && inputs.main_route_plan == '' && inputs.stable_probe == '' && inputs.official_run_id == ''
+      env:
+        PATCH_PIN: resolve
+      run: python3 -m scripts.upstream.nightly_snapshot
     - id: resolve
       env:
         STABLE_PROBE: ${{ inputs.stable_probe }}
@@ -177,6 +184,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/release-execution.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       channel: nightly
       release_mode: ${{ inputs.release_mode }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
@@ -192,6 +200,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/prepare-source.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       build_wayland: ${{ needs.resolve.outputs.separate_wayland == 'true' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
@@ -219,6 +228,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-windows.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly
@@ -235,6 +245,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-platforms.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       nightly_unified: ${{ needs.resolve.outputs.separate_wayland == 'false' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
@@ -252,6 +263,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-android.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly
@@ -377,6 +389,11 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Load pinned Nightly patch data
+      if: needs.resolve.outputs.patch_pin != ''
+      env:
+        PATCH_PIN: ${{ needs.resolve.outputs.patch_pin }}
+      run: python3 -m scripts.upstream.nightly_snapshot
     - run: python3 -m pip install -r requirements.txt
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
@@ -494,6 +511,11 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Load pinned Nightly patch data
+      if: needs.resolve.outputs.patch_pin != ''
+      env:
+        PATCH_PIN: ${{ needs.resolve.outputs.patch_pin }}
+      run: python3 -m scripts.upstream.nightly_snapshot
     - run: python3 -m pip install -r requirements.txt
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:

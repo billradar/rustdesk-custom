@@ -4,6 +4,7 @@ env:
 'on':
   workflow_call:
     inputs:
+      patch_pin: {type: string, default: ''}
       paired_source: {type: string, default: ""}
       macos_bridge_artifact: {type: string, default: ""}
       platform: {type: string, required: true}
@@ -49,6 +50,11 @@ jobs:
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with: {persist-credentials: false}
+    - name: Load pinned Nightly patch data
+      if: inputs.channel == 'nightly' && inputs.patch_pin != ''
+      env:
+        PATCH_PIN: ${{ inputs.patch_pin }}
+      run: python3 -m scripts.upstream.nightly_snapshot
     - name: Verify trusted Coordinator Lite worker context
       if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (github.workflow == 'Nightly Build Pipeline' || github.workflow == 'Stable Release Pipeline')
       run: python3 -m scripts.release.coordinator_lite verify-worker
