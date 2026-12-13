@@ -147,9 +147,10 @@ def check_draft(release_id,tag,digest,allow_published=False):
     attestation.require_production_signing(value)
     from scripts.upstream.patchsets import require_selection
     from scripts.upstream.patchset_version import current
-    if value.get('nightly_proof'):
-        from scripts.release.compat_proof import verify_record
-        verify_record(value['nightly_proof'],value['upstream_sha'],value['upstream_version'],value['custom_repository_sha'])
+    from scripts.release.compat_proof import recorded_proof, verify_record
+    token = recorded_proof(value)
+    if token:
+        verify_record(token,value['upstream_sha'],value['upstream_version'],value['custom_repository_sha'])
         require_selection(value['upstream_version'],value['patchset'],channel='nightly',source_sha=value['upstream_sha'])
     else:
         require_selection(value['upstream_version'],value['patchset'],channel='stable',source_sha=value['upstream_sha'])

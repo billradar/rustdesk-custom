@@ -199,7 +199,7 @@ def write(directory, channel, entries, info, report):
         from scripts.release.compat_proof import dispatch_proof
         token = dispatch_proof(value['upstream_sha'])
         if token:
-            value['nightly_proof'] = token
+            value['proof'] = token
     value['build_identity']=build_identity(value)
     validate(value)
     directory = Path(directory)
