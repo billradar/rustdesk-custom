@@ -1,7 +1,7 @@
 {
   "id": "v4",
   "status": "candidate_only",
-  "revision": 2,
+  "revision": 3,
   "baseline": {
     "upstream_sha": "9724512429b053be04cdb843345e99ddcccdb80e",
     "upstream_version": "1.5.3",
@@ -17,7 +17,7 @@
     }
   },
   "hashes": {
-    "common": "7cd6ac399f1c3e5b68bedd730c7b0dd541d5bfa10b0fe549cf0ae95b6fd81eea",
+    "common": "f42e225436234c65f6b5211c2ec08dd0f99a0ad0f126a5b5422523eee36336d2",
     "sos": "076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813"
   },
   "variants": {
@@ -114,6 +114,39 @@
         ],
         "compatibility": "Exact-context hunk checks on the three touched files passed at four upstream SHAs. Current target: RustDesk 1.5.4 7c980dfa24fedfc700df196adfe2d6db1912a7d8, hbb_common 4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae.",
         "limitations": "Hosted full patch application, native build, packaging, runtime sessions and signing remain unverified. v4.1 fixture and recipe approvals remain historical evidence and must not qualify v4.2.",
+        "review_status": "reviewed"
+      },
+      {
+        "revision": 3,
+        "kind": "content-change",
+        "base_sha": "a3f2ea35e5f4c7a1d0c93142682cbe160c67c5f9",
+        "before": {
+          "common": "7cd6ac399f1c3e5b68bedd730c7b0dd541d5bfa10b0fe549cf0ae95b6fd81eea",
+          "sos": "076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813"
+        },
+        "after": {
+          "common": "f42e225436234c65f6b5211c2ec08dd0f99a0ad0f126a5b5422523eee36336d2",
+          "sos": "076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813"
+        },
+        "scopes": [
+          "common"
+        ],
+        "categories": {
+          "Added": [],
+          "Changed": [],
+          "Fixed": [
+            "Retain upstream decoder destruction and heap trimming inside the diagnostic context."
+          ],
+          "Removed": [],
+          "Security": [],
+          "Compatibility": []
+        },
+        "reason": "Keep the video diagnostic scope open through decoder cleanup.",
+        "references": [
+          "db5427d8a385a34f9e7b912b97f57a4eb4c063a4"
+        ],
+        "compatibility": "Nightly decoder with explicit handler drop and GNU/Linux heap trimming.",
+        "limitations": "Older decoder implementations use the Stable snapshot on main.",
         "review_status": "reviewed"
       }
     ],

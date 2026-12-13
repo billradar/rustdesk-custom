@@ -21,6 +21,42 @@ Content revisions are independent of RustDesk versions. Legacy release allocatio
 
 ## Revision history
 
+### v4.3 — content-change
+
+Scope: common
+
+Reason: Keep the video diagnostic scope open through decoder cleanup.
+
+#### Added
+
+
+#### Changed
+
+
+#### Fixed
+
+- Retain upstream decoder destruction and heap trimming inside the diagnostic context.
+
+#### Removed
+
+
+#### Security
+
+
+#### Compatibility
+
+
+References: db5427d8a385a34f9e7b912b97f57a4eb4c063a4
+
+Upstream compatibility: Nightly decoder with explicit handler drop and GNU/Linux heap trimming.
+
+Known limitations: Older decoder implementations use the Stable snapshot on main.
+
+Allocation base: `a3f2ea35e5f4c7a1d0c93142682cbe160c67c5f9`
+
+- common: `7cd6ac399f1c3e5b68bedd730c7b0dd541d5bfa10b0fe549cf0ae95b6fd81eea` → `f42e225436234c65f6b5211c2ec08dd0f99a0ad0f126a5b5422523eee36336d2`
+- sos: `076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813` → `076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813`
+
 ### v4.2 — content-change
 
 Scope: common

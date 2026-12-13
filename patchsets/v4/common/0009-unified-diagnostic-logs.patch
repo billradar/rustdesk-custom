@@ -3559,15 +3559,15 @@ diff --git a/src/client.rs b/src/client.rs
          #[cfg(windows)]
          sync_cpu_usage();
          get_hwcodec_config();
-@@ -4139,6 +4182,7 @@
-             }
-         }
-         log::info!("Video decoder loop exits");
+@@ -4151,6 +4194,7 @@
+         drop(video_handler);
+         #[cfg(all(target_os = "linux", target_env = "gnu"))]
+         crate::platform::linux::trim_heap_after_decoder_exit();
 +    })
      });
  }
  
-@@ -4146,29 +4190,36 @@
+@@ -4151,29 +4195,36 @@
  /// Return a audio [`MediaSender`]
  pub fn start_audio_thread() -> MediaSender {
      let (audio_sender, audio_receiver) = mpsc::channel::<MediaData>();
@@ -3625,7 +3625,7 @@ diff --git a/src/client.rs b/src/client.rs
      });
      audio_sender
  }
-@@ -4577,12 +4628,7 @@
+@@ -4582,12 +4633,7 @@
          };
          (lc.id.clone(), uuid)
      };
@@ -3639,7 +3639,7 @@ diff --git a/src/client.rs b/src/client.rs
      {
          return false;
      }
-@@ -4595,7 +4641,10 @@
+@@ -4600,7 +4646,10 @@
      lc.id == id && current_uuid.as_ref() == Some(&uuid)
  }
  
@@ -3651,7 +3651,7 @@ diff --git a/src/client.rs b/src/client.rs
  async fn is_switch_sides_back(_conn_type: ConnType, _interface: &impl Interface) -> bool {
      false
  }
-@@ -4629,9 +4678,7 @@
+@@ -4634,9 +4683,7 @@
              returned_id,
              returned_action,
              Some(true),
@@ -3662,7 +3662,7 @@ diff --git a/src/client.rs b/src/client.rs
          _ => false,
      }
  }
-@@ -4685,9 +4732,7 @@
+@@ -4690,9 +4737,7 @@
          if config::is_incoming_only() {
              interface.msgbox("error", "Connection Error", "Incoming only mode", "");
              let mut misc = Misc::new();
@@ -3673,7 +3673,7 @@ diff --git a/src/client.rs b/src/client.rs
              let mut msg = Message::new();
              msg.set_misc(misc);
              allow_err!(peer.send(&msg).await);
-@@ -5001,7 +5046,12 @@
+@@ -5006,7 +5051,12 @@
              log::info!("Restart remote device, suppress connection error: {err}");
              // Flutter treats this as a reconnect control event. The text is kept
              // for legacy UI and existing translation reuse.
