@@ -151,17 +151,13 @@ def recovery_card(report, maximum, current_attempt=None):
         return ''
     faults = [j for j in report.get('jobs',[]) if j.get('reason') not in ('PASS','SKIPPED')]
     decision = report.get('recovery')
-    intervention = ('YES' if decision == 'MANUAL_REVIEW' or any(not j.get('retry_eligible') for j in faults)
-                    else 'PENDING' if decision in ('REQUESTING','REQUESTED') else 'NOT RUN' if decision == 'SKIPPED_STALE_EVENT' else 'NO' if not faults else 'YES')
-    output = card('🔁 Automatic recovery',[
-        ('Decision',decision),('Current attempt',current_attempt or report.get('attempt') or report.get('current_attempt')),
-        ('Decision attempt',report.get('attempt') or report.get('event_attempt')),
-        ('Maximum run attempts',maximum),('Maximum additional retries',maximum-1 if isinstance(maximum,int) and maximum>0 else None),
-        ('Selected job',report.get('retry_job_id')),('Human intervention',intervention)])
+    output = card('BRF reliability observation',[
+        ('Observation', decision), ('Current attempt',current_attempt or report.get('attempt') or report.get('current_attempt')),
+        ('Job replay','DISABLED'), ('Recovery','Fresh Run only, subject to router or manual admission'),
+        ('Human intervention','YES' if faults else 'NO')])
     if faults:
-        output += table(('Fault job','Category','Recovery selection'),[
-            (j.get('name') or j.get('id'),j.get('reason'),
-             decision if j.get('id') == report.get('retry_job_id') else 'MANUAL REVIEW' if not j.get('retry_eligible') or decision=='MANUAL_REVIEW' else 'NOT SELECTED') for j in faults])
+        output += table(('Fault job','Category','First failed step'),[
+            (j.get('name') or j.get('id'),j.get('reason'),j.get('failed_step') or 'Not recorded') for j in faults])
         if str(report.get('workflow','')).split('@')[0] == '.github/workflows/nightly.yml':
             output += table(('Nightly job','Step number','First failed step'), [
                 (j.get('name'), j.get('failed_step_number'), j.get('failed_step') or 'No failed step reported')
