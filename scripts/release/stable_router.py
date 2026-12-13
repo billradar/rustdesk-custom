@@ -79,6 +79,38 @@ def _historical_patchset(version):
     return selected
 
 
+def failed_before_lock(row):
+    """Ignore only proven first-attempt Source resolver failures, never builds."""
+    rid = row.get('id')
+    if (type(rid) is not int or rid < 1 or row.get('run_attempt') != 1
+            or row.get('path') != '.github/workflows/tag.yml'
+            or row.get('head_branch') != 'main' or row.get('event') != 'workflow_dispatch'
+            or row.get('status') != 'completed' or row.get('conclusion') != 'failure'
+            or not re.fullmatch(r'[0-9a-f]{40}', str(row.get('head_sha', '')))
+            or not all((row.get(k) or {}).get('full_name') == REPOSITORY
+                       for k in ('repository','head_repository'))):
+        return False
+    jobs = api(f'repos/{REPOSITORY}/actions/runs/{rid}/attempts/1/jobs?per_page=100')
+    rows = jobs['jobs']
+    if (not rows or jobs.get('total_count') != len(rows) or len(rows) >= 100
+            or any(j.get('run_id') != rid or j.get('run_attempt') != 1
+                   or j.get('head_sha') != row['head_sha'] or j.get('status') != 'completed'
+                   for j in rows)):
+        return False
+    sources = [j for j in rows if j['name'] == '01 · Source']
+    if (len(sources) != 1 or sources[0]['conclusion'] != 'failure'
+            or any(j['conclusion'] != 'skipped' for j in rows if j is not sources[0])):
+        return False
+    steps = sources[0]['steps']
+    resolver = [s for s in steps if s['name'].startswith(
+        'Run python3 scripts/release/channel.py resolve --channel ')]
+    locks = [s for s in steps if s['name'] == 'Automatically freeze Stable build identity']
+    return (len(resolver) == len(locks) == 1
+            and resolver[0]['conclusion'] == 'failure'
+            and locks[0]['conclusion'] == 'skipped'
+            and resolver[0]['number'] < locks[0]['number'])
+
+
 def recorded_identity(row):
     """Recover automatically computed identity from the run's latest lock attempt."""
     run_id = str(row.get('id', ''))
@@ -94,6 +126,9 @@ def recorded_identity(row):
             if match:
                 candidates.append((int(match.group(1)), path))
         if result.returncode != 0 or not candidates:
+            if not candidates and failed_before_lock(row):
+                print('Ignoring verified pre-lock Source failure:', run_id)
+                return None
             raise ValueError('Stable build lock unavailable; manual review required')
         data = json.loads(max(candidates)[1].read_text())
     from scripts.release.stable_lock import SCHEMA
