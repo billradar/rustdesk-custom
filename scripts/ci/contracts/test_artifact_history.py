@@ -30,47 +30,26 @@ class HistoryTests(unittest.TestCase):
             return dict(workflow_runs=[dict(id=n, created_at=f'2026-12-0{n}T00:00:00Z')])
         self.assertEqual(history.discover(get, 2), [3,2])
 
-    def test_extract_only_reports_and_reject_unsafe_or_incomplete(self):
-        checksum = b'a'*64 + b'  packages/example.exe\n'
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp)/'old.zip'
-            p.write_bytes(bundle({'aggregate.json': b'{"result":"PASS"}',
-                                  'SHA256SUMS': checksum, 'assets/example.exe': b'MZ'}))
-            self.assertEqual(set(history.metadata('platform-aggregate-42-attempt-1', p)),
-                             {'aggregate.json','SHA256SUMS'})
-            for files in ({'aggregate.json': b'{}'}, {'aggregate.json': b'[]','SHA256SUMS':checksum},
-                          {'aggregate.json':b'{}','SHA256SUMS':checksum,'../bad':b'bad'}):
-                p.write_bytes(bundle(files))
-                with self.assertRaises(ValueError):
-                    history.metadata('platform-aggregate-42-attempt-1', p)
-
-    def test_preview_then_migrate_never_removes(self):
-        f = Fixture()
-        def download(artifact, dest):
-            dest.write_bytes(bundle({'aggregate.json': b'{"result":"PASS"}',
-                                     'SHA256SUMS': b'a'*64+b'  packages/example.exe\n',
-                                     'assets/example.exe':b'MZ'}))
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            preview = history.prepare([42],root/'preview',get=f.get,
-                                      download=lambda *a: self.fail('preview downloaded an archive'))
-            self.assertEqual(len(preview['runs']),1)
-            plan = history.prepare([42],root/'migrate',migrate=True,get=f.get,download=download)
-            self.assertFalse(plan['failures'])
-            entry = next(e for e in plan['runs'][0]['artifacts'] if e['decision']=='HOLD_LEGACY_MIXED')
-            self.assertEqual(len(entry['migration']),2)
-            for relative,digest in entry['migration'].items():
-                self.assertEqual(history.sha((root/'migrate'/relative).read_bytes()),digest)
-            self.assertFalse(list((root/'migrate').rglob('*.exe')))
-            self.assertEqual(f.removed,[])
-
-    def test_failed_migration_remains_hold(self):
+    def test_preview_only_and_classification(self):
         f = Fixture()
         with tempfile.TemporaryDirectory() as tmp:
-            def broken(artifact,destination):
-                raise ValueError('ARCHIVE_DIGEST_MISMATCH')
-            plan=history.prepare([42],Path(tmp)/'plan',migrate=True,get=f.get,download=broken)
-            entry=next(e for e in plan['runs'][0]['artifacts'] if e['decision']=='HOLD_LEGACY_MIXED')
-            self.assertNotIn('migration',entry)
-            self.assertIn('migration_error',entry)
-            self.assertEqual(f.removed,[])
+            root = Path(tmp)/'preview'
+            plan = history.prepare([42], root, get=f.get)
+            self.assertEqual(len(plan['runs']), 1)
+            self.assertEqual(plan['schema'], 'acf-history-plan-v2')
+            entries = {e['identity'][1]: e['decision'] for e in plan['runs'][0]['artifacts']}
+            self.assertEqual(entries['platform-aggregate-42-attempt-1'], 'DELETE_TRANSIENT')
+            self.assertEqual(entries['stable-build-lock-42-1'], 'KEEP_METADATA')
+            self.assertEqual(entries['unknown-future-artifact'], 'HOLD_UNKNOWN')
+            self.assertEqual(list(root.iterdir()), [root/'plan.json'])
+            self.assertEqual(f.removed, [])
+
+    def test_report_only_legacy_names_are_preserved(self):
+        cfg = history.acf.policy()
+        run = Fixture().run
+        self.assertEqual(history.acf.classify('channel-validation-42',42,cfg,run), 'DELETE_TRANSIENT')
+        nightly = dict(run,path='.github/workflows/nightly.yml')
+        self.assertEqual(history.acf.classify('channel-validation-42',42,cfg,nightly), 'KEEP_METADATA')
+        self.assertEqual(history.acf.classify('nightly-qualification-42-attempt-1',42,cfg,nightly), 'HOLD_UNKNOWN')
+        nightly['display_title'] = 'Nightly latest / draft / android-signing=true'
+        self.assertEqual(history.acf.classify('nightly-qualification-42-attempt-1',42,cfg,nightly), 'DELETE_TRANSIENT')
