@@ -123,3 +123,19 @@ CIF branch advice independently checks the latest branch run, live PR head/base/
 ### BFP Intel macOS runtime reuse (CI-only candidate)
 
 Run 48917573505 showed Homebrew compiling LLVM 23 and its dependency chain on native macOS Intel; the Python link step also collided with the hosted interpreter. The exact RustDesk 1.5.5 formal CI candidate `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf` now preflights preinstalled `llvm@20` (native architecture, executable and libclang initialization), uses explicit bindgen paths without globally replacing Apple Clang, and installs `create-dmg` 1.3.0 privately from its SHA256-pinned archive. Existing pkg-config and Xcode are required. The shared adapter still checks the official source signature and rejects changes to the specific runtime step. No Homebrew install/upgrade or LLVM source fallback occurs on this reviewed path; missing tools fail closed. NASM, Rust, Flutter, vcpkg, independent sources and package gates remain unchanged. ARM64, nonformal and production/CD paths are unchanged. This is not release approval; require hosted Intel Standard and SOS DMG/package evidence before considering broader reuse. The shell utility is installed per worker invocation; there is no new cross-run toolchain cache.
+
+### Post-run observations (#293)
+
+The CI dashboard includes observation.json when API data is available. With
+authenticated read-only gh access, compare completed runs using
+`python3 -m scripts.ci.run_audit RUN_ID [RUN_ID ...] --output observations.json`.
+Record hosted L2 and FULL separately. Check the planned scope before interpreting
+the 15 fixture slots. Report names can survive retries. Missing names can also
+mean expired or unavailable inventory. Verify report contents, SHA, receipt
+and gate independently. Route labels are hints derived from workflow titles.
+
+Collect manual DRF, Stable Formal, Nightly Formal, ordinary Stable (#315) and
+ordinary Nightly dry-run independently. Ordinary CD needs its own release
+completion evidence. Record BRF recovery, cancellation, parent resumption,
+Nightly proof, Stable fallback and negative signing/publication tests separately.
+An observation never grants admission or closes an acceptance item.
