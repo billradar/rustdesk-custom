@@ -311,7 +311,7 @@ with patch('subprocess.run',side_effect=fake_gh):
         self.assertTrue((workspace/'.work/build-reliability/dashboard-evidence.json').is_file())
         output=self.path.read_text()
         self.assertIn('Run overview',output)
-        self.assertIn('Automatic recovery',output)
+        self.assertIn('BRF reliability observation',output)
         self.assertEqual(output.count('rustdesk-summary:dashboard:begin'),1)
 
     def test_only_new_presentation_job_is_advisory(self):
