@@ -34,7 +34,13 @@
     "flutter-",
     "generation-compatibility-",
     "source-sbom-",
-    "acf-cleanup-receipt-"
+    "acf-cleanup-receipt-",
+    "build-reliability-",
+    "brf-cif-recovery-",
+    "brf-drf-recovery-",
+    "ci-dashboard-",
+    "acf-history-plan-",
+    "acf-history-cleanup-receipts-"
   ],
   "legacy_mixed_patterns": [
     "(?:platform-aggregate|nightly-qualification)-{run}-attempt-[1-9][0-9]*",
