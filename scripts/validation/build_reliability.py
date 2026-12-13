@@ -83,7 +83,9 @@ def classify(job, annotations, log):
 
 def report_job(job, reason):
     executed = bool(job.get('steps'))
-    return dict(id=job['id'], name=job['name'], conclusion=job.get('conclusion'),
+    failed = next((step for step in job.get('steps') or []
+                   if step.get('conclusion') in ('failure','timed_out')), {})
+    return dict(failed_step=failed.get('name'), failed_step_number=failed.get('number'), id=job['id'], name=job['name'], conclusion=job.get('conclusion'),
                 runner_labels=job.get('labels', []), runner_name=job.get('runner_name', ''),
                 created_at=job.get('created_at'), started_at=job.get('started_at'),
                 completed_at=job.get('completed_at'), executed_steps=executed,
@@ -104,7 +106,8 @@ def verify_run(run, repo):
         raise ValueError('Untrusted build recovery context')
     # Publication mode must always be explicitly handled by a human.
     title = run.get('display_title', '')
-    return bool(re.search(r' / (?:dry-run|draft) / wayland=(?:true|false) / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
+    policy = 'true|false|auto' if run['path'].split('@')[0] == '.github/workflows/nightly.yml' else 'true|false'
+    return bool(re.search(r' / (?:dry-run|draft)(?: / wayland=(?:' + policy + r'))? / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
 
 
 def recovery_snapshot(repo, run, jobs, candidates):

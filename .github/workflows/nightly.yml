@@ -1,10 +1,14 @@
 name: Nightly Build Pipeline
-run-name: Nightly ${{ inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / wayland=${{ inputs.include_wayland && 'true' || 'false' }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
+run-name: Nightly ${{ inputs.stable_probe && format('Stable probe {0}', inputs.expected_sha) || inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
 env:
   PYTHONPATH: .
 'on':
   workflow_dispatch:
     inputs:
+      stable_probe:
+        type: string
+        default: ''
+        description: Router-only official Stable tag for an unsigned compatibility dry-run
       main_route_plan:
         type: string
         default: ''
@@ -18,10 +22,6 @@ env:
         default: draft
         description: dry-run builds only; draft creates a private prerelease; public publication is disabled
         options: [dry-run, draft]
-      include_wayland:
-        type: boolean
-        default: true
-        description: Include legacy separate Wayland DEBs where applicable; unified Linux always includes DRM
       force_retry:
         type: boolean
         default: false
@@ -33,11 +33,11 @@ env:
       official_run_id:
         type: string
         default: ''
-        description: Immutable official upstream Nightly run selected by the router; leave empty for manual latest builds
+        description: Legacy pinned dry-run only. Leave empty for upstream HEAD
       expected_sha:
         type: string
         default: ''
-        description: Full immutable upstream commit SHA selected by the router; leave empty for manual latest builds
+        description: Router HEAD consistency check. Leave empty for manual latest builds
 permissions:
   contents: read
   actions: read
@@ -85,7 +85,8 @@ jobs:
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
     runs-on: ubuntu-22.04
     outputs:
-      dedup_skip: ${{ steps.dedup.outputs.skip }}
+      proof_digest: ${{ steps.proof.outputs.digest }}
+      dedup_skip: ${{ steps.resolve.outputs.dedup_state == 'RETIRED_PROFILE' && 'true' || steps.dedup.outputs.skip }}
       upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
       upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
       upstream_version: ${{ steps.resolve.outputs.upstream_version }}
@@ -117,20 +118,24 @@ jobs:
       run: python3 -m scripts.release.nightly_contract
     - id: resolve
       env:
+        STABLE_PROBE: ${{ inputs.stable_probe }}
         MAIN_ROUTE_PLAN: ${{ inputs.main_route_plan }}
         FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
         FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}
         ROUTER_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
         RELEASE_MODE: ${{ inputs.release_mode }}
         GH_TOKEN: ${{ github.token }}
-        INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+        MAIN_ROUTE_INPUT_WAYLAND: 'false'
         NIGHTLY_DISPLAY_LABEL: ${{ inputs.display_label || '' }}
         OFFICIAL_RUN_ID: ${{ inputs.official_run_id || '' }}
         UPSTREAM_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
       run: python3 scripts/release/nightly.py resolve
+    - id: proof
+      if: github.ref == 'refs/heads/main' && inputs.main_route_plan == ''
+      run: python3 -m scripts.release.compat_proof
     - id: drf-plan
       name: Plan ordinary Release Dry-run without build credentials
-      if: inputs.release_mode == 'dry-run'
+      if: inputs.release_mode == 'dry-run' && steps.resolve.outputs.dedup_state != 'RETIRED_PROFILE'
       env:
         DRF_EXPECTED_UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
         DRF_EXPECTED_VERSION: ${{ steps.resolve.outputs.upstream_version }}
@@ -138,17 +143,19 @@ jobs:
         DRF_EXPECTED_WAYLAND: ${{ steps.resolve.outputs.separate_wayland }}
       run: python3 -m scripts.ci.release_dryrun --channel nightly --resolved .work/nightly-discovery.json --output .work/drf-release-plan.json
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: inputs.release_mode == 'dry-run'
+      if: inputs.release_mode == 'dry-run' && steps.resolve.outputs.dedup_state != 'RETIRED_PROFILE'
       with:
         name: drf-release-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
         path: .work/drf-release-plan.json
         if-no-files-found: error
         retention-days: 14
     - id: dedup
+      if: steps.resolve.outputs.dedup_state != 'RETIRED_PROFILE'
       name: Skip an active or completed identical Nightly batch
       env:
         GH_TOKEN: ${{ github.token }}
         RELEASE_MODE: ${{ inputs.release_mode }}
+        NIGHTLY_SOURCE_KIND: ${{ steps.resolve.outputs.source_kind }}
         INCLUDE_WAYLAND: ${{ steps.resolve.outputs.separate_wayland }}
         FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
         ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
@@ -228,6 +235,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-platforms.yml
     with:
+      nightly_unified: ${{ needs.resolve.outputs.separate_wayland == 'false' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly
@@ -345,7 +353,7 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       MAIN_ROUTE_PLAN: ${{ inputs.main_route_plan }}
-      MAIN_ROUTE_INPUT_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+      MAIN_ROUTE_INPUT_WAYLAND: 'false'
       FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
       FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}
       OFFICIAL_RUN_ID: ${{ inputs.official_run_id || '' }}
@@ -526,3 +534,22 @@ jobs:
       env:
         GH_TOKEN: ${{ steps.release-app.outputs.token }}
       run: python3 scripts/release/nightly.py draft --discovery .work/discovery/nightly-discovery.json
+
+  compatibility-proof:
+    name: Compatibility ${{ needs.resolve.outputs.proof_digest }}
+    needs: [resolve, aggregate]
+    if: >-
+      !cancelled() && github.repository == 'billradar/rustdesk-custom' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      needs.resolve.result == 'success' && needs.aggregate.result == 'success' &&
+      needs.resolve.outputs.proof_digest != '' && needs.resolve.outputs.dedup_skip != 'true'
+    permissions: {}
+    runs-on: ubuntu-22.04
+    steps:
+    - name: Record successful matrix
+      env:
+        DIGEST: ${{ needs.resolve.outputs.proof_digest }}
+        SOURCE: ${{ needs.resolve.outputs.upstream_sha }}
+      run: |
+        [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+        printf '### Nightly compatibility\n\nSource %s  \nCoordinator %s  \nProof %s\n' "$SOURCE" "$GITHUB_SHA" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"

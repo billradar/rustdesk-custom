@@ -59,7 +59,8 @@ def validate(folder):
                           'variant':info['variant'],'release_eligible':False}:
                 raise ValueError('Formal Windows source evidence mismatch')
     from scripts.build import stable_dryrun_admission as admission
-    if info.get('upstream_sha')==admission.SOURCE and info.get('configuration')=='PRODUCTION':
+    from scripts.build import nightly_head
+    if info.get('upstream_sha')==admission.SOURCE and not nightly_head.active(info.get('upstream_sha')) and info.get('configuration')=='PRODUCTION':
         if not (folder/'source-manifest.json').is_file():
             raise ValueError('Stable candidate source manifest required')
         admission.validate_manifest(json.loads((folder/'source-manifest.json').read_bytes()),info)

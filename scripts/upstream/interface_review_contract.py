@@ -255,43 +255,14 @@ class ReviewContract(unittest.TestCase):
     def test_upstream_resolution_api_steps_receive_scoped_read_only_token(self):
         w=yaml.safe_load((review.ROOT/'.github/workflows/upstream-main-compatibility.yml').read_text())
         job=w['jobs']['resolve']
-        for name in ('Resolve default branch and exact HEAD', 'Validate CI channel identity'):
-            with self.subTest(step=name):
-                step=next(s for s in job['steps'] if s.get('name')==name)
-                self.assertEqual(step.get('env',{}).get('GH_TOKEN'),'${{ github.token }}')
-        self.assertEqual(job.get('permissions',w['permissions']),{'contents':'read','actions':'read'})
-        self.assertNotIn('environment',job)
-
-    def test_workflow_separates_read_only_inspection_and_writer(self):
-        w=yaml.safe_load((review.ROOT/'.github/workflows/upstream-main-compatibility.yml').read_text())
+        step=next(s for s in job['steps'] if s.get('id')=='resolve')
+        self.assertEqual(step['env']['GH_TOKEN'],'${{ github.token }}')
         self.assertEqual(w['permissions'],{'contents':'read','actions':'read'})
-        self.assertEqual(set(w['jobs']),{'resolve','compatibility','compatibility-receipt','interface-review','propose-interface-review'})
-        self.assertEqual(w['jobs']['compatibility']['with']['channel'],'ci')
-        decision=w['jobs']['compatibility-receipt']
-        self.assertEqual(set(decision['needs']),{'resolve','compatibility','interface-review'})
-        self.assertEqual(decision['permissions'],{'contents':'read','actions':'read'})
-        self.assertNotIn('secrets.',json.dumps(decision))
-        nightly=yaml.safe_load((review.ROOT/'.github/workflows/nightly.yml').read_text())
-        self.assertNotIn('interface_review.py',json.dumps(nightly))
-        self.assertNotIn('interface-review',nightly['jobs'])
-        self.assertNotIn('propose-interface-review',nightly['jobs'])
-        read=w['jobs']['interface-review'];writer=w['jobs']['propose-interface-review']
-        self.assertEqual(read['needs'],'resolve')
-        self.assertEqual(read['if'],"needs.resolve.result == 'success'")
-        self.assertEqual(read['env']['UPSTREAM_SHA'],'${{ needs.resolve.outputs.upstream_sha }}')
-        self.assertIn('--channel ci',next(s['run'] for s in read['steps'] if s.get('id')=='review'))
-        self.assertNotIn('permissions',read)
-        self.assertEqual(writer['permissions'],{'contents':'write','pull-requests':'write','actions':'read'})
-        self.assertIn("github.ref == 'refs/heads/main'",writer['if'])
-        self.assertIn("github.event_name == 'workflow_dispatch'",writer['if'])
-        self.assertIn("github.event_name == 'schedule'",writer['if'])
-        self.assertIn("format('{0}/.github/workflows/upstream-main-compatibility.yml@refs/heads/main', github.repository)",writer['if'])
-        self.assertIn("needs.interface-review.result == 'success'",writer['if'])
-        self.assertEqual(writer['needs'],'interface-review')
-        self.assertNotIn('continue-on-error',json.dumps(read)+json.dumps(writer))
-        self.assertNotIn('secrets.',json.dumps(read))
-        self.assertNotIn('environment',writer)
-        self.assertFalse(any('collect' in x.get('run','') or 'prepare.sh' in x.get('run','') for x in writer['steps']))
+        self.assertNotIn('environment',job)
+        self.assertNotIn('permissions',w['jobs']['history'])
+        self.assertNotIn('secrets.',json.dumps(w['jobs']['history']))
+        self.assertNotIn('propose-interface-review',w['jobs'])
+        self.assertNotIn('pull-requests',json.dumps(w['jobs']))
 
 
 if __name__=='__main__':unittest.main()

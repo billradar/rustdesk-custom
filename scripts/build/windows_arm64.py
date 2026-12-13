@@ -4,6 +4,7 @@ import argparse, hashlib, json, os, shutil, struct, subprocess, sys
 from pathlib import Path
 import yaml
 from scripts.build.build_adapter import check as baseline
+from scripts.build import nightly_head
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = '.github/patches/apply_flutter_3.44_source_patches.sh'
 BRIDGE_FILES = ['src/bridge_generated.rs', 'src/bridge_generated.io.rs',
@@ -27,7 +28,7 @@ LOCKED_TRANSFORMS = TRANSFORMS + [
 
 def transform_inputs(source_sha):
     """Exact-source inventory, independent of production recipe approval."""
-    return list(LOCKED_TRANSFORMS if source_sha in LOCKED_TRANSFORM_SOURCES else TRANSFORMS)
+    return list(LOCKED_TRANSFORMS if source_sha in LOCKED_TRANSFORM_SOURCES or nightly_head.active(source_sha) else TRANSFORMS)
 
 
 def source_sha(tree):
@@ -67,6 +68,8 @@ def inspect(tree, *, channel='stable'):
     p.update(runner=row.get('os') or row.get('on') or row.get(True), target=row['target'], triplet=row['vcpkg-triplet'],
              flutter=str(workflow['env']['FLUTTER_WINDOWS_ARM_VERSION']), bridge_flutter=str(b['flutter-version']),
              patch_sha256=sha(tree/PATCH), architecture='aarch64')
+    if channel == os.environ.get('BUILD_CHANNEL') and nightly_head.active():
+        p['runner'] = 'windows-11-arm'
     identity = {k:p[k] for k in ('signature','runner','target','triplet','flutter','bridge_flutter','patch_sha256')}
     return p, identity
 
@@ -80,12 +83,12 @@ def check(tree):
     elif p.get('nightly_dry_run_admitted'):
         from scripts.build import nightly_admission
         nightly_admission.windows_identity(identity,source_sha(tree))
-    elif identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
+    elif not nightly_head.active() and identity not in approved: raise ValueError('Unreviewed Windows ARM64/Flutter 3.44 recipe')
     if p['runner']!='windows-11-arm' or p['target']!='aarch64-pc-windows-msvc' or p['triplet']!='arm64-windows-static':
         raise ValueError('Native Windows ARM64 recipe required')
     # Legacy approved recipes can be reconstructed in a non-Git scratch tree.
     # Only the new helper identity requires an actual exact-source checkout.
-    if p['patch_sha256'] == LOCKED_HELPER_SHA256:
+    if not nightly_head.active() and p['patch_sha256'] == LOCKED_HELPER_SHA256:
         locked_inputs(tree, CI_STABLE_SOURCE if p.get('stable_dry_run_admitted') else LOCKED_SOURCE)
     return p
 
@@ -181,7 +184,8 @@ def validate_receipt(folder, info):
         raise ValueError('ARM package/source receipt mismatch')
     identity={k:r['profile'][k] for k in ('signature','runner','target','triplet','flutter','bridge_flutter','patch_sha256')}
     approved=json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
-    if info['upstream_sha']==CI_STABLE_SOURCE:
+    from scripts.build import nightly_head
+    if info['upstream_sha']==CI_STABLE_SOURCE and not nightly_head.active(info['upstream_sha']):
         from scripts.build import stable_dryrun_admission
         stable_dryrun_admission.validate_manifest(m,info)
         stable_dryrun_admission.windows_identity(identity,info['upstream_sha'])
@@ -193,6 +197,11 @@ def validate_receipt(folder, info):
         nightly_admission.windows_identity(identity,info['upstream_sha'])
         if r['profile'].get('nightly_dry_run_admitted') is not True or r['profile'].get('release_eligible') is not False:
             raise ValueError('Locked Windows package lacks dry-run admission')
+    elif nightly_head.active(info['upstream_sha']):
+        if (info.get('channel') != os.environ['BUILD_CHANNEL'] or r['profile'].get('nightly_head') is not True
+                or identity['patch_sha256'] != m['files'].get(PATCH)
+                or identity['signature'] != m['build_adapter_signature']):
+            raise ValueError('Nightly ARM bridge source mismatch')
     elif identity not in approved: raise ValueError('Unreviewed packaged ARM recipe')
     for k,v in {'upstream_sha':info['upstream_sha'],'custom_sha':info['custom_repository_sha'],
                 'workflow_run':str(info['workflow_run']),'flutter':r['profile']['bridge_flutter'],

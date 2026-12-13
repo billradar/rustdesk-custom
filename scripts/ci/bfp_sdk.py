@@ -14,7 +14,6 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
-import sys
 import time
 from urllib.request import urlopen
 
@@ -154,13 +153,8 @@ def execute(env, target, mode, prefix):
     sdk.mkdir(exist_ok=False)
     # Only archives matching the official digest may be extracted. The clean
     # extraction is private to this worker; SDK patches never reach the cache.
-    if archive.suffix != '.zip':
-        command=['tar','-xf',str(archive),'-C',str(sdk)]
-    elif host == 'Windows':
-        # Git Bash's unzip is not on the native Python worker's PATH.
-        command=[sys.executable,'-I','-m','zipfile','-e',str(archive),str(sdk)]
-    else:
-        command=['unzip','-q',str(archive),'-d',str(sdk)]
+    unzip=env.get('RUSTDESK_UNZIP','unzip') if host=='Windows' else 'unzip'
+    command=[unzip,'-q',str(archive),'-d',str(sdk)] if archive.suffix=='.zip' else ['tar','-xf',str(archive),'-C',str(sdk)]
     subprocess.run(command,check=True,timeout=900)
     flutter=sdk/'flutter';require((flutter/'bin/flutter').is_file(),'SDK extraction incomplete')
     pub=Path(env['PUB_CACHE']) if env.get('PUB_CACHE') else (Path(env['LOCALAPPDATA'])/'Pub/Cache' if host=='Windows' else Path.home()/'.pub-cache')

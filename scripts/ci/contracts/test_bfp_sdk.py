@@ -1,4 +1,5 @@
 """Official archive lookup, verified cache reads, and untouched fallback path."""
+import shutil
 import hashlib
 import io
 import json
@@ -20,9 +21,9 @@ class SDKTests(unittest.TestCase):
         manifest=dict(base_url=sdk.ORIGIN.rstrip('/'),releases=[row])
         return manifest,row
 
-    def test_windows_extracts_verified_sdk_without_unzip(self):
+    def test_windows_extracts_verified_sdk_with_explicit_unzip(self):
         with tempfile.TemporaryDirectory() as tmp:
-            env=dict(RUNNER_TEMP=tmp, BFP_FLUTTER_VERSION='3.24.5', LOCALAPPDATA=tmp,
+            env=dict(RUSTDESK_UNZIP=shutil.which('unzip'), RUNNER_TEMP=tmp, BFP_FLUTTER_VERSION='3.24.5', LOCALAPPDATA=tmp,
                      GITHUB_ENV=str(Path(tmp)/'env'), GITHUB_PATH=str(Path(tmp)/'path'))
             root=sdk.workspace(env)
             (root/'downloads').mkdir(parents=True)
