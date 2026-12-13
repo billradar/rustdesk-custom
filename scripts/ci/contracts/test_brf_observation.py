@@ -8,6 +8,18 @@ from scripts.ci.worker_labels import CI, worker_names
 from scripts.ci.planner import ROOT, enabled_targets
 from scripts.ci.workflow import canonical_matrix
 
+class ReadOnlyObserver(unittest.TestCase):
+    def test_retired_modules_and_no_actions_mutation(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/build-reliability.yml').read_text())
+        self.assertEqual(workflow['permissions'], {'contents': 'read', 'actions': 'read'})
+        self.assertEqual(set(workflow['jobs']), {'observe', 'ci-dashboard', 'drf-observe'})
+        for job in workflow['jobs'].values():
+            self.assertEqual(job['permissions']['actions'], 'read')
+            self.assertFalse(job['steps'][0]['with']['persist-credentials'])
+        for name in ('scripts/ci/brf_recovery.py','scripts/ci/cd_recovery.py',
+                     'scripts/validation/retry_outcomes.py'):
+            self.assertFalse((ROOT / name).exists())
+
 class DagLabels(unittest.TestCase):
     def test_worker_labels_match_observer(self):
         def jobs(file):
