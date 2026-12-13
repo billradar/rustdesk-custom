@@ -232,7 +232,7 @@ class StableProof(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             event = Path(tmp) / 'event.json'
             event.write_text(json.dumps(dict(inputs=dict(release_mode='draft',
-                                                         upstream_ref='', nightly_proof=''))))
+                                                         upstream_ref='', compatibility_proof=''))))
             env = dict(GITHUB_REPOSITORY=proof.REPO, GITHUB_SHA=BASE,
                        GITHUB_REF='refs/heads/main', GITHUB_EVENT_NAME='workflow_dispatch',
                        GITHUB_WORKFLOW_REF=proof.REPO+'/'+proof.PATH+'@refs/heads/main',
@@ -274,7 +274,56 @@ class StableProof(unittest.TestCase):
         job = workflow['jobs']['manual-admission']
         self.assertEqual(job['permissions'], dict(contents='read', actions='write'))
         self.assertIn("github.ref == 'refs/heads/main'", job['if'])
-        self.assertIn("inputs.nightly_proof == ''", job['if'])
-        self.assertIn("inputs.nightly_proof != ''", workflow['jobs']['resolve']['if'])
+        self.assertIn("inputs.compatibility_proof == ''", job['if'])
+        self.assertIn("inputs.compatibility_proof != ''", workflow['jobs']['resolve']['if'])
         self.assertIn(' / admission-only', workflow['run-name'])
         self.assertNotIn('secrets.', str(job))
+
+
+    def test_nightly_draft_is_eligible_but_stable_draft_is_not(self):
+        draft = dict(self.run_data, path=proof.NIGHTLY,
+                     display_title='Nightly latest / draft / android-signing=false')
+        self.assertTrue(proof.is_eligible(draft))
+        self.assertFalse(proof.is_eligible(dict(draft, path=proof.PATH)))
+        self.assertFalse(proof.is_eligible(dict(draft, display_title=draft['display_title']+' / admission-only')))
+
+    def test_nightly_draft_same_source_not_same_custom_revision(self):
+        from scripts.release import attestation
+        run = dict(self.run_data, path=proof.NIGHTLY, head_branch='main',
+                   display_title='Nightly latest / draft / android-signing=false')
+        assets = [dict(os=t['platform'], arch=t['arch'], variant=t['variant'],
+                       flavor='ordinary') for t in proof.planned_targets('stable', False)]
+        value = dict(channel='nightly', upstream_sha=SHA, upstream_version='1.5.5',
+                     build_run=str(run['id']), custom_repository_sha=BASE,
+                     android_signing_enabled=False, android_production_signed=False,
+                     assets=assets)
+        with patch.object(attestation, 'validate', side_effect=lambda v: v):
+            self.assertEqual(proof.validate_nightly_draft(run, value, SHA, '1.5.5'), value)
+            with self.assertRaisesRegex(ValueError, 'SOURCE_OR_RUN_MISMATCH'):
+                proof.validate_nightly_draft(run, value, '0'*40, '1.5.5')
+            with self.assertRaisesRegex(ValueError, 'SOURCE_OR_RUN_MISMATCH'):
+                proof.validate_nightly_draft(dict(run, head_sha='e'*40), value, SHA, '1.5.5')
+            assets.pop()
+            with self.assertRaisesRegex(ValueError, 'INCOMPLETE_NIGHTLY_DRAFT_MATRIX'):
+                proof.validate_nightly_draft(run, value, SHA, '1.5.5')
+
+    def test_nightly_draft_discovered_and_rechecked(self):
+        run = dict(self.run_data, path=proof.NIGHTLY, head_branch='main',
+                   display_title='Nightly latest / draft / android-signing=false',
+                   event='workflow_dispatch', status='completed', conclusion='success',
+                   repository=dict(full_name=proof.REPO), head_repository=dict(full_name=proof.REPO))
+        with patch.dict(os.environ, GITHUB_SHA='d'*40), patch.object(
+                proof, 'api', return_value=dict(workflow_runs=[run])), patch.object(
+                proof, 'verify') as verify:
+            self.assertEqual(proof.find(dict(upstream_sha=SHA, version='1.5.5')), TOKEN)
+            verify.assert_called_once_with(run, SHA, '1.5.5', 'd'*40)
+        with patch.object(compat_proof, 'api', return_value=run), patch.object(
+                proof, 'verify') as verify:
+            compat_proof.verify_record(TOKEN, SHA, '1.5.5', 'd'*40)
+            verify.assert_called_once_with(run, SHA, '1.5.5', 'd'*40)
+
+    def test_proof_legacy_field_and_conflicting_selectors(self):
+        self.assertEqual(compat_proof.recorded_proof(dict(compatibility_proof=TOKEN)), TOKEN)
+        self.assertEqual(compat_proof.recorded_proof(dict(nightly_proof=TOKEN)), TOKEN)
+        with self.assertRaisesRegex(ValueError, 'Conflicting'):
+            compat_proof.recorded_proof(dict(compatibility_proof=TOKEN, nightly_proof='different'))
