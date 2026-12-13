@@ -139,3 +139,37 @@ ordinary Nightly dry-run independently. Ordinary CD needs its own release
 completion evidence. Record BRF recovery, cancellation, parent resumption,
 Nightly proof, Stable fallback and negative signing/publication tests separately.
 An observation never grants admission or closes an acceptance item.
+
+### BFP observations (#314)
+
+The timing section maps each target to job IDs. Empty or multiple IDs need
+review. Each paired worker contributes once. Only the latest execution per
+job name survives, grouped by its own attempt. Positive completed intervals
+give observed concurrency, span and worker seconds, excluding incomplete
+timings. These are neither billing totals nor DAG critical paths. Creation
+to start includes possible dependency and scheduling delays. Steps at least
+600 seconds are ranked for log review. Missing timings stay null.
+
+#### Partial Formal baseline, reviewed 2026-12-13
+
+Approximate first-to-last available log timestamps in seconds. These samples
+lack verified attempt and cache state. Do not compare them as cold/warm trials.
+
+| Run and job | Worker | Log span (s) |
+| --- | --- | ---: |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235750) | windows · aarch64 · standard | 1991 |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235752) | windows · aarch64 · sos | 2091 |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235817) | macos · aarch64 · sos | 2266 |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235835) | android · aarch64 · standard | 1407 |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235852) | macos · x86_64 · standard | 2197 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290612) | windows · aarch64 · standard | 2002 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290677) | windows · aarch64 · sos | 1999 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290680) | android · armv7 · standard | 1322 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290709) | android · aarch64 · standard | 3129 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290717) | macos · aarch64 · standard | 2113 |
+
+Android aarch64 varies by 1,722 seconds. Inspect dependency downloads, 429
+responses and Gradle compilation before attributing the gap. Intel Standard
+alone cannot establish both DMGs or gate success. Still needed are #1245
+final timings, comparable source and recipe IDs, Windows ABI and cache logs,
+Linux pilot controls, billing and rollback trials. Production remains out of scope.

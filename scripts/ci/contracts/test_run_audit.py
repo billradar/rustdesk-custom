@@ -32,3 +32,22 @@ class Audit(unittest.TestCase):
         for count in (0, 1, 2):
             result = audit(run, [], [artifact]*count + [dict(artifact, expired=True)])
             self.assertEqual(key in result['missing_or_duplicate'], count != 1)
+
+    def test_pair_and_retry(self):
+        run = dict(path='ci.yml', id=9, run_attempt=2, head_sha='d'*40)
+        a, b, c = ['2026-12-13T00:'+m+':00Z' for m in ('00', '10', '15')]
+        job = dict(name='native / windows · x86_64 · Standard + SOS', id=1,
+                   run_attempt=1, started_at=a, completed_at=b, conclusion='success',
+                   steps=[dict(name='compile', started_at=a, completed_at=b)])
+        other = dict(job, id=2, name='build/windows-aarch64-standard',
+                     started_at=b, completed_at=c, steps=[])
+        retry = dict(other, id=3, run_attempt=2, name='native / macos · x86_64 · sos')
+        unknown = dict(other, id=4, name='android · armv7 · standard', completed_at=None)
+        data = audit(run, [job, other, retry, unknown], [])['timing']
+        self.assertEqual(data['observed_by_attempt']['1'], dict(peak=1, span_s=900, worker_s=900))
+        self.assertEqual(data['observed_by_attempt']['2']['worker_s'], 300)
+        self.assertEqual([s['job'] for s in data['slow_steps']], [1])
+        self.assertIsNone(data['workers'][-1]['seconds'])
+        for variant in ('standard', 'sos'):
+            self.assertEqual(data['target_jobs']['windows-x86_64-'+variant], [1])
+        self.assertEqual(data['target_jobs']['linux-x86_64-sos'], [])
