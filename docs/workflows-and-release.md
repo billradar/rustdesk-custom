@@ -34,6 +34,8 @@ Nightly 和 Stable 分别重建各自的私有 Draft。Main 通过 workflow_disp
 
 Stable 路由优先查找成功的 Stable、Nightly 或手动 DRF dry-run 完整矩阵证据，以上游官方 SHA 和版本为兼容性准入键。历史自定义仓库 SHA、补丁哈希和 Recipe Digest 用于核对原任务的证据完整性，不要求与新 Draft 相同；非 main 证据仍需可信 Git 来源。旧版 Nightly Compatibility 任务保留为后备验证。证明缺失时按官方 Stable 标签补测，通过后下次轮询进入 Stable。
 
+手动选择 `draft` 时，`nightly_proof` 可以留空，`upstream_ref` 留空则选择最新官方 Stable。受保护 main 上的 admission-only 任务自动检索并验证历史 dry-run 证据，冻结官方 tag 与 Proof 后派发真正的 Draft 构建。不需要手工填写 Proof，不会再次运行 dry-run。无有效证据则停止，定时路由负责补测。admission-only 不计入构建重试，也不会创建或发布 Draft。
+
 ## 4. Stable 资格验证与发布
 
 历史 Stable 锁通过 `stable_router._historical_patchset` 校验记录中的精确版本映射；退役状态不应阻止读取旧记录。该历史解析器不提供未知版本回退，也不参与新构建准入。新发现、源码准备和 worker 准入仍使用 active-only Profile API，继续禁止 v1/v2；锁缺失、来源或身份不符仍停止路由；唯一例外是可从 GitHub API 核实的首次尝试 Source Resolver 失败、Source Lock 步骤及所有后续任务均跳过的记录，该记录未开始构建，不计入构建重试。
