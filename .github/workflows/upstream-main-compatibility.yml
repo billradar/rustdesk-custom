@@ -149,5 +149,17 @@ jobs:
     - run: python3 -m pip install -r requirements.txt
     - name: Validate Stable router and proof contracts
       run: python3 -m unittest scripts.release.stable_router_contract scripts.release.compat_proof_contract
+    - name: Prepare a verified patch-only promotion for review
+      id: promotion
+      env:
+        PATCH_PIN: resolve
+      run: python3 -m scripts.release.patch_promotion
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: steps.promotion.outputs.hold == 'true' && hashFiles('.work/promotion/receipt.json') != ''
+      with:
+        name: patch-promotion-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .work/promotion/
+        if-no-files-found: error
     - name: Follow official Stable release and dispatch qualified private draft
+      if: steps.promotion.outputs.hold == 'false'
       run: python3 -m scripts.release.stable_router

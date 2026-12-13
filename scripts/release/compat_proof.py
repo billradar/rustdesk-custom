@@ -115,12 +115,12 @@ def verify_record(token,sha,version,revision):
         raise ValueError('Stable compatibility proof mismatch')
 
 
-def find_or_probe(data):
+def find_or_probe(data, *, candidate=None):
     from scripts.release.router_retry_policy import decide
     import subprocess
     sha, revision = data['upstream_sha'], os.environ['GITHUB_SHA']
     digest = identity(sha, data['version'], revision)
-    label = 'Stable probe ' + sha
+    label = 'Stable probe ' + sha + (' candidate '+candidate if candidate else '')
     probes = []
     for run in history(revision):
         if proven(run, revision, digest):
@@ -149,7 +149,7 @@ def find_or_probe(data):
     if state == 'RETRY':
         subprocess.run(['gh','workflow','run','nightly.yml','--repo',REPO,'--ref','main',
                         '-f','release_mode=dry-run','-f','stable_probe='+data['upstream_tag'],
-                        '-f','expected_sha='+sha],check=True)
+                        '-f','expected_sha='+sha, *(['-f','candidate_pin='+candidate] if candidate else [])],check=True)
     print('Stable compatibility probe:',state,sha)
     return None
 

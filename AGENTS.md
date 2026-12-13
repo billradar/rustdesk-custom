@@ -500,3 +500,14 @@ Keep the YubiKey job on its sparse main checkout. Stable, Stable probes,
 Formal and legacy pinned replays keep the coordinator checkout. The router
 samples development for deduplication. The dispatched resolver pins the
 actual build snapshot. Never use a branch name as a worker pin.
+
+For official versions newer than 1.5.5, the main Stable router stages an
+updated v4 candidate only after a successful compatibility proof for that
+exact upstream, main revision, patch hashes and target matrix. The router
+may request an unsigned dry-run against the pinned development SHA. A staged
+patch-promotion artifact contains candidate.patch and receipt.json. Apply
+only against its recorded main_base in a reviewed main PR. It carries no
+production or merge permission. Recheck the upstream tag and run the existing
+Stable proof path after integration. Keep metadata/promotions/ history. A
+diverging hotfix must be carried forward first. To roll back content create
+a new reviewed revision using the prior main_base, never rewrite old history.
