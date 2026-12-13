@@ -232,7 +232,7 @@ class StableProof(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             event = Path(tmp) / 'event.json'
             event.write_text(json.dumps(dict(inputs=dict(release_mode='draft',
-                                                         upstream_ref='', compatibility_proof=''))))
+                                                         upstream_ref='', proof=''))))
             env = dict(GITHUB_REPOSITORY=proof.REPO, GITHUB_SHA=BASE,
                        GITHUB_REF='refs/heads/main', GITHUB_EVENT_NAME='workflow_dispatch',
                        GITHUB_WORKFLOW_REF=proof.REPO+'/'+proof.PATH+'@refs/heads/main',
@@ -274,8 +274,8 @@ class StableProof(unittest.TestCase):
         job = workflow['jobs']['manual-admission']
         self.assertEqual(job['permissions'], dict(contents='read', actions='write'))
         self.assertIn("github.ref == 'refs/heads/main'", job['if'])
-        self.assertIn("inputs.compatibility_proof == ''", job['if'])
-        self.assertIn("inputs.compatibility_proof != ''", workflow['jobs']['resolve']['if'])
+        self.assertIn("inputs.proof == ''", job['if'])
+        self.assertIn("inputs.proof != ''", workflow['jobs']['resolve']['if'])
         self.assertIn(' / admission-only', workflow['run-name'])
         self.assertNotIn('secrets.', str(job))
 
@@ -323,7 +323,7 @@ class StableProof(unittest.TestCase):
             verify.assert_called_once_with(run, SHA, '1.5.5', 'd'*40)
 
     def test_proof_legacy_field_and_conflicting_selectors(self):
-        self.assertEqual(compat_proof.recorded_proof(dict(compatibility_proof=TOKEN)), TOKEN)
+        self.assertEqual(compat_proof.recorded_proof(dict(proof=TOKEN)), TOKEN)
         self.assertEqual(compat_proof.recorded_proof(dict(nightly_proof=TOKEN)), TOKEN)
         with self.assertRaisesRegex(ValueError, 'Conflicting'):
-            compat_proof.recorded_proof(dict(compatibility_proof=TOKEN, nightly_proof='different'))
+            compat_proof.recorded_proof(dict(proof=TOKEN, nightly_proof='different'))
