@@ -114,7 +114,7 @@ def validate(folder):
    if unattended:validate_wayland_deb(deb,Path(tmp),i)
    elif unified:
     unified_drm.deb_identity(deb)
-    unified_drm.payload(Path(tmp),i['architecture'])
+    unified_drm.payload(Path(tmp),i['architecture'],i['drm']['libdrmtap_sha'])
    else:validate_stock_linux_payload(Path(tmp))
    native=list(Path(tmp).rglob('librustdesk.so'))
    if len(native)!=1 or sha(native[0])!=sha(libs[0]):raise ValueError('PACKAGE: Debian native library mismatch')
@@ -136,7 +136,7 @@ def validate(folder):
     if unified:
      rpm_name=subprocess.check_output(['rpm','-qp','--qf','%{NAME}',str(rpm)],text=True).strip()
      if rpm_name!='rustdesk':raise ValueError('PACKAGE: unified RPM identity mismatch')
-     unified_drm.payload(Path(tmp),i['architecture'])
+     unified_drm.payload(Path(tmp),i['architecture'],i['drm']['libdrmtap_sha'])
     elif not unattended:validate_stock_linux_payload(Path(tmp))
     architecture(native[0].read_bytes(),'linux',i['architecture'])
     for p in Path(tmp).rglob('*'):

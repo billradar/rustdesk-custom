@@ -98,6 +98,18 @@ class UnifiedDrmContract(unittest.TestCase):
         self.assertIn("reviewed['signature']==current['signature'] and",
                       Path(drm.__file__).read_text())
 
+    def test_hdr_backport(self):
+        self.assertEqual(drm.version_for(drm.target_pin(drm.CI_STABLE_SOURCE)), '0.6.3')
+        self.assertEqual(drm.version_for(drm.target_pin(drm.SOURCE)), '0.6.1')
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'build.py'
+            p.write_text(drm.PIN)
+            with self.assertRaises(ValueError):
+                drm.backport_hdr(td)
+            with patch.object(drm,'BUILD_SHA256',drm.sha(p)):
+                drm.backport_hdr(td)
+            self.assertEqual(p.read_text(),drm.HDR_PIN)
+
     def test_head_pin_bound_to_manifest(self):
         with tempfile.TemporaryDirectory() as td, patch.object(drm.nightly_head,'active',return_value=True):
             p=Path(td)/'build.py'
