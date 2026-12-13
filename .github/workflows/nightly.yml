@@ -81,6 +81,7 @@ jobs:
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
     runs-on: ubuntu-22.04
     outputs:
+      proof_digest: ${{ steps.proof.outputs.digest }}
       dedup_skip: ${{ steps.resolve.outputs.dedup_state == 'RETIRED_PROFILE' && 'true' || steps.dedup.outputs.skip }}
       upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
       upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
@@ -124,6 +125,9 @@ jobs:
         OFFICIAL_RUN_ID: ${{ inputs.official_run_id || '' }}
         UPSTREAM_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
       run: python3 scripts/release/nightly.py resolve
+    - id: proof
+      if: github.ref == 'refs/heads/main' && inputs.main_route_plan == ''
+      run: python3 -m scripts.release.compat_proof
     - id: drf-plan
       name: Plan ordinary Release Dry-run without build credentials
       if: inputs.release_mode == 'dry-run' && steps.resolve.outputs.dedup_state != 'RETIRED_PROFILE'
@@ -525,3 +529,22 @@ jobs:
       env:
         GH_TOKEN: ${{ steps.release-app.outputs.token }}
       run: python3 scripts/release/nightly.py draft --discovery .work/discovery/nightly-discovery.json
+
+  compatibility-proof:
+    name: Compatibility ${{ needs.resolve.outputs.proof_digest }}
+    needs: [resolve, aggregate]
+    if: >-
+      !cancelled() && github.repository == 'billradar/rustdesk-custom' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      needs.resolve.result == 'success' && needs.aggregate.result == 'success' &&
+      needs.resolve.outputs.proof_digest != '' && needs.resolve.outputs.dedup_skip != 'true'
+    permissions: {}
+    runs-on: ubuntu-22.04
+    steps:
+    - name: Record successful matrix
+      env:
+        DIGEST: ${{ needs.resolve.outputs.proof_digest }}
+        SOURCE: ${{ needs.resolve.outputs.upstream_sha }}
+      run: |
+        [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+        printf '### Nightly compatibility\n\nSource %s  \nCoordinator %s  \nProof %s\n' "$SOURCE" "$GITHUB_SHA" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
