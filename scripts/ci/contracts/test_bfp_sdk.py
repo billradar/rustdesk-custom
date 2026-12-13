@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import yaml
+import zipfile
 
 from scripts.ci import bfp_sdk as sdk
 from scripts.ci.planner import ROOT
@@ -18,6 +19,22 @@ class SDKTests(unittest.TestCase):
                  archive=f'stable/{sdk.OS[host]}/flutter_{sdk.OS[host]}_3.24.5-stable.zip',sha256=hashlib.sha256(payload).hexdigest())
         manifest=dict(base_url=sdk.ORIGIN.rstrip('/'),releases=[row])
         return manifest,row
+
+    def test_windows_extracts_verified_sdk_without_unzip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env=dict(RUNNER_TEMP=tmp, BFP_FLUTTER_VERSION='3.24.5', LOCALAPPDATA=tmp,
+                     GITHUB_ENV=str(Path(tmp)/'env'), GITHUB_PATH=str(Path(tmp)/'path'))
+            root=sdk.workspace(env)
+            (root/'downloads').mkdir(parents=True)
+            archive=root/'downloads/flutter_windows_3.24.5-stable.zip'
+            with zipfile.ZipFile(archive,'w') as z:
+                z.writestr('flutter/bin/flutter',b'fixture')
+            manifest,_=self.fixture(payload=archive.read_bytes())
+            identity=sdk.select(manifest,'3.24.5','Windows','x64')
+            (root/'identity.json').write_text(json.dumps(identity))
+            with patch.dict('os.environ',PATH=''), patch.object(sdk,'write_output'):
+                sdk.execute(env,('Windows','x64'),'install','bfp-cd-stable-')
+            self.assertEqual((root/'sdk/flutter/bin/flutter').read_bytes(),b'fixture')
 
     def test_official_manifest_and_exact_arch(self):
         for host,arch in (('Windows','x64'),('macOS','arm64'),('Linux','x64')):
