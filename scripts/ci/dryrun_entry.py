@@ -41,7 +41,7 @@ def dispatch_kind(env, event):
         return None
     common = {'formal_source_sha', 'release_mode', 'force_retry'}
     if caller == f'{REPO}/.github/workflows/tag.yml@{ref}':
-        if set(inputs) <= common | {'upstream_ref','nightly_proof'} and inputs.get('nightly_proof','') == '' and inputs.get('upstream_ref', '') == '':
+        if set(inputs) <= common | {'upstream_ref','compatibility_proof','nightly_proof'} and not (inputs.get('compatibility_proof') or inputs.get('nightly_proof')) and inputs.get('upstream_ref', '') == '':
             return FORMAL['tag.yml']
     elif caller == f'{REPO}/.github/workflows/nightly.yml@{ref}':
         routes = {'main_route_plan', 'display_label', 'official_run_id', 'expected_sha','stable_probe'}
