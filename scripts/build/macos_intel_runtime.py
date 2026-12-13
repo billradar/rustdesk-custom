@@ -36,10 +36,15 @@ def applies(env, arch):
             and env.get("FORMAL_VALIDATION", "") != "true")
 
 
+def xcode_recipe(script):
+    # Keep the upstream pkg-config check, including on older Stable sources.
+    return script.replace("brew install llvm create-dmg", "brew install create-dmg")
+
+
 def validate_recipe(script):
     actual = tuple(line.strip() for line in script.splitlines()
                    if line.strip() and not line.lstrip().startswith("#"))
-    if actual != RECIPE:
+    if actual not in (RECIPE, ("brew install create-dmg", *RECIPE[1:])):
         raise ValueError("BFP_INTEL_RUNTIME: official setup recipe changed")
 
 
@@ -60,15 +65,10 @@ def prepare(output):
         require(shutil.which(name), "missing preinstalled " + name)
     print("BFP Intel runtime: " + run("pkg-config", "--version"), flush=True)
     print(run("xcodebuild", "-version"), flush=True)
-    # Query only: do not install, upgrade, link or mutate a Homebrew formula.
-    prefix = Path(run("brew", "--prefix", "llvm@20")).resolve()
-    clang = prefix / "bin/clang"
-    config = prefix / "bin/llvm-config"
-    lib = prefix / "lib/libclang.dylib"
-    require(clang.is_file() and config.is_file() and lib.is_file(),
-            "preinstalled llvm@20 is incomplete")
-    version = run(str(config), "--version")
-    require(version.split(".")[0] == "20", "unreviewed LLVM major")
+    clang = Path(run("xcrun", "--find", "clang"))
+    lib = clang.parent.parent / "lib/libclang.dylib"
+    require(clang.is_file() and lib.is_file(), "Xcode libclang missing")
+    version = run(str(clang), "--version").splitlines()[0]
     for binary in (clang, lib):
         require("x86_64" in run("lipo", "-archs", str(binary)).split(),
                 "non-Intel LLVM binary")
@@ -102,7 +102,6 @@ def prepare(output):
     require((install / "share/create-dmg/support").is_dir(), "missing DMG support files")
     values = {
         "LIBCLANG_PATH": str(lib.parent),
-        "LLVM_CONFIG_PATH": str(config),
         "CLANG_PATH": str(clang),
         "PATH": str(dmg.parent) + os.pathsep + os.environ["PATH"],
         "BFP_MACOS_INTEL_RUNTIME": "1",

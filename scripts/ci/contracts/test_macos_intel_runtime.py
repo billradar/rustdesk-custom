@@ -1,7 +1,7 @@
 """Tests for the narrow, fail-closed Intel runtime adaptation."""
 import unittest
 
-from scripts.build.macos_intel_runtime import SOURCE, RECIPE, applies, validate_recipe
+from scripts.build.macos_intel_runtime import SOURCE, RECIPE, applies, validate_recipe, xcode_recipe
 
 
 class IntelRuntimeTests(unittest.TestCase):
@@ -19,6 +19,12 @@ class IntelRuntimeTests(unittest.TestCase):
     def test_exact_recipe_and_comments(self):
         validate_recipe("\n".join(RECIPE))
         validate_recipe("\n# comment\n" + "\n    ".join(RECIPE))
+
+    def test_xcode_both_recipes(self):
+        updated = xcode_recipe("\n".join(RECIPE))
+        validate_recipe(updated)
+        self.assertEqual(updated.splitlines(), ["brew install create-dmg", *RECIPE[1:]])
+        self.assertEqual(xcode_recipe(updated), updated)
 
     def test_unknown_recipe_fails_closed(self):
         for changed in ("\n".join(RECIPE) + "\nbrew upgrade",

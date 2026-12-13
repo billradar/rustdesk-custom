@@ -20,12 +20,13 @@ for name in selected:
   from scripts.build.nasm_download import resilient
   script=resilient(script)
  if platform=='macos' and name=='Install build runtime':
-  from scripts.build.macos_intel_runtime import applies, validate_recipe
+  from scripts.build.macos_intel_runtime import applies, validate_recipe, xcode_recipe
   if applies(os.environ,arch):
    validate_recipe(script)
    if os.environ.get('BFP_MACOS_INTEL_RUNTIME')!='1':
     raise ValueError('BFP_INTEL_RUNTIME: required host preflight missing')
    continue  # Only the reviewed runtime installation is replaced.
+  script=xcode_recipe(script)
  if platform=='macos':
   # Official GNU sed spelling cannot be used with BSD sed on hosted macOS.
   script=script.replace('sed -i -e','sed -i \'\' -e')
