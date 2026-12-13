@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -222,3 +224,57 @@ class StableProof(unittest.TestCase):
             jobs[1]['conclusion'] = 'skipped'
             jobs[0]['steps'][1]['conclusion'] = 'success'
             self.assertFalse(stable_router.failed_before_lock(row))
+
+
+    def test_manual_draft_discovers_proof_without_user_input(self):
+        data = dict(upstream_tag='1.5.5', upstream_sha=SHA, version='1.5.5',
+                    official_release_id=473646319)
+        with tempfile.TemporaryDirectory() as tmp:
+            event = Path(tmp) / 'event.json'
+            event.write_text(json.dumps(dict(inputs=dict(release_mode='draft',
+                                                         upstream_ref='', nightly_proof=''))))
+            env = dict(GITHUB_REPOSITORY=proof.REPO, GITHUB_SHA=BASE,
+                       GITHUB_REF='refs/heads/main', GITHUB_EVENT_NAME='workflow_dispatch',
+                       GITHUB_WORKFLOW_REF=proof.REPO+'/'+proof.PATH+'@refs/heads/main',
+                       GITHUB_EVENT_PATH=str(event), FORCE_RETRY='false')
+            with patch.dict(os.environ, env, clear=True), patch.object(
+                    stable_router, 'choose_stable', return_value=data) as choose, patch.object(
+                    proof, 'find', return_value=TOKEN) as find, patch.object(
+                    stable_router, 'dispatch') as dispatch:
+                stable_router.manual_admission()
+                choose.assert_called_once_with('')
+                find.assert_called_once_with(data)
+                dispatch.assert_called_once_with('1.5.5', force_retry=False, proof=TOKEN)
+            with patch.dict(os.environ, env, clear=True), patch.object(
+                    stable_router, 'choose_stable', return_value=data), patch.object(
+                    proof, 'find', return_value=None), patch.object(
+                    stable_router, 'dispatch') as dispatch:
+                with self.assertRaisesRegex(ValueError, 'No successful verified'):
+                    stable_router.manual_admission()
+                dispatch.assert_not_called()
+            env['GITHUB_REF'] = 'refs/heads/development'
+            with patch.dict(os.environ, env, clear=True), patch.object(
+                    stable_router, 'dispatch') as dispatch:
+                with self.assertRaises(ValueError):
+                    stable_router.manual_admission()
+                dispatch.assert_not_called()
+
+    def test_admission_only_not_counted_as_build(self):
+        row = dict(head_branch='main', event='workflow_dispatch',
+                   display_title='Stable latest / draft / android-signing=true / admission-only',
+                   status='completed', conclusion='success')
+        with patch.object(stable_router, 'api', return_value=dict(workflow_runs=[row])), patch.object(
+                stable_router, 'recorded_identity') as read:
+            self.assertEqual(stable_router.workflow_runs('1.5.5', 'a'*64), [])
+            read.assert_not_called()
+
+    def test_manual_admission_workflow_is_isolated(self):
+        import yaml
+        workflow = yaml.safe_load((proof.ROOT / proof.PATH).read_text())
+        job = workflow['jobs']['manual-admission']
+        self.assertEqual(job['permissions'], dict(contents='read', actions='write'))
+        self.assertIn("github.ref == 'refs/heads/main'", job['if'])
+        self.assertIn("inputs.nightly_proof == ''", job['if'])
+        self.assertIn("inputs.nightly_proof != ''", workflow['jobs']['resolve']['if'])
+        self.assertIn(' / admission-only', workflow['run-name'])
+        self.assertNotIn('secrets.', str(job))
