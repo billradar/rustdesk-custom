@@ -14,7 +14,12 @@ def inspect(tree,platform,arch):
  if row is None:raise ValueError('BUILD_COMPAT: official architecture not present')
  upstream_runner=row.get('os') or row.get('on') or row.get(True)
  from scripts.platform.runner_migrations import effective_runner
- runner=effective_runner(platform,arch,upstream_runner)
+ from scripts.build import nightly_head
+ if nightly_head.active():
+  from scripts.release.qualification import plan
+  runner=next(t['runner'] for t in plan('nightly')['selected'] if (t['platform'],t['arch'])==(platform,arch))
+ else:
+  runner=effective_runner(platform,arch,upstream_runner)
  # YAML 1.1 parses the official matrix field "on" as boolean True. Normalize keys.
  normalized=json.loads(json.dumps(job));identity={'job':normalized,'env':env,'files':{}}
  for p in FILES:

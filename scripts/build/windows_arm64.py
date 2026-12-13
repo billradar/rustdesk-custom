@@ -68,6 +68,8 @@ def inspect(tree, *, channel='stable'):
     p.update(runner=row.get('os') or row.get('on') or row.get(True), target=row['target'], triplet=row['vcpkg-triplet'],
              flutter=str(workflow['env']['FLUTTER_WINDOWS_ARM_VERSION']), bridge_flutter=str(b['flutter-version']),
              patch_sha256=sha(tree/PATCH), architecture='aarch64')
+    if channel == 'nightly' and nightly_head.active():
+        p['runner'] = 'windows-11-arm'
     identity = {k:p[k] for k in ('signature','runner','target','triplet','flutter','bridge_flutter','patch_sha256')}
     return p, identity
 

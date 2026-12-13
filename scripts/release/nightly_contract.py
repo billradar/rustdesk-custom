@@ -53,15 +53,12 @@ class NightlyTests(unittest.TestCase):
         with patch.object(nightly,'api',side_effect=api):
             return nightly.discover(pinned, allow_retired_skip=allow_skip)
 
-    def test_archived_source_never_builds_or_substitutes_a_different_run(self):
+    def test_head_uses_active_patchset_for_archived_version(self):
         run = self.run_fixture()
         result = self.discover(run, '1.5.1', '', True)
-        self.assertFalse(result['build_needed'])
-        self.assertEqual(result['dedup_state'], 'RETIRED_PROFILE')
+        self.assertEqual(result['patchset'], 'v4')
         self.assertEqual(result['upstream_sha'], run['head_sha'])
-        for pinned, allow_skip in [('17', True), ('', False)]:
-            with self.assertRaisesRegex(ValueError, 'Retired Patchset'):
-                self.discover(run, '1.5.1', pinned, allow_skip)
+        self.assertEqual(self.discover(run,'1.5.1','')['patchset'],'v4')
 
     def test_immutable_run_source_not_moving_nightly_tag(self):
         d=self.discover(self.run_fixture())
@@ -75,8 +72,8 @@ class NightlyTests(unittest.TestCase):
     def test_discovery_marks_unknown_version_as_test_only(self):
         d=self.discover(self.run_fixture(), version='1.5.4')
         self.assertEqual(d['upstream_ref'], 'b'*40)
-        self.assertEqual(d['profile'], 'rd-1.5.3')
-        self.assertEqual(d['patchset'], 'v3')
+        self.assertEqual(d['profile'], 'rd-1.5.5-ci-family')
+        self.assertEqual(d['patchset'], 'v4')
         self.assertTrue(d['fallback'])
         self.assertTrue(d['compatibility_test_only'])
         self.assertFalse(d['stable_allowed'])
@@ -312,7 +309,7 @@ class NightlyTests(unittest.TestCase):
     def test_dedup_rejects_test_only_even_in_dry_run_before_history(self):
         env=dict(GITHUB_REPOSITORY='example/repo', GITHUB_REF='refs/heads/main',
                  GITHUB_EVENT_NAME='workflow_dispatch', RELEASE_MODE='dry-run',
-                 UPSTREAM_EXPECTED_SHA='b'*40, UPSTREAM_VERSION='1.5.4', PATCHSET='v3')
+                 UPSTREAM_EXPECTED_SHA='b'*40, UPSTREAM_VERSION='1.5.4', PATCHSET='v4')
         with patch.dict(os.environ, env), patch.object(nightly, 'api') as history:
             with self.assertRaisesRegex(ValueError, 'Compatibility-test-only'):
                 nightly.dedup()
@@ -364,7 +361,7 @@ class NightlyTests(unittest.TestCase):
         self.assertFalse(save.call_args.args[0]['build_needed'])
 
     def test_manual_nightly_resolve_rejects_test_only_profile(self):
-        fallback = dict(upstream_sha='b'*40, upstream_version='1.5.4', patchset='v3')
+        fallback = dict(upstream_sha='b'*40, upstream_version='1.5.4', patchset='v4')
         with patch.dict(os.environ, OFFICIAL_RUN_ID='', UPSTREAM_EXPECTED_SHA='', NIGHTLY_DISPLAY_LABEL=''), \
              patch.object(nightly, 'discover', return_value=fallback), \
              patch.object(nightly, 'save') as save:
@@ -568,10 +565,10 @@ class NightlyTests(unittest.TestCase):
                 gate.assert_not_called()
 
     def test_aggregate_rejects_test_only_profile_before_artifact_access(self):
-        env=dict(UPSTREAM_EXPECTED_SHA='b'*40, UPSTREAM_VERSION='1.5.4', PATCHSET='v3',
+        env=dict(UPSTREAM_EXPECTED_SHA='b'*40, UPSTREAM_VERSION='1.5.4', PATCHSET='v4',
                  RELEASE_MODE='dry-run')
         discovery=dict(channel='nightly', upstream_repository=nightly.OFFICIAL,
-                       upstream_sha='b'*40, upstream_version='1.5.4', patchset='v3',
+                       upstream_sha='b'*40, upstream_version='1.5.4', patchset='v4',
                        compatibility_test_only=False)
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, env), \
              patch.object(qualification, 'aggregate') as gate:

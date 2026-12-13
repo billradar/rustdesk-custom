@@ -19,7 +19,7 @@ except ImportError:
 from scripts.release.router_retry_policy import decide, requested_force_retry
 from scripts.release.coordinator_lite import from_hashes as lite_identity, patchset_sha256
 from scripts.upstream.resolve import api
-from scripts.upstream.patchsets import profile_for_version, patch_hash
+from scripts.upstream.patchsets import profile_for_version, patch_hash, NIGHTLY_VERSION
 
 REPO = 'billradar/rustdesk-custom'
 OFFICIAL = 'rustdesk/rustdesk'
@@ -28,7 +28,7 @@ ASSETS = ROOT / '.work/qualification-aggregate/assets'
 
 # New titles are for display only; dedup never trusts shortened SHA values.
 DISPLAY_RUN_TITLE = re.compile(
-    r'Nightly (?P<label>[0-9]+\.[0-9]+\.[0-9]+ / upstream=[0-9a-f]{8} / '
+    r'Nightly (?P<label>' + NIGHTLY_VERSION + r' / upstream=[0-9a-f]{8} / '
     r'patchset=v[1-9][0-9]*@[0-9a-f]{8} / build=[0-9a-f]{8})'
     r' / (?P<mode>dry-run|draft|release)(?: / wayland=(?P<wayland>true|false|auto))?'
     r' / android-signing=(?P<signing>true|false)'
@@ -245,7 +245,7 @@ def display_label(data):
     """User-facing abbreviations of the already-defined Lite build identity."""
     version = data['upstream_version']
     patchset = data['patchset']
-    if not isinstance(version, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+    if not isinstance(version, str) or not re.fullmatch(NIGHTLY_VERSION, version):
         raise ValueError('Invalid Nightly display version')
     if not isinstance(patchset, str) or not re.fullmatch(r'v[1-9][0-9]*', patchset):
         raise ValueError('Invalid Nightly display patchset')

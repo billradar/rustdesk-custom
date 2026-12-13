@@ -14,6 +14,14 @@ PATCHSET_V1 = 'v1'
 PATCHSET_V2 = 'v2'
 V2_BOUNDARY = (1, 5, 0)
 
+NIGHTLY_VERSION = r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
+
+
+def valid_version(value, channel):
+    return isinstance(value, str) and bool(re.fullmatch(
+        NIGHTLY_VERSION if channel == 'nightly' else r'[0-9]+\.[0-9]+\.[0-9]+', value))
+
+
 def version_tuple(value):
     match = VERSION.fullmatch(str(value).strip())
     if not match:
@@ -36,6 +44,8 @@ def require_active(name):
 
 
 def profile_for_version(version, channel='ci', source_sha=None):
+    if channel == 'nightly' and valid_version(version, channel):
+        version = version.split('+')[0].split('-')[0]
     numeric = version_tuple(version)
     normalized = '.'.join(map(str, numeric))
     if channel not in ('ci', 'nightly', 'stable'):
@@ -48,8 +58,9 @@ def profile_for_version(version, channel='ci', source_sha=None):
     source_entry = registry.get('exact_sources', {}).get(source_sha) if source_sha else None
     if source_entry is not None and source_entry['version'] != normalized:
         raise ValueError('Exact source Profile version mismatch')
-    # Retired versions must not become buildable via the unknown-SHA fallback.
-    if source_entry is None:
+    # Live Nightly can try an active patchset even for an archived version.
+    live = channel == 'nightly' and source_sha is not None
+    if source_entry is None and not live:
         version_profile = registry['exact_versions'].get(normalized)
         if version_profile:
             require_active(registry['profiles'][version_profile]['patchset'])
@@ -58,12 +69,24 @@ def profile_for_version(version, channel='ci', source_sha=None):
     unknown_source = source_sha is not None and source_entry is None
     profile_id = (source_entry['profile'] if source_entry else
                   None if unknown_source else registry['exact_versions'].get(normalized))
+    if live:
+        exact = profile_id or registry['exact_versions'].get(normalized)
+        if not exact or registry['profiles'][exact]['patchset'] in registry.get('retired_patchsets', []):
+            families = registry.get('ci_version_profiles', {})
+            if families:
+                latest = families[max(families, key=version_tuple)]
+                profile_id = families.get(normalized, latest)
+                if registry['profiles'][profile_id]['stable_allowed'] is not False:
+                    raise ValueError('Nightly fallback must not grant Stable approval')
+                source_entry = None
     fallback = profile_id is None and numeric >= V2_BOUNDARY
     if profile_id is None:
         ci_profile = registry.get('ci_version_profiles', {}).get(normalized) if channel in ('ci','nightly') else None
         if ci_profile is not None and registry['profiles'][ci_profile]['stable_allowed'] is not False:
             raise ValueError('CI-only version Profile must not grant Stable approval')
         profile_id = ci_profile or ('legacy-pre-1.5' if numeric < V2_BOUNDARY else registry['latest_maintained'])
+    if live and not source_entry:
+        fallback = True
     profile = registry['profiles'][profile_id]
     require_active(profile['patchset'])
     if type(profile['stable_allowed']) is not bool:

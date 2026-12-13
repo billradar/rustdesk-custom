@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+from scripts.upstream.patchsets import valid_version
 
 from scripts.ci.planner import ROOT, digest
 from scripts.release import nightly, qualification, stable_lock
@@ -104,7 +105,7 @@ def make_plan(channel, path, event, *, plan_attempt=None):
     require(isinstance(data, dict) and data.get('channel') == channel, 'channel mismatch')
     sha, patch = data.get('upstream_sha'), data.get('patchset')
     version = data.get('version') if channel == 'stable' else data.get('upstream_version')
-    require(hex_value(sha, 40) and isinstance(version, str) and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version),
+    require(hex_value(sha, 40) and isinstance(version, str) and valid_version(version, channel),
             'invalid resolved source')
     require(sha == env.get('DRF_EXPECTED_UPSTREAM_SHA') and version == env.get('DRF_EXPECTED_VERSION')
             and patch == env.get('DRF_EXPECTED_PATCHSET'), 'resolver output mismatch')

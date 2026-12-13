@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+from scripts.upstream.patchsets import valid_version
 import subprocess
 
 MANIFEST = 'update-manifest.json'
@@ -56,7 +57,7 @@ def validate(value):
                         ('common_patch_hash', 64), ('sos_patch_hash', 64)]:
         if not re.fullmatch('[0-9a-f]{'+str(length)+'}', str(value.get(key, ''))):
             raise ValueError('Invalid release manifest identity: ' + key)
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', str(value.get('upstream_version', ''))):
+    if not valid_version(value.get('upstream_version'), value['channel']):
         raise ValueError('Invalid release manifest version')
     if not re.fullmatch(r'v[1-9][0-9]*', str(value.get('patchset', ''))):
         raise ValueError('Invalid release manifest patchset')
