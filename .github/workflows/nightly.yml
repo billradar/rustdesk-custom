@@ -29,11 +29,11 @@ env:
       official_run_id:
         type: string
         default: ''
-        description: Immutable official upstream Nightly run selected by the router; leave empty for manual latest builds
+        description: Legacy pinned dry-run only. Leave empty for upstream HEAD
       expected_sha:
         type: string
         default: ''
-        description: Full immutable upstream commit SHA selected by the router; leave empty for manual latest builds
+        description: Router HEAD consistency check. Leave empty for manual latest builds
 permissions:
   contents: read
   actions: read
@@ -146,6 +146,7 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         RELEASE_MODE: ${{ inputs.release_mode }}
+        NIGHTLY_SOURCE_KIND: ${{ steps.resolve.outputs.source_kind }}
         INCLUDE_WAYLAND: ${{ steps.resolve.outputs.separate_wayland }}
         FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
         ANDROID_PRODUCTION_SIGNING_ENABLED: ${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
@@ -225,6 +226,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-platforms.yml
     with:
+      nightly_unified: ${{ needs.resolve.outputs.separate_wayland == 'false' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly

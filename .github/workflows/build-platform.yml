@@ -15,6 +15,7 @@ env:
       upstream_version: {type: string, required: true}
       patchset: {type: string, required: true}
       channel: {type: string, required: true}
+      nightly_unified: {type: boolean, default: false}
       source_artifact: {type: string, required: true}
     secrets:
       RUSTDESK_KEY: {required: true}
@@ -38,6 +39,7 @@ jobs:
       UPSTREAM_REF: ${{ inputs.upstream_ref }}
       UPSTREAM_VERSION: ${{ inputs.upstream_version }}
       BUILD_CHANNEL: ${{ inputs.channel }}
+      NIGHTLY_UNIFIED: ${{ inputs.nightly_unified && 'true' || 'false' }}
       BUILD_CONFIGURATION: PRODUCTION
       RUSTDESK_ID_SERVER: ${{ vars.RUSTDESK_ID_SERVER }}
       RUSTDESK_RELAY_SERVER: ${{ vars.RUSTDESK_RELAY_SERVER }}

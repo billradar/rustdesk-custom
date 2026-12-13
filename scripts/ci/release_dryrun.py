@@ -150,6 +150,10 @@ def make_plan(channel, path, event, *, plan_attempt=None):
                     'Main Route discovery mismatch')
             source = {k: data[k] for k in ('plan_id', 'main_route_run_id', 'main_route_run_attempt', 'build_signature')}
             source['kind'] = 'main-route-plan'
+        elif data.get('source_kind') == 'upstream-head':
+            require(not inputs.get('official_run_id') and inputs.get('expected_sha') in (None,'',sha),
+                    'Nightly HEAD dispatch mismatch')
+            source = dict(kind='upstream-head', **nightly.head_context(data))
         else:
             require(not data.get('source_kind') and positive(str(data.get('official_run_id', '')))
                     and (not inputs.get('official_run_id') or str(data['official_run_id']) == str(inputs['official_run_id']))
@@ -161,7 +165,7 @@ def make_plan(channel, path, event, *, plan_attempt=None):
                          'scripts/build/stable_recipe_review.py',
                          'docs/audits/stable-1.5.5-admission/review.json',
                          'scripts/upstream/patchsets.py',
-                         'scripts/build/build_adapter.py',
+                         'scripts/build/build_adapter.py', 'scripts/build/nightly_head.py',
                          'scripts/platform/platform_adapter.py',
                          'scripts/build/windows_arm64.py',
                          'scripts/build/macos_arm64.py',

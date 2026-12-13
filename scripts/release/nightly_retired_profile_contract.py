@@ -21,8 +21,8 @@ class RetiredNightlyProfileTest(unittest.TestCase):
     def api(self, path):
         if path == 'repos/rustdesk/rustdesk':
             return {'default_branch': 'master'}
-        if 'flutter-nightly.yml/runs?' in path:
-            return {'workflow_runs': [self.run]}
+        if path.endswith('/commits/master'):
+            return {'sha':self.sha}
         if '/contents/Cargo.toml?' in path:
             cargo = '[package]\nname = "rustdesk"\nversion = "1.5.1"\n'
             return {'content': base64.b64encode(cargo.encode()).decode()}

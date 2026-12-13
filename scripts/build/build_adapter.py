@@ -98,6 +98,12 @@ def check(tree,channel='stable',*,recipe_review=False):
     if channel not in ('ci','stable','nightly') or (recipe_review and channel not in ('stable','nightly')):
         raise ValueError('BUILD_COMPATIBILITY=FAIL: invalid adapter channel')
     profile,critical=inspect(tree)
+    from scripts.build import nightly_head
+    if channel == 'nightly' and not recipe_review and nightly_head.active():
+        nightly_head.validate_tools(profile)
+        profile.update(nightly_head=True, ci_candidate_only=False, stable_allowed=False)
+        profile['Build Compatibility']='PASS'
+        return profile
     known=json.loads((ROOT/'metadata/build/adapter-profiles.json').read_text())
     approved=next((p for p in known['profiles'] if p['signature']==profile['signature']),None)
     from scripts.build import stable_dryrun_admission as stable_admission

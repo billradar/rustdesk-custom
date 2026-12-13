@@ -88,7 +88,13 @@ def validate(value):
         raise ValueError('Invalid manifest source preparation run')
     if value.get('prepare_run')!=value['build_run']:
         raise ValueError('Manifest preparation/build run mismatch')
-    if value['channel']=='nightly':
+    if 'source_kind' in value or 'upstream_commit_url' in value or 'upstream_branch' in value:
+        if (value['channel'] != 'nightly' or value.get('source_kind') != 'upstream-head'
+                or value.get('upstream_branch') not in ('master','main')
+                or value.get('upstream_commit_url') != 'https://github.com/rustdesk/rustdesk/commit/'+value['upstream_sha']
+                or value.get('official_run_id') is not None or value.get('official_run_url') is not None):
+            raise ValueError('Invalid Nightly HEAD provenance')
+    elif value['channel']=='nightly':
         run=value.get('official_run_id')
         if not re.fullmatch(r'[1-9][0-9]*',str(run)) or value.get('official_run_url')!='https://github.com/rustdesk/rustdesk/actions/runs/'+str(run):
             raise ValueError('Invalid official Nightly run provenance')
@@ -173,8 +179,14 @@ def write(directory, channel, entries, info, report):
                  android_signing_enabled=os.environ.get('ANDROID_PRODUCTION_SIGNING_ENABLED','false')=='true',
                  android_production_signed=len([a for a in entries if a['os']=='android'])==3 and all(a.get('signing_status')=='PRODUCTION SIGNED / IDENTITY VERIFIED' for a in entries if a['os']=='android'),
                  prepare_run=str(info.get('prepare_run',os.environ['GITHUB_RUN_ID'])),
-                 official_run_id=str(report['official_run_id']) if channel=='nightly' else None,
-                 official_run_url=report['official_run_url'] if channel=='nightly' else None)
+                 official_run_id=None, official_run_url=None)
+    if channel == 'nightly':
+        if report.get('source_kind') == 'upstream-head':
+            if report.get('official_run_id') is not None or report.get('official_run_url') is not None:
+                raise ValueError('Mixed Nightly source identities')
+            value.update({k:report[k] for k in ('source_kind','upstream_branch','upstream_commit_url')})
+        else:
+            value.update(official_run_id=str(report['official_run_id']), official_run_url=report['official_run_url'])
     value['build_identity']=build_identity(value)
     validate(value)
     directory = Path(directory)

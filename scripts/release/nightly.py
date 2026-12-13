@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Follow admitted official Nightly runs; never infer source from its moving tag."""
+"""Lock the official default branch HEAD. Run history is only for legacy evidence."""
 import argparse
 import base64
 from datetime import datetime, timezone
@@ -163,19 +163,16 @@ def discover(run_id='', allow_retired_skip=False):
         admission = official_admission(run)
         if not admission:
             raise ValueError('Official Nightly failure is not admitted')
+        sha = run['head_sha']
+        origin = dict(official_run_id=str(run['id']), official_run_url=run['html_url'], **admission)
     else:
-        rows = api(f'repos/{OFFICIAL}/actions/workflows/flutter-nightly.yml/runs?status=completed&per_page=30')['workflow_runs']
-        run, admission = None, None
-        for candidate in rows:
-            if trusted_official_run(candidate, branch):
-                evidence = official_admission(candidate)
-                if evidence:
-                    run, admission = candidate, evidence
-                    break
-                print('Official Nightly run ' + str(candidate['id']) + ' blocked: unreviewed failure')
-        if run is None:
-            raise ValueError('No admitted official Nightly run')
-    sha = run['head_sha']
+        if branch not in ('main', 'master'):
+            raise ValueError('Unexpected official default branch')
+        sha = api(f'repos/{OFFICIAL}/commits/{branch}')['sha']
+        if not isinstance(sha, str) or not re.fullmatch('[0-9a-f]{40}', sha):
+            raise ValueError('Invalid official default branch HEAD')
+        origin = dict(source_kind='upstream-head', upstream_branch=branch,
+                      upstream_commit_url=f'https://github.com/{OFFICIAL}/commit/{sha}')
     cargo = api(f'repos/{OFFICIAL}/contents/Cargo.toml?ref={sha}')
     version = tomllib.loads(base64.b64decode(cargo['content']).decode())['package']['version']
     try:
@@ -188,15 +185,25 @@ def discover(run_id='', allow_retired_skip=False):
             raise
         return dict(channel='nightly', upstream_repository=OFFICIAL,
                     upstream_sha=sha, upstream_ref=sha, upstream_tag='',
-                    upstream_version=version, official_run_id=str(run['id']),
-                    official_run_url=run['html_url'], **admission, dedup_state='RETIRED_PROFILE',
+                    upstream_version=version, **origin, dedup_state='RETIRED_PROFILE',
                     skip_reason=str(error), build_needed=False)
     return dict(channel='nightly', upstream_repository=OFFICIAL, upstream_sha=sha,
                 upstream_ref=sha, upstream_tag='', upstream_version=version,
                 patchset=selection['selected'], **selection,
-                official_run_id=str(run['id']), official_run_url=run['html_url'], **admission,
+                **origin,
                 common_patch_hash=patch_hash('common', selection['selected']),
                 sos_patch_hash=patch_hash('sos', selection['selected']))
+
+
+def head_context(data):
+    sha = data.get('upstream_sha', '')
+    if (data.get('source_kind') != 'upstream-head' or data.get('upstream_branch') not in ('main','master')
+            or data.get('upstream_repository') != OFFICIAL or data.get('upstream_ref') != sha
+            or not re.fullmatch('[0-9a-f]{40}', sha) or data.get('upstream_tag') != ''
+            or data.get('upstream_commit_url') != f'https://github.com/{OFFICIAL}/commit/{sha}'
+            or any(k in data for k in ('official_run_id','official_run_url','official_admission'))):
+        raise ValueError('Invalid default branch commit provenance')
+    return {k:data[k] for k in ('source_kind','upstream_branch','upstream_commit_url')}
 
 
 def require_nightly_build_profile(data, *, allow_dry_run=False):
@@ -213,7 +220,9 @@ def require_nightly_build_profile(data, *, allow_dry_run=False):
     selection = profile_for_version(data['upstream_version'], channel='nightly', source_sha=sha)
     if data.get('patchset') != selection['selected']:
         raise ValueError('Nightly patchset differs from selected Patch Profile')
-    if selection['compatibility_test_only']:
+    if data.get('source_kind') == 'upstream-head':
+        head_context(data)
+    elif selection['compatibility_test_only']:
         from scripts.build import nightly_admission
         if not (allow_dry_run and sha==nightly_admission.SOURCE and
                 selection['source_match'] and nightly_admission.enabled()):
@@ -417,7 +426,7 @@ def route(data):
             or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule', 'workflow_dispatch')):
         raise ValueError('Nightly router requires trusted main context')
     require_nightly_build_profile(data)
-    generation = require_reviewed_wayland_generation(data['upstream_sha'])
+    generation = (wayland_generation if data.get('source_kind') == 'upstream-head' else require_reviewed_wayland_generation)(data['upstream_sha'])
     force_retry = requested_force_retry()
     rows = []
     for page in range(1, 11):
@@ -449,17 +458,13 @@ def route(data):
     if state == 'REVIEW':
         raise ValueError('Nightly retry requires manual review (cancelled, unknown, or exhausted)')
     if state == 'RETRY':
-        official_run_id = str(data.get('official_run_id', '')).strip()
         upstream_sha = str(data.get('upstream_sha', '')).strip()
-        if not re.fullmatch(r'[1-9][0-9]*', official_run_id):
-            raise ValueError('Router requires an immutable official Nightly run ID')
         if not re.fullmatch(r'[0-9a-f]{40}', upstream_sha):
             raise ValueError('Router requires a full immutable upstream SHA')
         subprocess.run(['gh', 'workflow', 'run', 'nightly.yml', '--repo', repo, '--ref', 'main',
                         '-f', 'release_mode=draft',
                         '-f', f'force_retry={str(force_retry).lower()}',
                         '-f', f'display_label={display_label(data)}',
-                        '-f', f'official_run_id={official_run_id}',
                         '-f', f'expected_sha={upstream_sha}'], check=True)
 
 
@@ -486,10 +491,17 @@ def dedup():
     signing = os.environ.get('ANDROID_PRODUCTION_SIGNING_ENABLED', 'false').lower()
     if mode not in ('dry-run', 'draft') or wayland not in ('true', 'false') or signing not in ('true', 'false'):
         raise ValueError('Invalid Nightly dedup configuration')
-    require_nightly_build_profile(dict(upstream_version=os.environ['UPSTREAM_VERSION'],
-                                      upstream_sha=os.environ.get('UPSTREAM_EXPECTED_SHA', ''),
-                                      patchset=os.environ['PATCHSET']),allow_dry_run=mode=='dry-run')
-    generation = require_reviewed_wayland_generation(os.environ['UPSTREAM_EXPECTED_SHA'])
+    resolved = dict(upstream_version=os.environ['UPSTREAM_VERSION'],
+                    upstream_sha=os.environ.get('UPSTREAM_EXPECTED_SHA', ''), patchset=os.environ['PATCHSET'])
+    if os.environ.get('NIGHTLY_SOURCE_KIND') == 'upstream-head':
+        locked = json.loads(Path('.work/nightly-discovery.json').read_text())
+        head_context(locked)
+        if any(locked.get(k) != v for k,v in resolved.items()):
+            raise ValueError('Nightly source lock drift')
+        resolved = locked
+    require_nightly_build_profile(resolved, allow_dry_run=mode=='dry-run')
+    generation = (wayland_generation if resolved.get('source_kind') == 'upstream-head'
+                  else require_reviewed_wayland_generation)(resolved['upstream_sha'])
     if generation == 'UNIFIED' and wayland != 'false':
         raise ValueError('Unified Wayland source cannot schedule a separate lane')
     force_retry = requested_force_retry()
@@ -676,7 +688,7 @@ def aggregate(root, discovery):
         if data.get('source_kind') == 'main-route-plan':
             raise ValueError('Main Route discovery requires explicit plan input')
         require_nightly_build_profile(data,allow_dry_run=mode=='dry-run')
-        generation = require_reviewed_wayland_generation(data['upstream_sha'])
+        generation = (wayland_generation if data.get('source_kind') == 'upstream-head' else require_reviewed_wayland_generation)(data['upstream_sha'])
     if generation == 'UNIFIED' and (data.get('wayland_generation') != generation
             or data.get('separate_wayland') is not False
             or os.environ.get('INCLUDE_WAYLAND') != 'false'
@@ -727,10 +739,12 @@ def aggregate(root, discovery):
                       android_production_signing=False, release_eligible=False)
         (ROOT / '.work/qualification-aggregate/nightly.json').write_text(json.dumps(report, indent=2) + '\n')
         return report
-    report = qualify(root, 'nightly', False, release_context=dict(official_run_id=data['official_run_id'],official_run_url=data['official_run_url']))
+    provenance = (head_context(data) if data.get('source_kind') == 'upstream-head' else
+                  dict(official_run_id=data['official_run_id'], official_run_url=data['official_run_url']))
+    report = qualify(root, 'nightly', False, release_context=provenance)
     if report['result'] != 'PASS':
         raise ValueError('Complete Nightly matrix required')
-    report.update(official_run_id=data['official_run_id'], official_run_url=data['official_run_url'],
+    report.update(**provenance,
                   publication_authorized=False, draft_authorized=mode == 'draft', android_production_signing=signed)
     (ROOT / '.work/qualification-aggregate/nightly.json').write_text(json.dumps(report, indent=2) + '\n')
     return report
@@ -791,10 +805,14 @@ def draft(root, discovery):
         raise ValueError('Incomplete signed Nightly aggregate')
     data = json.loads(discovery.read_text())
     repo = repository()
-    release_name, upstream_notes = upstream_nightly_release()
-    run_id = str(data['official_run_id'])
-    if not re.fullmatch(r'[1-9][0-9]*', run_id):
-        raise ValueError('Invalid official run identity')
+    if data.get('source_kind') == 'upstream-head':
+        head_context(data)
+        release_name = 'nightly'
+        upstream_notes = f"Upstream [{data['upstream_branch']} @ {data['upstream_sha']}]({data['upstream_commit_url']})"
+    else:
+        release_name, upstream_notes = upstream_nightly_release()
+        if not re.fullmatch(r'[1-9][0-9]*', str(data['official_run_id'])):
+            raise ValueError('Invalid official run identity')
     identity_data = dict(upstream_repository=OFFICIAL, upstream_sha=data['upstream_sha'],
                          patchset=data['patchset'],
                          common_patch_hash=patch_hash('common', data['patchset']),
@@ -967,9 +985,13 @@ def main(argv=None):
         if a.mode == 'resolve':
             run_id = os.environ.get('OFFICIAL_RUN_ID', '').strip()
             expected_sha = os.environ.get('UPSTREAM_EXPECTED_SHA', '').strip()
-            if bool(run_id) != bool(expected_sha):
+            if run_id and not expected_sha:
                 raise ValueError('Router-pinned Nightly source requires both official_run_id and expected_sha')
             require_router_source_authority(run_id)
+            if expected_sha and not run_id:
+                require_router_source_authority(expected_sha)
+            if run_id and os.environ.get('RELEASE_MODE') != 'dry-run':
+                raise ValueError('Historical official runs are dry-run only')
             if expected_sha and not re.fullmatch(r'[0-9a-f]{40}', expected_sha):
                 raise ValueError('Invalid router-pinned upstream SHA')
             if run_id:
@@ -1008,10 +1030,13 @@ def main(argv=None):
             # The scheduled/manual Router must resolve once, then pass this
             # immutable source identity to the downstream Resolve workflow.
             data = discover(allow_retired_skip=(a.mode == 'route'))
-        if a.mode == 'route' and data.get('compatibility_test_only'):
+        if a.mode == 'route' and data.get('compatibility_test_only') and data.get('source_kind') != 'upstream-head':
             data.update(dedup_state='COMPATIBILITY_TEST_ONLY', build_needed=False,
                         skip_reason='Compatibility-test-only Patch Profile: run exact-source CI; no Nightly build or Draft')
-        save(data)
+        if data.get('dedup_state') == 'RETIRED_PROFILE':
+            write_discovery(data)
+        else:
+            save(data)
         if a.mode == 'route':
             if data.get('dedup_state') in ('RETIRED_PROFILE', 'COMPATIBILITY_TEST_ONLY'):
                 print('Nightly route skipped: ' + data['skip_reason'])

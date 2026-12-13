@@ -57,6 +57,11 @@ def policy():
 
 
 def approved(profile):
+    from scripts.build import nightly_head
+    if nightly_head.active() and profile.get('nightly_head') is True:
+        require(profile.get('architecture') == 'aarch64' and profile.get('platform') == 'macos'
+                and profile.get('flutter') == profile.get('bridge_flutter'), 'Nightly Mac bridge SDK mismatch')
+        return profile
     from scripts.build import stable_dryrun_admission
     if profile.get('signature')==stable_dryrun_admission.review.PLATFORMS['macos']:
         stable_dryrun_admission.mac_identity(profile)
@@ -128,6 +133,11 @@ def locked_production_profile(p):
 
 
 def check_profile(tree, profile):
+    if profile.get('nightly_head') is True:
+        bridge=bridge_recipe.check(tree)
+        return approved(dict(profile, macos_flutter344=True, bridge_signature=bridge['signature'],
+            source_workflow_sha256=sha(Path(tree)/'.github/workflows/flutter-build.yml'),
+            **{k:bridge[k] for k in ('bridge_flutter','bridge_rust','cargo_expand','frb','patch_sha256')}))
     from scripts.build import stable_dryrun_admission
     if profile.get('signature')==stable_dryrun_admission.review.PLATFORMS['macos']:
         from scripts.build import macos_arm64_ci as candidate
@@ -165,6 +175,14 @@ def production_transform_inputs(sha):
 
 def production_inputs(profile, manifest):
     approved(profile)
+    from scripts.build import nightly_head
+    if nightly_head.active(manifest.get('upstream_sha')) and profile.get('nightly_head') is True:
+        require('formal_validation' not in manifest and manifest['client_update_identity']['channel']=='nightly'
+                and profile['patch_sha256']==manifest['files'][bridge_recipe.PATCH]
+                and profile['bridge_signature']==manifest['build_adapter_signature']
+                and profile['source_workflow_sha256']==manifest['files']['.github/workflows/flutter-build.yml'],
+                'Nightly Mac recipe manifest mismatch')
+        return production_transform_inputs(manifest['upstream_sha'])+BRIDGE_FILES
     if manifest.get('upstream_sha')==bridge_recipe.CI_STABLE_SOURCE:
         from scripts.build import stable_dryrun_admission
         stable_dryrun_admission.manifest_context(manifest)

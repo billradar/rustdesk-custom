@@ -47,8 +47,8 @@ class NightlyTests(unittest.TestCase):
             if '/contents/' in path:
                 self.assertIn('?ref='+'b'*40,path)
                 return {'content':base64.b64encode(f'[package]\nversion="{version}"\n'.encode()).decode()}
-            if '/workflows/' in path:
-                return {'workflow_runs':[run]}
+            if path.endswith('/commits/master'):
+                return {'sha':run['head_sha']}
             return run
         with patch.object(nightly,'api',side_effect=api):
             return nightly.discover(pinned, allow_retired_skip=allow_skip)
@@ -123,7 +123,7 @@ class NightlyTests(unittest.TestCase):
     def test_official_final_signing_failure_admitted_by_router_and_resolve(self):
         run, jobs, failed = self.signing_fixture()
         with patch.object(nightly, 'api', side_effect=self.signing_api(run, jobs)):
-            for pinned in ('', '17'):
+            for pinned in ('17',):
                 d = nightly.discover(pinned)
                 self.assertEqual(d['upstream_sha'], run['head_sha'])
                 self.assertEqual(d['official_admission'], 'WINDOWS_FINAL_SIGN_ONLY')
@@ -157,14 +157,35 @@ class NightlyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     nightly.discover('17')
 
-    def test_router_falls_back_to_success_when_newer_failure_unreviewed(self):
-        run, jobs, failed = self.signing_fixture()
-        failed['steps'][0]['conclusion'] = 'failure'
-        fallback = dict(self.run_fixture(), id=16, html_url='https://github.com/rustdesk/rustdesk/actions/runs/16')
-        with patch.object(nightly, 'api', side_effect=self.signing_api(run, jobs, fallback)):
-            d = nightly.discover()
-            self.assertEqual(d['official_run_id'], '16')
-            self.assertEqual(d['official_admission'], 'SUCCESS')
+    def test_head_scope(self):
+        from scripts.build import nightly_head
+        with tempfile.TemporaryDirectory() as td:
+            event=Path(td)/'event.json'
+            env=dict(GITHUB_REF='refs/heads/main',GITHUB_REPOSITORY='example/repo',
+                     GITHUB_WORKFLOW_REF='example/repo/.github/workflows/nightly.yml@refs/heads/main',
+                     GITHUB_EVENT_NAME='workflow_dispatch',BUILD_CHANNEL='nightly',
+                     GITHUB_EVENT_PATH=str(event),UPSTREAM_EXPECTED_SHA='a'*40)
+            event.write_text(json.dumps(dict(inputs=dict(release_mode='draft'))))
+            self.assertTrue(nightly_head.active('a'*40,env=env))
+            self.assertFalse(nightly_head.active('b'*40,env=env))
+            for change in (dict(BUILD_CHANNEL='stable'),dict(FORMAL_VALIDATION='true'),
+                           dict(GITHUB_EVENT_NAME='pull_request'),dict(GITHUB_WORKFLOW_REF='other')):
+                self.assertFalse(nightly_head.active(env=dict(env,**change)))
+            for key in ('official_run_id','formal_source_sha','main_route_plan'):
+                event.write_text(json.dumps(dict(inputs={'release_mode':'draft',key:'1'})))
+                self.assertFalse(nightly_head.active(env=env))
+
+    def test_latest_head_without_workflow_history(self):
+        result = self.discover(self.run_fixture(), '1.5.5', pinned='')
+        self.assertEqual(result['source_kind'], 'upstream-head')
+        self.assertEqual(result['upstream_sha'], 'b'*40)
+        self.assertNotIn('official_run_id',result)
+        self.assertEqual(result['patchset'],'v4')
+        nightly.require_nightly_build_profile(result)
+        for change in (dict(upstream_branch='other'),dict(official_run_id='12'),
+                       dict(upstream_commit_url='https://example.org'),dict(upstream_ref='master')):
+            with self.assertRaises(ValueError):
+                nightly.head_context(dict(result,**change))
 
     def test_signing_admission_rejects_incomplete_job_inventory_and_changed_attempt(self):
         run, jobs, failed = self.signing_fixture()
@@ -379,7 +400,7 @@ class NightlyTests(unittest.TestCase):
     def test_resolve_uses_router_pinned_official_run_and_sha(self):
         fixture = dict(upstream_sha='b'*40, upstream_version='1.5.3', patchset='v3',
                        common_patch_hash='c'*64, sos_patch_hash='d'*64)
-        env = dict(OFFICIAL_RUN_ID='17', UPSTREAM_EXPECTED_SHA='b'*40,
+        env = dict(RELEASE_MODE='dry-run', OFFICIAL_RUN_ID='17', UPSTREAM_EXPECTED_SHA='b'*40,
                    NIGHTLY_DISPLAY_LABEL=nightly.display_label(fixture),
                    GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_ACTOR='github-actions[bot]')
         with patch.dict(os.environ, env), patch.object(nightly, 'discover', return_value=fixture) as discover, \
@@ -389,7 +410,7 @@ class NightlyTests(unittest.TestCase):
         save.assert_called_once_with(fixture)
 
     def test_resolve_rejects_manual_pinned_source(self):
-        env = dict(OFFICIAL_RUN_ID='17', UPSTREAM_EXPECTED_SHA='b'*40,
+        env = dict(RELEASE_MODE='dry-run', OFFICIAL_RUN_ID='17', UPSTREAM_EXPECTED_SHA='b'*40,
                    GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_ACTOR='bill')
         with patch.dict(os.environ, env), patch.object(nightly, 'discover') as discover, \
              patch.object(nightly, 'save') as save:
@@ -401,7 +422,7 @@ class NightlyTests(unittest.TestCase):
     def test_resolve_rejects_router_sha_mismatch(self):
         fixture = dict(upstream_sha='c'*40, upstream_version='1.5.3', patchset='v3',
                        common_patch_hash='c'*64, sos_patch_hash='d'*64)
-        env = dict(OFFICIAL_RUN_ID='17', UPSTREAM_EXPECTED_SHA='b'*40,
+        env = dict(RELEASE_MODE='dry-run', OFFICIAL_RUN_ID='17', UPSTREAM_EXPECTED_SHA='b'*40,
                    NIGHTLY_DISPLAY_LABEL='', GITHUB_EVENT_NAME='workflow_dispatch',
                    GITHUB_ACTOR='github-actions[bot]')
         with patch.dict(os.environ, env), patch.object(nightly, 'discover', return_value=fixture), \
@@ -426,7 +447,7 @@ class NightlyTests(unittest.TestCase):
                            'upstream_sha':'b'*40,'patchset':'v3',
                            'common_patch_hash':'c'*64,'sos_patch_hash':'d'*64})
             args=dispatch.call_args.args[0]
-            self.assertIn('official_run_id=17', args)
+            self.assertFalse(any(arg.startswith('official_run_id=') for arg in args))
             self.assertIn('expected_sha=' + 'b'*40, args)
             self.assertIn('release_mode=draft',args)
             self.assertIn('force_retry=false',args)
@@ -704,7 +725,7 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(w['jobs']['route']['permissions'],{'contents':'read','actions':'write'})
         self.assertEqual(w['jobs']['route']['timeout-minutes'],180)
         self.assertEqual(w['jobs']['route']['outputs']['compatibility_test_only'],
-                         '${{ steps.selection.outputs.compatibility_test_only }}')
+                         "${{ steps.selection.outputs.dedup_state == 'COMPATIBILITY_TEST_ONLY' }}")
         compatibility=w['jobs']['compatibility']
         self.assertEqual(compatibility['if'], "needs.route.outputs.compatibility_test_only == 'true'")
         self.assertEqual(compatibility['permissions'], {'contents': 'read', 'actions': 'read'})

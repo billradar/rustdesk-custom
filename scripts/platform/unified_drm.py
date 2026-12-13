@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from scripts.build import nightly_head
 
 SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
 CI_STABLE_SOURCE = 'c8fcee54fa301850cbe22190e0c2dc38ba4f67bf'
@@ -44,6 +45,8 @@ def source(tree):
 
 
 def enabled(upstream_sha):
+    if nightly_head.unified(upstream_sha):
+        return True
     if upstream_sha == CI_STABLE_SOURCE and os.environ.get('BUILD_CHANNEL') == 'ci':
         from scripts.build import formal_validation
         formal_validation.context(upstream_sha)
@@ -67,11 +70,12 @@ def validate_recipe(tree, profile, job):
     from scripts.platform.platform_adapter import digest
     tree = Path(tree)
     actual = source(tree)
-    require(enabled(actual) and sha(tree/'build.py')==BUILD_SHA256,
-            'unreviewed exact packaging source')
-    require(profile['signature']==recipe_signature(actual) and
-            digest(json.loads(json.dumps(job)))==JOB_SHA256,
-            'unreviewed official Linux job')
+    if not nightly_head.unified(actual):
+        require(enabled(actual) and sha(tree/'build.py')==BUILD_SHA256,
+                'unreviewed exact packaging source')
+        require(profile['signature']==recipe_signature(actual) and
+                digest(json.loads(json.dumps(job)))==JOB_SHA256,
+                'unreviewed official Linux job')
     require(not os.environ.get('BUILD_FLAVOR') and
             not any(k.startswith('DRMTAP_') for k in os.environ),
             'dedicated flavor or dependency override forbidden')
@@ -133,7 +137,8 @@ def prepare_dependency(tree):
     # Dependency preparation must precede the official crate-type adjustment.
     reviewed=json.loads(Path('.work/platform-profile.json').read_text())
     require(reviewed['architecture']==arch and
-            reviewed['signature']==current['signature']==recipe_signature(source(tree)),
+            reviewed['signature']==current['signature'] and
+            (nightly_head.unified(source(tree)) or current['signature']==recipe_signature(source(tree))),
             'missing or changed verified platform profile')
     validate_recipe(tree,reviewed,job)
     spec=importlib.util.spec_from_file_location('upstream_build',tree/'build.py')
@@ -186,6 +191,12 @@ def payload(root, arch):
 
 def validate_source_evidence(info, manifest):
     actual=manifest.get('upstream_sha')
+    if nightly_head.unified(actual):
+        require(info.get('upstream_sha') == actual and info.get('channel') == 'nightly'
+                and manifest.get('client_update_identity',{}).get('channel') == 'nightly'
+                and not info.get('build_flavor'), 'Nightly unified source mismatch')
+        verify_evidence(info.get('drm',{}))
+        return
     if actual==CI_STABLE_SOURCE:
         from scripts.build import stable_dryrun_admission
         stable_dryrun_admission.validate_manifest(manifest,info)

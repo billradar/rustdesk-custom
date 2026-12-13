@@ -23,6 +23,7 @@ jobs:
   windows-helper:
     name: Shared helper
     env:
+      UPSTREAM_EXPECTED_SHA: ${{ inputs.upstream_sha }}
       BUILD_CHANNEL: ${{ inputs.channel }}
     runs-on: windows-2022
     timeout-minutes: 30

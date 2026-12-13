@@ -94,7 +94,10 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
  p,j=inspect(tree,platform,arch);known=json.loads((ROOT/'metadata/platform/adapter-profiles.json').read_text())
  if p['official_disabled']:raise ValueError('BUILD_COMPAT: official job is disabled')
  from scripts.build import stable_dryrun_admission as stable_admission
- if channel=='stable' and not recipe_review and p.get('tools',{}).get('VERSION')==stable_admission.TAG:
+ from scripts.build import nightly_head
+ if channel=='nightly' and not recipe_review and nightly_head.active():
+  p.update(nightly_head=True,ci_candidate_only=False,stable_allowed=False)
+ elif channel=='stable' and not recipe_review and p.get('tools',{}).get('VERSION')==stable_admission.TAG:
   if (platform,arch)==('windows','aarch64'):
    from scripts.build import windows_arm64
    actual=windows_arm64.source_sha(tree)

@@ -85,6 +85,17 @@ class ReleasePlanTests(unittest.TestCase):
             self.check_plan(p,'nightly',19 if separate else 15)
             self.assertEqual(sum('build_flavor' in r for r in p['targets']),4 if separate else 0)
 
+    def test_nightly_head_plan(self):
+        data=self.nightly()
+        del data['official_run_id']
+        data.update(source_kind='upstream-head', upstream_branch='master',wayland_generation='UNIFIED',
+                    upstream_commit_url='https://github.com/rustdesk/rustdesk/commit/'+SHA)
+        self.path.write_text(json.dumps(data))
+        self.check_plan(drf.make_plan('nightly',self.path,self.event),'nightly')
+        self.event['inputs']['expected_sha']='e'*40
+        with self.assertRaisesRegex(ValueError,'HEAD dispatch mismatch'):
+            drf.make_plan('nightly',self.path,self.event)
+
     def test_main_route_binding(self):
         data=self.nightly(separate=True,main_route=True)
         self.check_plan(drf.make_plan('nightly',self.path,self.event),'nightly',19)

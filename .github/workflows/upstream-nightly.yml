@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 180
     outputs:
       upstream_sha: ${{ steps.selection.outputs.upstream_sha }}
-      compatibility_test_only: ${{ steps.selection.outputs.compatibility_test_only }}
+      compatibility_test_only: ${{ steps.selection.outputs.dedup_state == 'COMPATIBILITY_TEST_ONLY' }}
     permissions:
       contents: read
       actions: write
@@ -36,7 +36,7 @@ jobs:
         persist-credentials: false
     - run: python3 -m pip install -r requirements.txt
     - id: selection
-      name: Follow successful official run and deduplicate exact custom revision
+      name: Lock official default branch HEAD and deduplicate the build
       env:
         GH_TOKEN: ${{ github.token }}
         FORCE_RETRY: ${{ github.event_name == 'workflow_dispatch' && inputs.force_retry && 'true' || 'false' }}
