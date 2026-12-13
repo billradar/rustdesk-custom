@@ -12,4 +12,7 @@ def reason(job, annotations, log):
         return 'RUNNER_SHUTDOWN'
     if job['conclusion']=='failure' and any(s.get('name')=='Android official host dependencies' and s.get('conclusion')=='failure' for s in job.get('steps',[])) and 'INFRASTRUCTURE: SDK_INSTALL_RETRY_EXHAUSTED' in log:
         return 'SDK_DOWNLOAD'
+    if (job['conclusion'] == 'failure' and 'macos' in job.get('name', '').lower()
+            and 'INFRASTRUCTURE: COCOAPODS_DNS_RETRY_EXHAUSTED' in log):
+        return 'COCOAPODS_DNS_EXHAUSTED'
     return 'BUILD_OR_UNKNOWN'

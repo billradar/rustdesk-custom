@@ -248,7 +248,7 @@ def inspect(incoming, mode, api, download, diagnostics, observer_sha, now):
                          for a in artifacts) if tid.startswith('macos-aarch64-') else any(a.get('name')==artifact for a in artifacts)
             annotations,log=diagnostics(j)
             why=reason(j,annotations,log)
-            eligible=why not in ('BUILD_OR_UNKNOWN','NOT_FAILED') and not collides
+            eligible=why not in ('BUILD_OR_UNKNOWN','NOT_FAILED','COCOAPODS_DNS_EXHAUSTED') and not collides
             failed.append(dict(job_id=j['id'],targets=[tid],reason=why,eligible=eligible,artifact_collision=collides))
             if not eligible:blockers.append('UNSAFE_OR_UNKNOWN_TARGET_FAILURE')
         else:blockers.append('UNEXPECTED_TARGET_STATUS')

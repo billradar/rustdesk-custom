@@ -21,7 +21,15 @@ python3 scripts/platform/platform_commands.py "$source" macos "$PLATFORM_ARCH" s
 triplet=$(python3 -c 'import json;print(json.load(open(".work/platform-profile.json"))["triplet"])')
 "$VCPKG_ROOT/vcpkg" install --triplet "$triplet" --x-install-root="$VCPKG_ROOT/installed" --x-manifest-root="$source"
 # Follow the exact official macOS ARM deployment-target adjustments.
-python3 scripts/platform/platform_commands.py "$source" macos "$PLATFORM_ARCH" build
+# Scope the pod shim to the build, including Flutter's implicit pod install.
+(
+    shim=$(mktemp -d "${RUNNER_TEMP:?}/brf-pod.XXXXXX")
+    trap 'rm -rf -- "$shim"' EXIT
+    export BRF_REAL_POD
+    BRF_REAL_POD=$(type -P pod)
+    install -m 755 scripts/build/brf_pod.py "$shim/pod"
+    PATH="$shim:$PATH" python3 scripts/platform/platform_commands.py "$source" macos "$PLATFORM_ARCH" build
+)
 cd "$source"
 create-dmg --icon 'RustDesk.app' 200 190 --hide-extension 'RustDesk.app' --window-size 800 400 --app-drop-link 600 185 "rustdesk-$UPSTREAM_VERSION-$PLATFORM_ARCH-unsigned.dmg" ./flutter/build/macos/Build/Products/Release/RustDesk.app
 cd - >/dev/null
