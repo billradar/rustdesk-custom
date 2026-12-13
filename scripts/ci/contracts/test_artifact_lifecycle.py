@@ -127,9 +127,17 @@ class Acceptance(unittest.TestCase):
             self.assertEqual(args[:3],['gh','workflow','run'])
             self.assertIn('proof=123:2:'+SHA,args)
         root=acf.ROOT
-        for path in ('scripts/validation/build_reliability.py','scripts/ci/brf_recovery.py'):
-            text=(root/path).read_text()
-            self.assertNotRegex(text,r'/actions/jobs/[^ \n]+/rerun')
+        for path in ('scripts/ci/brf_recovery.py','scripts/ci/cd_recovery.py',
+                     'scripts/validation/retry_outcomes.py'):
+            self.assertFalse((root/path).exists())
+        source=(root/'scripts/validation/build_reliability.py').read_text()
+        self.assertNotIn('/actions/artifacts/',source)
+        self.assertNotRegex(source,r'/actions/jobs/[^ \n]+/rerun')
+        w=yaml.safe_load((root/'.github/workflows/build-reliability.yml').read_text())
+        for job in w['jobs'].values():
+            self.assertEqual(job['permissions']['actions'],'read')
+        self.assertNotIn('drf-target-recovery',w['jobs'])
+        self.assertNotIn('cif-recovery-advice',w['jobs'])
 
     def test_cleanup_does_not_change_publication_or_signing_authority(self):
         root=acf.ROOT/'.github/workflows'
