@@ -221,7 +221,7 @@ def dispatch(tag, force_retry=False, proof=None):
         '--ref', 'main',
         '-f', f'upstream_ref={tag}',
         '-f', 'release_mode=draft',
-        *(['-f','compatibility_proof='+proof] if proof else []),
+        *(['-f','proof='+proof] if proof else []),
         '-f', f'force_retry={str(force_retry).lower()}',
     ], check=True)
 
