@@ -200,3 +200,25 @@ class StableProof(unittest.TestCase):
                 stable_router.route()
                 self.assertEqual(start.called, bool(result))
                 self.assertEqual(probe.called, not result)
+
+
+    def test_pre_lock_failure_is_not_a_build(self):
+        row = dict(id=123, run_attempt=1, path=proof.PATH, head_branch='main',
+                   event='workflow_dispatch', status='completed', conclusion='failure',
+                   head_sha=BASE, repository=dict(full_name=proof.REPO),
+                   head_repository=dict(full_name=proof.REPO))
+        jobs = [dict(run_id=123, run_attempt=1, head_sha=BASE, status='completed',
+                     name='01 · Source', conclusion='failure', steps=[
+                         dict(name='Run python3 scripts/release/channel.py resolve --channel stable',
+                              number=6, conclusion='failure'),
+                         dict(name='Automatically freeze Stable build identity',
+                              number=9, conclusion='skipped')]),
+                dict(run_id=123, run_attempt=1, head_sha=BASE, status='completed',
+                     name='03 · Prepare', conclusion='skipped')]
+        with patch.object(stable_router, 'api', return_value=dict(total_count=2, jobs=jobs)):
+            self.assertTrue(stable_router.failed_before_lock(row))
+            jobs[1]['conclusion'] = 'success'
+            self.assertFalse(stable_router.failed_before_lock(row))
+            jobs[1]['conclusion'] = 'skipped'
+            jobs[0]['steps'][1]['conclusion'] = 'success'
+            self.assertFalse(stable_router.failed_before_lock(row))
