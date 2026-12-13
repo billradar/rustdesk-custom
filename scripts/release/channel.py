@@ -249,7 +249,7 @@ def resolve(channel,ref='',discovery_only=False):
         from scripts.build import stable_dryrun_admission as admission
         from scripts.release.compat_proof import dispatch_proof, verify_dispatch
         if dispatch_proof():
-            data['compatibility_proof'] = verify_dispatch(data)
+            data['proof'] = verify_dispatch(data)
         elif ref == admission.TAG or data['upstream_sha'] == admission.SOURCE:
             event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
             admission.context(os.environ,event)
