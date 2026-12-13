@@ -1,4 +1,4 @@
-"""Resolve verified Stable dry-run or Nightly proof by immutable run selector."""
+"""Resolve verified upstream compatibility by immutable run selector."""
 import hashlib
 import json
 import os
@@ -71,6 +71,15 @@ def emit():
 
 
 
+def recorded_proof(record):
+    """Read the canonical field or the immutable legacy lock/manifest field."""
+    token = record.get('compatibility_proof', '')
+    legacy = record.get('nightly_proof', '')
+    if token and legacy and token != legacy:
+        raise ValueError('Conflicting compatibility proof fields')
+    return token or legacy
+
+
 def dispatch_proof(sha=None):
     """Read the immutable selector checked in tag.yml resolve before any worker.
     No worker can choose a different ref or inherit this from a PR or dry-run.
@@ -81,7 +90,7 @@ def dispatch_proof(sha=None):
             or e.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or not e.get('GITHUB_EVENT_PATH')):
         return ''
     inputs = json.loads(Path(e['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))['inputs']
-    token = inputs.get('nightly_proof','')
+    token = recorded_proof(inputs)
     if not token:
         return ''
     if (not re.fullmatch('[1-9][0-9]*:[1-9][0-9]*:[a-f0-9]{40}',token)
@@ -111,10 +120,10 @@ def verify_record(token,sha,version,revision):
     run = api(f'repos/{REPO}/actions/runs/{run_id}')
     if sha != source or run.get('id') != int(run_id) or run.get('run_attempt') != int(attempt):
         raise ValueError('Stable compatibility proof mismatch')
-    # The historical nightly_proof field is a transport. Trust the API path only.
+    # Proof kind is determined by the trusted Actions path and mode, not the field name.
     from scripts.release import stable_dryrun_proof as stable
     if run.get('path') in (stable.PATH, stable.MANUAL) or (
-            run.get('path') == PATH and stable.is_dry_run(run)):
+            run.get('path') == PATH and stable.is_eligible(run)):
         try:
             stable.verify(run, sha, version, revision)
             return
