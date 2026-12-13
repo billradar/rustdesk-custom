@@ -99,6 +99,12 @@ The job summaries record actual cache observations and SDK preparation durations
 
 Hosted PR A correction: #310 run 48851854918 restored incomplete NDK trees on Android ARM64 and ARMv7, while the fresh x86_64 NDK compiled successfully. Disable setup-ndk local-cache; verify actual clang and clang++ executables before vcpkg. Other portable download caches remain enabled. No extra version registry or production change.
 
+### BRF dependency recovery
+
+CI-only pinned POSIX Git fetch and formal Intel macOS locked Cargo prefetch retry transient network diagnostics after 10 and 30 seconds within 300 and 600 seconds respectively. Git source verification still runs before checkout. Cargo must preserve the lock. Fetch logs contain status, retry count and elapsed time only. CocoaPods retries only the install command on CDN DNS errors, including in shared CD workers. These local retries do not authorize a fresh job after exhaustion.
+
+The trusted manual DRF observer recognizes failed Android host APT fetches and rustup distribution DNS errors within its existing two-retry cap. Branch CI remains advisory. CD automatic job recovery has no new permissions. See #317.
+
 ### BRF integration (PR B, CI-only recovery)
 
 The trusted default-branch completion observer has separate read-only CIF advice and isolated manual DRF recovery jobs. The latter accepts only the exact current main `dry-run-manual.yml` dispatch, running the same trusted observer revision. It checks the original successful planning job and the exact plan archive/digest, canonical target coverage, current run attempt and current branch SHA, and refuses any newer run. It inventories all logical jobs and retained same-run source/Bridge and successful-worker artifacts, including Mac ARM64 receipts. It never grants qualification from those metadata checks. Only independent failed leaf targets with explicit capacity, runner shutdown/communication-loss, or Android SDK installer exhaustion evidence may be selected; a build/unknown failure, paired cell, expired or colliding receipt, incomplete inventory or unrelated failed job blocks automatic recovery. A second full observation must agree before requesting one job-specific rerun with its dependent gates; the observer serializes per original run and never retries the POST on an ambiguous response. Successful reports remain in the same run, with their original attempt, and the existing DRF aggregate and native gate recheck all required targets. No more than two additional attempts per run. `CIF_BRF_DRF_AUTO_RETRY=false` retains diagnosis without mutation.
@@ -114,6 +120,60 @@ CIF branch advice independently checks the latest branch run, live PR head/base/
 - [ ] Ordinary Stable and Nightly CD dry-run completion receipts, formal native-only routes, source/variant integrity, unchanged signing and release boundary; no historical approval renewal or production action without authorization.
 - [ ] Compare measured time, queueing, runner occupancy, cache hits, and failures. CD cache rollout, Linux default pairing, and production release remain separate decisions after evidence and review.
 
-### BFP Intel macOS runtime reuse (CI-only candidate)
+### macOS runtime
 
-Run 48917573505 showed Homebrew compiling LLVM 23 and its dependency chain on native macOS Intel; the Python link step also collided with the hosted interpreter. The exact RustDesk 1.5.5 formal CI candidate `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf` now preflights preinstalled `llvm@20` (native architecture, executable and libclang initialization), uses explicit bindgen paths without globally replacing Apple Clang, and installs `create-dmg` 1.3.0 privately from its SHA256-pinned archive. Existing pkg-config and Xcode are required. The shared adapter still checks the official source signature and rejects changes to the specific runtime step. No Homebrew install/upgrade or LLVM source fallback occurs on this reviewed path; missing tools fail closed. NASM, Rust, Flutter, vcpkg, independent sources and package gates remain unchanged. ARM64, nonformal and production/CD paths are unchanged. This is not release approval; require hosted Intel Standard and SOS DMG/package evidence before considering broader reuse. The shell utility is installed per worker invocation; there is no new cross-run toolchain cache.
+The shared macOS setup uses the upstream Xcode libclang approach on both architectures. For older recipes it drops LLVM from the create-dmg install command. The 1.5.5 Intel optimization additionally checks Xcode libclang and installs the hash-verified create-dmg archive privately. Validate both Standard and SOS on hosted runners.
+
+### RustDesk 1.5.5 dependency overlays
+
+For c8fcee54fa301850cbe22190e0c2dc38ba4f67bf only, the v4 preparation step checks the original and resulting Cargo.lock hashes before applying common patches. The overlay imports the upstream openssl, openssl-src, openssl-sys, zstd-safe and zstd-sys lock entries. The Linux worker also substitutes the reviewed libdrmtap 0.6.3 commit after verifying the stock build.py. Package reports record the actual library revision. Other upstream commits keep their own dependencies. These overlays are tracked by the custom repository SHA and file inventory, separate from the shared v4.2 patch series. Rebuild and validate both variants before release.
+
+### Post-run observations (#293)
+
+The CI dashboard includes observation.json when API data is available. With
+authenticated read-only gh access, compare completed runs using
+`python3 -m scripts.ci.run_audit RUN_ID [RUN_ID ...] --output observations.json`.
+Record hosted L2 and FULL separately. Check the planned scope before interpreting
+the 15 fixture slots. Report names can survive retries. Missing names can also
+mean expired or unavailable inventory. Verify report contents, SHA, receipt
+and gate independently. Route labels are hints derived from workflow titles.
+
+Collect manual DRF, Stable Formal, Nightly Formal, ordinary Stable (#315) and
+ordinary Nightly dry-run independently. Ordinary CD needs its own release
+completion evidence. Record BRF recovery, cancellation, parent resumption,
+Nightly proof, Stable fallback and negative signing/publication tests separately.
+An observation never grants admission or closes an acceptance item.
+
+### BFP observations (#314)
+
+The timing section maps each target to job IDs. Empty or multiple IDs need
+review. Each paired worker contributes once. Only the latest execution per
+job name survives, grouped by its own attempt. Positive completed intervals
+give observed concurrency, span and worker seconds, excluding incomplete
+timings. These are neither billing totals nor DAG critical paths. Creation
+to start includes possible dependency and scheduling delays. Steps at least
+600 seconds are ranked for log review. Missing timings stay null.
+
+#### Partial Formal baseline, reviewed 2026-12-13
+
+Approximate first-to-last available log timestamps in seconds. These samples
+lack verified attempt and cache state. Do not compare them as cold/warm trials.
+
+| Run and job | Worker | Log span (s) |
+| --- | --- | ---: |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235750) | windows · aarch64 · standard | 1991 |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235752) | windows · aarch64 · sos | 2091 |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235817) | macos · aarch64 · sos | 2266 |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235835) | android · aarch64 · standard | 1407 |
+| [49011661331](https://github.com/billradar/rustdesk-custom/actions/runs/49011661331/job/150756235852) | macos · x86_64 · standard | 2197 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290612) | windows · aarch64 · standard | 2002 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290677) | windows · aarch64 · sos | 1999 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290680) | android · armv7 · standard | 1322 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290709) | android · aarch64 · standard | 3129 |
+| [49011715755](https://github.com/billradar/rustdesk-custom/actions/runs/49011715755/job/150756290717) | macos · aarch64 · standard | 2113 |
+
+Android aarch64 varies by 1,722 seconds. Inspect dependency downloads, 429
+responses and Gradle compilation before attributing the gap. Intel Standard
+alone cannot establish both DMGs or gate success. Still needed are #1245
+final timings, comparable source and recipe IDs, Windows ABI and cache logs,
+Linux pilot controls, billing and rollback trials. Production remains out of scope.

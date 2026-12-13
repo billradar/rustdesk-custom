@@ -1,4 +1,5 @@
 """Official archive lookup, verified cache reads, and untouched fallback path."""
+import shutil
 import hashlib
 import io
 import json
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import yaml
+import zipfile
 
 from scripts.ci import bfp_sdk as sdk
 from scripts.ci.planner import ROOT
@@ -18,6 +20,22 @@ class SDKTests(unittest.TestCase):
                  archive=f'stable/{sdk.OS[host]}/flutter_{sdk.OS[host]}_3.24.5-stable.zip',sha256=hashlib.sha256(payload).hexdigest())
         manifest=dict(base_url=sdk.ORIGIN.rstrip('/'),releases=[row])
         return manifest,row
+
+    def test_windows_extracts_verified_sdk_with_explicit_unzip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env=dict(RUSTDESK_UNZIP=shutil.which('unzip'), RUNNER_TEMP=tmp, BFP_FLUTTER_VERSION='3.24.5', LOCALAPPDATA=tmp,
+                     GITHUB_ENV=str(Path(tmp)/'env'), GITHUB_PATH=str(Path(tmp)/'path'))
+            root=sdk.workspace(env)
+            (root/'downloads').mkdir(parents=True)
+            archive=root/'downloads/flutter_windows_3.24.5-stable.zip'
+            with zipfile.ZipFile(archive,'w') as z:
+                z.writestr('flutter/bin/flutter',b'fixture')
+            manifest,_=self.fixture(payload=archive.read_bytes())
+            identity=sdk.select(manifest,'3.24.5','Windows','x64')
+            (root/'identity.json').write_text(json.dumps(identity))
+            with patch.dict('os.environ',PATH=''), patch.object(sdk,'write_output'):
+                sdk.execute(env,('Windows','x64'),'install','bfp-cd-stable-')
+            self.assertEqual((root/'sdk/flutter/bin/flutter').read_bytes(),b'fixture')
 
     def test_official_manifest_and_exact_arch(self):
         for host,arch in (('Windows','x64'),('macOS','arm64'),('Linux','x64')):
@@ -58,14 +76,17 @@ class SDKTests(unittest.TestCase):
     def test_archive_saved_before_project_mutation_and_fallback(self):
         w=yaml.safe_load((ROOT/'.github/workflows/dry-run.yml').read_text())
         for job in ('package','windows-arm64-fixture'):
-            steps=w['jobs'][job]['steps'];plan=next(i for i,s in enumerate(steps) if s.get('id')=='bfp-sdk-plan')
+            caller=w['jobs'][job]['steps']
+            worker=next(i for i,s in enumerate(caller) if s.get('uses')=='./.github/actions/worker-sdk')
+            steps=yaml.safe_load((ROOT/'.github/actions/worker-sdk/action.yml').read_text())['runs']['steps']
+            plan=next(i for i,s in enumerate(steps) if s.get('id')=='bfp-sdk-plan')
             install=next(i for i,s in enumerate(steps) if s.get('id')=='bfp-sdk-install')
             save=next(i for i,s in enumerate(steps) if s.get('uses','').startswith('actions/cache/save@'))
-            fallback=next(i for i,s in enumerate(steps) if s.get('uses','').startswith('subosito/flutter-action@'))
-            self.assertLess(plan,install);self.assertLess(install,save);self.assertLess(save,fallback)
+            fallback=next(i for i,s in enumerate(caller) if s.get('uses','').startswith('subosito/flutter-action@'))
+            self.assertLess(plan,install);self.assertLess(install,save);self.assertLess(worker,fallback)
             self.assertEqual(steps[save]['with']['path'],'${{ steps.bfp-sdk-plan.outputs.path }}')
             self.assertIn("steps.bfp-sdk-install.outcome == 'success'",steps[save]['if'])
-            self.assertEqual(steps[fallback]['if'],"steps.bfp-sdk-install.outcome != 'success'")
+            self.assertEqual(caller[fallback]['if'],"steps.worker-sdk.outputs.sdk != 'success'")
             self.assertTrue(steps[install]['continue-on-error'])
         ndk=next(s for s in w['jobs']['package']['steps'] if s.get('id')=='ndk')
         self.assertIs(ndk['with']['local-cache'],False)
@@ -74,4 +95,4 @@ class SDKTests(unittest.TestCase):
         self.assertLess(steps.index(ndk),steps.index(verify))
         self.assertLess(steps.index(verify),next(i for i,s in enumerate(steps) if s.get('uses','').startswith('lukka/run-vcpkg@')))
         self.assertIn('steps.ndk.outputs.ndk-path',verify['env']['NDK_PATH'])
-        self.assertIn('test -x "$toolchain/clang" && test -x "$toolchain/clang++"',verify['run'])
+        self.assertIn('test -x "$toolchain/clang" && test -x "$toolchain/clang++"',(ROOT/'scripts/build/ndk_compilers.sh').read_text())

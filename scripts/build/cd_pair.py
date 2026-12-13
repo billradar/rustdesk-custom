@@ -15,19 +15,12 @@ SECOND = WORK / 'pair-sos'
 
 
 def schedule(rows, enabled):
-    if not enabled:
-        return rows
-    result = []
-    for row in rows:
-        peers = [r for r in rows if (r['platform'], r['arch']) == (row['platform'], row['arch'])]
-        if (row['platform'] in ('linux', 'macos') and len(peers) == 2
-                and {r['variant'] for r in peers} == {'standard', 'sos'}
-                and len({r['runner'] for r in peers}) == 1):
-            if row['variant'] == 'standard':
-                result.append(dict(row, paired=True))
-        else:
-            result.append(row)
-    return result
+    from scripts.build.schedule import project
+    projected = project(rows, ('linux','macos') if enabled else ())
+    for row in projected:
+        if not row['paired']:
+            del row['paired']
+    return projected
 
 
 def identity(tree):

@@ -158,6 +158,8 @@ def main():
     event=read_json(Path(os.environ['GITHUB_EVENT_PATH']))
     release_execution.verify(a.channel,'dry-run',event,a.plan,a.resolved)
     receipt=complete(read_json(a.plan),read_json(a.report),a.root,attempt=int(os.environ['GITHUB_RUN_ATTEMPT']),aggregate_checksums=a.aggregate_checksums)
+    from scripts.ci.matrix_acceptance import record
+    record(receipt, os.environ, a.channel, read_json(a.plan)['separate_wayland'])
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(receipt,indent=2,sort_keys=True)+'\n')
     print('DRF ordinary dry-run complete; metadata only, no reuse or release authority')

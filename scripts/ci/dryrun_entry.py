@@ -41,13 +41,13 @@ def dispatch_kind(env, event):
         return None
     common = {'formal_source_sha', 'release_mode', 'force_retry'}
     if caller == f'{REPO}/.github/workflows/tag.yml@{ref}':
-        if set(inputs) <= common | {'upstream_ref'} and inputs.get('upstream_ref', '') == '':
+        if set(inputs) <= common | {'upstream_ref','nightly_proof'} and inputs.get('nightly_proof','') == '' and inputs.get('upstream_ref', '') == '':
             return FORMAL['tag.yml']
     elif caller == f'{REPO}/.github/workflows/nightly.yml@{ref}':
-        routes = {'main_route_plan', 'display_label', 'official_run_id', 'expected_sha'}
+        routes = {'main_route_plan', 'display_label', 'official_run_id', 'expected_sha','stable_probe'}
         if (set(inputs) <= common | routes | {'include_wayland'}
                 and all(inputs.get(k, '') == '' for k in routes)
-                and false_input(inputs.get('include_wayland'))):
+                and false_input(inputs.get('include_wayland', False))):
             return FORMAL['nightly.yml']
     return None
 

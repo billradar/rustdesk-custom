@@ -41,7 +41,7 @@ def context(env, event):
     require(valid_sha(env.get('GITHUB_SHA')) and positive(env.get('GITHUB_RUN_ID'))
             and positive(env.get('GITHUB_RUN_ATTEMPT')), 'missing run identity')
     inputs = event.get('inputs') if isinstance(event, dict) else None
-    require(isinstance(inputs, dict) and set(inputs) <= INPUTS
+    require(isinstance(inputs, dict) and set(inputs) <= INPUTS | {'nightly_proof'} and inputs.get('nightly_proof','') == ''
             and inputs.get('upstream_ref') == TAG and inputs.get('release_mode') == 'dry-run'
             and inputs.get('formal_source_sha', '') == ''
             and (inputs.get('force_retry', False) is False or inputs.get('force_retry') == 'false'),
@@ -104,6 +104,11 @@ def event_context(sha=SOURCE, *, env=None, event=None):
 def lock_marker(sha=SOURCE, *, env=None, event=None):
     # The existing artifact selector binds the planning attempt separately.
     identity = event_context(sha, env=env, event=event)
+    return marker_fields(identity)
+
+
+def marker_fields(identity):
+    # Comparison only. Admission always goes through event_context above.
     return dict(schema='stable-155-dry-run-lock-v1', upstream_sha=SOURCE,
                 upstream_tag=TAG, official_release_id=473646319,
                 patchset='v4', patch_revision=2, patch_hashes=review.PATCH_HASHES,

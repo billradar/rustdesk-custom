@@ -51,6 +51,9 @@ def gate(p,needs,*,custom_sha,run_id,attempt):
     for key,required in [('formal-summary',base),('windows-arm64-summary',arm)]:
         if not required:continue
         r=json.loads(needs[key]['outputs']['cif_evidence']);m=r['formal_validation']
+        lane = g['windows_arm64'] if key == 'windows-arm64-summary' else g['package'] + g['linux']
+        if sorted(r['target_ids']) != sorted(row['id'] for row in lane):
+            raise ValueError('native target assigned to wrong report lane')
         if (m.get('release_eligible') is not False or m.get('upstream_sha')!=p['native_source']['sha']
             or m.get('custom_repository_sha')!=custom_sha or m.get('workflow_run')!=str(run_id)
             or (marker is not None and marker!=m)):
@@ -89,6 +92,9 @@ def main():
     if a.mode=='summary':write_output('evidence',summary(a.report,a.kind))
     else:
         r=gate(json.loads(os.environ['CIF_PLAN']),json.loads(os.environ['CIF_NEEDS']),custom_sha=os.environ['GITHUB_SHA'],run_id=int(os.environ['GITHUB_RUN_ID']),attempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
+        if json.loads(os.environ['CIF_PLAN']).get('validation_mode') == 'FULL':
+            from scripts.ci.matrix_acceptance import record
+            record(r['drf_evidence'], os.environ)
         write_output('receipt',r);print(json.dumps(r,indent=2,sort_keys=True))
         if a.output:
             a.output.parent.mkdir(parents=True,exist_ok=True)

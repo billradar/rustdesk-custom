@@ -21,29 +21,27 @@ class RetiredNightlyProfileTest(unittest.TestCase):
     def api(self, path):
         if path == 'repos/rustdesk/rustdesk':
             return {'default_branch': 'master'}
-        if 'flutter-nightly.yml/runs?' in path:
-            return {'workflow_runs': [self.run]}
+        if path.endswith('/commits/master'):
+            return {'sha':self.sha}
         if '/contents/Cargo.toml?' in path:
             cargo = '[package]\nname = "rustdesk"\nversion = "1.5.1"\n'
             return {'content': base64.b64encode(cargo.encode()).decode()}
         raise AssertionError(path)
 
     @patch.object(nightly, 'api')
-    def test_router_skips_retired_profile_with_provenance(self, mock_api):
+    def test_head_tries_active_family_without_reviving_archive(self, mock_api):
         mock_api.side_effect = self.api
-        data = nightly.discover(allow_retired_skip=True)
-        self.assertEqual(data['dedup_state'], 'RETIRED_PROFILE')
-        self.assertEqual(data['upstream_sha'], self.sha)
-        self.assertEqual(data['upstream_version'], '1.5.1')
-        self.assertFalse(data['build_needed'])
-        self.assertNotIn('patchset', data)
+        for router in (True,False):
+            data=nightly.discover(allow_retired_skip=router)
+            self.assertEqual(data['upstream_sha'], self.sha)
+            self.assertEqual(data['patchset'],'v4')
+            self.assertTrue(data['fallback'])
+            self.assertFalse(data['stable_allowed'])
 
-    @patch.object(nightly, 'api')
-    def test_downstream_resolve_still_rejects_retired_profile(self, mock_api):
-        mock_api.side_effect = self.api
-        with self.assertRaisesRegex(ValueError, 'Retired Patchset v2'):
-            nightly.discover()
-
-
-if __name__ == '__main__':
-    unittest.main()
+    def test_future_head_versions(self):
+        for version in ('1.5.6','1.6.0-beta.1','2.0.0-rc.1+build.4'):
+            profile=nightly.profile_for_version(version,'nightly',source_sha=self.sha)
+            self.assertEqual(profile['selected'],'v4')
+            self.assertTrue(profile['fallback'])
+            with self.assertRaises(ValueError):
+                nightly.profile_for_version(version,'stable',source_sha=self.sha)

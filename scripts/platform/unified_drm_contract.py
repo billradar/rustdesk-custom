@@ -95,8 +95,30 @@ class UnifiedDrmContract(unittest.TestCase):
         builder=(Path(drm.__file__).resolve().parents[2]/'scripts/build/linux.sh').read_text()
         self.assertLess(builder.index('python3 -m scripts.platform.unified_drm'),
                         builder.index('p.write_text(s.replace(old'))
-        self.assertIn("reviewed['signature']==current['signature']==recipe_signature(source(tree))",
+        self.assertIn("reviewed['signature']==current['signature'] and",
                       Path(drm.__file__).read_text())
+
+    def test_hdr_backport(self):
+        self.assertEqual(drm.version_for(drm.target_pin(drm.CI_STABLE_SOURCE)), '0.6.3')
+        self.assertEqual(drm.version_for(drm.target_pin(drm.SOURCE)), '0.6.1')
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'build.py'
+            p.write_text(drm.PIN)
+            with self.assertRaises(ValueError):
+                drm.backport_hdr(td)
+            with patch.object(drm,'BUILD_SHA256',drm.sha(p)):
+                drm.backport_hdr(td)
+            self.assertEqual(p.read_text(),drm.HDR_PIN)
+
+    def test_head_pin_bound_to_manifest(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(drm.nightly_head,'active',return_value=True):
+            p=Path(td)/'build.py'
+            p.write_text("LIBDRMTAP_SHA_PINNED = '"+'e'*40+"'\n")
+            self.assertEqual(drm.dependency_pin(td),'e'*40)
+            p.write_text(p.read_text()*2)
+            with self.assertRaises(ValueError):
+                drm.dependency_pin(td)
+            self.assertIsNone(drm.dependency_pin(td,optional=True))
 
     def test_missing_native_payload_fails(self):
         with tempfile.TemporaryDirectory() as td:

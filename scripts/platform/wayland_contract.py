@@ -62,7 +62,8 @@ class WorkflowContract(unittest.TestCase):
             self.assertNotIn('permissions',job)
         for file, channel in [('nightly.yml','nightly')]:
             parent=yaml.safe_load((ROOT/'.github/workflows'/file).read_text())
-            self.assertTrue(parent['on']['workflow_dispatch']['inputs']['include_wayland']['default'])
+            self.assertNotIn('include_wayland',parent['on']['workflow_dispatch']['inputs'])
+            self.assertNotIn('wayland=',parent['run-name'])
             call=parent['jobs']['wayland-build']
             self.assertEqual(call['uses'],'./.github/workflows/wayland.yml')
             self.assertEqual(call['with']['channel'],channel)
@@ -187,6 +188,7 @@ class BuildEntrypointContract(unittest.TestCase):
 
     def run_entrypoint(self,folder,platform,variant,flavor,arch='x86_64'):
         env={'PLATFORM':platform,'PLATFORM_ARCH':arch,'VARIANT':variant,
+             'BUILD_CHANNEL':'nightly','BUILD_CONFIGURATION':'PRODUCTION',
              'BUILD_FLAVOR':flavor,'GITHUB_RUN_ID':'42','GITHUB_JOB':'fixture',
              'UPSTREAM_EXPECTED_SHA':'a'*40,'PATCHSET':'v2'}
         previous=Path.cwd()

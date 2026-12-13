@@ -26,7 +26,6 @@ def fixture(kind):
     file = {'manual':entry.MANUAL, 'stable-formal':'tag.yml', 'nightly-formal':'nightly.yml'}[kind]
     env = dict(BASE, GITHUB_WORKFLOW_REF=f'{entry.REPO}/.github/workflows/{file}@{REF}')
     inputs = {'source_sha':SOURCE} if kind=='manual' else dict(formal_source_sha=SOURCE, release_mode='dry-run', force_retry='false')
-    if kind=='nightly-formal':inputs['include_wayland']='false'
     return env, dict(inputs=inputs)
 
 
@@ -119,6 +118,10 @@ class EntryTests(unittest.TestCase):
             needs=WorkflowTests().native_results(p)
             result=native_gate(p,needs,**IDENTITY)
             evidence=verify(p,result)
+            from scripts.ci.matrix_acceptance import check
+            self.assertEqual(check(evidence, env)['targets'], 15)
+            with self.assertRaises(ValueError):
+                check(evidence, dict(env, GITHUB_SHA='2'*40))
             self.assertEqual(evidence['identity']['entry_kind'],kind)
             self.assertFalse(result['release_eligible'])
             self.assertFalse(evidence['cross_run_reusable'])

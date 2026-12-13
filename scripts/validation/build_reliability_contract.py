@@ -163,15 +163,15 @@ class RecoveryTests(unittest.TestCase):
                       created_at='2026-10-29T17:53:43Z',started_at='2026-10-29T17:53:45Z',
                       completed_at='2026-10-29T17:53:54Z')
 
-    def invoke(self, log='The runner has received a shutdown signal.', annotations=None):
+    def invoke(self, log='The runner has received a shutdown signal.', annotations=None, comparison='identical', snapshots=('ok','ok')):
         def api(path):
-            if '/compare/' in path:return {'status':'ahead'}
+            if '/compare/' in path:return {'status':comparison}
             return self.run
         def pages(path,key=None):
             return [self.job] if '/jobs?' in path else annotations or []
         def gh(*args):
             return '' if '--method' in args else log
-        with patch.object(recovery,'api',side_effect=api),patch.object(recovery,'pages',side_effect=pages),patch.object(recovery,'gh',side_effect=gh) as calls:
+        with patch.object(recovery,'recovery_snapshot',side_effect=snapshots),patch.object(recovery,'api',side_effect=api),patch.object(recovery,'pages',side_effect=pages),patch.object(recovery,'gh',side_effect=gh) as calls:
             report=recovery.process({'workflow_run':copy.deepcopy(self.run)},'example/repo',self.output)
             return report,calls
 
@@ -264,6 +264,13 @@ class RecoveryTests(unittest.TestCase):
             report,_=self.invoke()
             self.assertEqual(report['recovery'],'MANUAL_REVIEW')
 
+    def test_stale_and_changed_evidence_never_posts(self):
+        for options in (dict(comparison='ahead'), dict(snapshots=['a','b']),
+                        dict(snapshots=[ValueError('MISSING_TARGET')])):
+            report,calls=self.invoke(**options)
+            self.assertEqual(report['recovery'],'MANUAL_REVIEW')
+            self.assertFalse(any('--method' in c.args for c in calls.call_args_list))
+
     def test_foreign_main_history_cannot_be_retried(self):
         def api(path):
             return {'status':'diverged'} if '/compare/' in path else self.run
@@ -280,6 +287,29 @@ class RecoveryTests(unittest.TestCase):
             report=recovery.process({'workflow_run':incoming},'example/repo',self.output)
         self.assertEqual(report['recovery'],'SKIPPED_STALE_EVENT')
         gh.assert_not_called()
+
+    def test_first_failed_step_without_log(self):
+        from scripts.validation.build_reliability import report_job
+        from scripts.validation.summary import recovery_card
+        job=dict(id=4,name='prepare',conclusion='failure',steps=[
+            dict(number=1,name='checkout',conclusion='success'),
+            dict(number=2,name='apply <patch>',conclusion='failure'),
+            dict(number=3,name='cleanup',conclusion='failure')])
+        result=report_job(job,'BUILD_OR_UNKNOWN')
+        self.assertEqual(result['failed_step_number'],2)
+        self.assertFalse(result['retry_eligible'])
+        card=recovery_card(dict(workflow='.github/workflows/nightly.yml',jobs=[result]),3)
+        self.assertIn('apply &lt;patch&gt;',card)
+        self.assertNotIn('cleanup',card)
+
+    def test_auto_wayland_title_only_for_nightly(self):
+        run = dict(self.run, display_title=self.run['display_title'].replace('wayland=true','wayland=auto'))
+        self.assertTrue(recovery.verify_run(run,'example/repo'))
+        run['path'] = '.github/workflows/tag.yml'
+        self.assertFalse(recovery.verify_run(run,'example/repo'))
+        for path in recovery.WORKFLOWS:
+            current = dict(run, path=path, display_title=run['display_title'].replace(' / wayland=auto',''))
+            self.assertTrue(recovery.verify_run(current,'example/repo'))
 
     def test_untrusted_context_cannot_regain_privileges(self):
         for changes in ({'head_branch':'development'},{'event':'pull_request'},

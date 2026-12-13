@@ -61,28 +61,25 @@ python3 scripts/validation/repository_contract.py
 ### Stable
 
 1. 打开 **Stable Release Pipeline**（`.github/workflows/tag.yml`）。
-2. `upstream_ref` 填官方 Stable tag（例如当前已准入的 `1.5.3`）；留空表示自动解析当前官方 Stable。以工作流解析结果中的版本和 SHA 为准。
-3. `include_wayland` 默认开启；启用时两个 Wayland DEB 会参与验证并随发布附加。该变体仍是实验性构建。
+2. 自动构建请使用 **Upstream · Main / Nightly / Stable**。Tag 的 nightly_proof 由协调器生成，手工验证仍可使用 dry-run。
+3. Stable 不提供独立 Wayland 包。1.5.5 的 DRM 与 DRM Wake 随普通 Linux 目标构建。
 4. 初次验证使用 `dry-run`。确认来源 SHA、patchset、revision、必需平台和聚合资格均匹配后，选择 `draft` 创建 GitHub Draft Release；构建流没有 `release` 模式。
 5. 正式发布由你手动触发独立的 `publish-stable.yml`，填写准确 Draft ID、Tag 和 manifest SHA256；它会重新校验准确身份和远端资产。若已有完整、身份完全匹配的 Draft，流程会复核后发布该 Draft；不匹配或不完整时会停止，不能通过删 Release、改身份字段或手动覆盖资产来绕过。
 
-Stable router（`.github/workflows/upstream-stable.yml`）每小时发现官方最新 Stable；只有版本高于仓库中最近一个已完成 Stable 版本时，才自动路由到 `main` 上的签名私有 Draft 构建。手动运行默认遵守同一版本门槛；显式勾选 `allow_same_version` 后，可让同版本继续经过发布预检，仍会跳过身份完全相同的已完成构建。路由会核对完整资产清单和摘要，不会公开发布。
+Main 每小时第 41 分钟检查上游，另在 UTC 07:17 和 19:17 补查。手动选择 both、nightly、stable 或 history。历史任务保存提交和差异 90 天。Stable 仅接受同一 main 提交、官方标签 SHA、补丁和平台矩阵的成功证明。缺失时自动发起不签名的 Nightly 补测，通过后下次轮询构建 Stable Draft。
 
 ### Nightly
 
-1. 自动同步由 **Upstream Nightly Router**（`.github/workflows/upstream-nightly.yml`）每日 UTC 02:23（香港时间 10:23）启动，避开整点；不保证这是低峰时段或能准点执行。路由检查最新获准的官方 Nightly 并派发构建，不等待当天尚未完成或未获准的运行；GitHub schedule 可能延迟。
-   - 上游整体失败仅在已审查的 Windows 最终签名步骤为唯一失败、前置编译与必要任务完整时放行；其余失败保守阻断。我们的构建矩阵和签名门禁保持不变。
-2. Nightly 自动 Router 的构建标题展示官方版本、上游 SHA 前 8 位、Patchset 名称与组合 SHA-256 前 8 位、Coordinator Lite Build Identity 前 8 位。它们只用于显示；去重始终使用完整身份。手动直接运行 `nightly.yml` 时 `display_label` 留空，保留 `Nightly latest / 定制仓库 SHA` 形式；若 Router 传来的展示标签与实际解析结果不符，构建会在解析阶段停止。
-
-2. 手动构建时运行 **Nightly Build Pipeline**（`.github/workflows/nightly.yml`），选择 `main` 分支。手动和自动均选择启动时最新获准的官方 `flutter-nightly.yml` 运行，不再提供 `official_run_id`、`expected_sha` 输入。解析阶段记录运行 ID 并锁定完整源码 SHA，后续各阶段共用该 SHA。
-3. `release_mode` 选 `dry-run` 做无发布验证，`draft` 创建私有 prerelease Draft；Nightly 的公开发布已屏蔽。生产模式要求所有平台与 Android 生产签名门禁通过。`include_wayland` 默认开启。
+1. **Upstream · Main / Nightly / Stable** 读取官方默认分支最新提交，按完整 SHA 和构建配置去重。下游发现分支已移动时终止本次构建。
+2. 手动运行 **Nightly Build Pipeline** 时选择本仓库的 main，留空运行 ID 和 SHA。无需等待上游构建成功或人工审核接口指纹。
+3. 选择 dry-run 验证构建，选择 draft 创建私有草稿。历史运行 ID 仅供隔离试跑。
 4. development 分支只允许 `dry-run`，用于开发验证；不得把 development 的构建结果当作 main 的发布资格。
-5. 上游 SHA、按上游版本选择的 patchset 及 Common/SOS 补丁哈希、模式、Wayland 策略和签名模式都相同时，重复 Nightly 会跳过；自定义提交 SHA 和官方运行 ID 只作来源记录。自动失败最多尝试三次；达到上限后先读日志并定位首个失败步骤，再决定是否修复后重跑。不要为了强制重建而更改历史记录或伪造 SHA。
+5. 相同上游 SHA 和补丁哈希的运行已成功或正在执行时跳过。HEAD 构建失败后每隔至少 6 小时再试，同一 main 提交最多尝试 3 次。耗尽后显示 WAIT_FOR_CHANGE，main、上游或补丁更新后自动重试。取消和来源不明的运行不会自动重试。
 6. Nightly 只生成私有 Draft，不进入原生证明发布流程。已有公开 Nightly 不会被隐藏、删除或替换。
 
 ### Wayland 变体
 
-`wayland.yml` 是被 Stable/Nightly 调用的 reusable workflow，不能作为独立手动发布入口。通过父工作流的 `include_wayland` 开关控制。启用时 x86_64 与 aarch64 两个 DEB 都必须完成来源、包内容及聚合检查；任一目标失败则父流程不能发布完整批次。见 [Wayland 操作和门禁](wayland-unattended.md)。
+新 Nightly HEAD 默认使用统一 Linux 打包。旧版历史试跑沿用原有 Wayland 策略。Linux 的 DRM 依赖提交由本次源码声明，打包和汇总时重新校验。
 
 ### 检查结果与重试
 

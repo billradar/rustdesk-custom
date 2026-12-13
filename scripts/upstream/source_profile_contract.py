@@ -49,7 +49,8 @@ def main():
             family = patchsets.profile_for_version("1.5.5", "ci", source_sha=OLD)
             assert family["selected"] == "v4" and family["fallback"] and not family["source_match"]
             assert family["compatibility_test_only"] and not family["stable_allowed"]
-            assert patchsets.profile_for_version("1.5.5", "nightly", source_sha=OLD)["selected"] == "v3"
+            nightly = patchsets.profile_for_version("1.5.5", "nightly", source_sha=OLD)
+            assert nightly["selected"] == "v4" and not nightly["stable_allowed"]
             try:
                 patchsets.profile_for_version("1.5.5", "stable", source_sha=OLD)
                 raise AssertionError("CI family unexpectedly allowed Stable")

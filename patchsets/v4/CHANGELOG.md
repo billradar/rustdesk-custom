@@ -52,7 +52,7 @@ Upstream compatibility: Nightly decoder with explicit handler drop and GNU/Linux
 
 Known limitations: Older decoder implementations use the Stable snapshot on main.
 
-Allocation base: `a3f2ea35e5f4c7a1d0c93142682cbe160c67c5f9`
+Allocation base: `8fb61b8c9ffe2754f16a4126e0b0373897c541fd`
 
 - common: `7cd6ac399f1c3e5b68bedd730c7b0dd541d5bfa10b0fe549cf0ae95b6fd81eea` → `f42e225436234c65f6b5211c2ec08dd0f99a0ad0f126a5b5422523eee36336d2`
 - sos: `076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813` → `076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813`

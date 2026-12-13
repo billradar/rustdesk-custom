@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+from scripts.upstream.patchsets import valid_version
 import subprocess
 
 MANIFEST = 'update-manifest.json'
@@ -56,7 +57,7 @@ def validate(value):
                         ('common_patch_hash', 64), ('sos_patch_hash', 64)]:
         if not re.fullmatch('[0-9a-f]{'+str(length)+'}', str(value.get(key, ''))):
             raise ValueError('Invalid release manifest identity: ' + key)
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', str(value.get('upstream_version', ''))):
+    if not valid_version(value.get('upstream_version'), value['channel']):
         raise ValueError('Invalid release manifest version')
     if not re.fullmatch(r'v[1-9][0-9]*', str(value.get('patchset', ''))):
         raise ValueError('Invalid release manifest patchset')
@@ -88,7 +89,13 @@ def validate(value):
         raise ValueError('Invalid manifest source preparation run')
     if value.get('prepare_run')!=value['build_run']:
         raise ValueError('Manifest preparation/build run mismatch')
-    if value['channel']=='nightly':
+    if 'source_kind' in value or 'upstream_commit_url' in value or 'upstream_branch' in value:
+        if (value['channel'] != 'nightly' or value.get('source_kind') != 'upstream-head'
+                or value.get('upstream_branch') not in ('master','main')
+                or value.get('upstream_commit_url') != 'https://github.com/rustdesk/rustdesk/commit/'+value['upstream_sha']
+                or value.get('official_run_id') is not None or value.get('official_run_url') is not None):
+            raise ValueError('Invalid Nightly HEAD provenance')
+    elif value['channel']=='nightly':
         run=value.get('official_run_id')
         if not re.fullmatch(r'[1-9][0-9]*',str(run)) or value.get('official_run_url')!='https://github.com/rustdesk/rustdesk/actions/runs/'+str(run):
             raise ValueError('Invalid official Nightly run provenance')
@@ -104,7 +111,9 @@ def validate(value):
         if not isinstance(asset, dict):
             raise ValueError('Invalid release manifest asset')
         name = asset.get('name', '')
-        if (not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,254}', name)
+        pattern = (r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,254}' if value['channel']=='nightly'
+                   and '+' in value['upstream_version'] else r'[A-Za-z0-9][A-Za-z0-9._-]{0,254}')
+        if (not isinstance(name, str) or not re.fullmatch(pattern, name)
                 or name in (MANIFEST, BUNDLE, 'SHA256SUMS')):
             raise ValueError('Unsafe release manifest asset name')
         if (type(asset.get('size')) is not int or asset['size'] <= 0
@@ -173,8 +182,19 @@ def write(directory, channel, entries, info, report):
                  android_signing_enabled=os.environ.get('ANDROID_PRODUCTION_SIGNING_ENABLED','false')=='true',
                  android_production_signed=len([a for a in entries if a['os']=='android'])==3 and all(a.get('signing_status')=='PRODUCTION SIGNED / IDENTITY VERIFIED' for a in entries if a['os']=='android'),
                  prepare_run=str(info.get('prepare_run',os.environ['GITHUB_RUN_ID'])),
-                 official_run_id=str(report['official_run_id']) if channel=='nightly' else None,
-                 official_run_url=report['official_run_url'] if channel=='nightly' else None)
+                 official_run_id=None, official_run_url=None)
+    if channel == 'nightly':
+        if report.get('source_kind') == 'upstream-head':
+            if report.get('official_run_id') is not None or report.get('official_run_url') is not None:
+                raise ValueError('Mixed Nightly source identities')
+            value.update({k:report[k] for k in ('source_kind','upstream_branch','upstream_commit_url')})
+        else:
+            value.update(official_run_id=str(report['official_run_id']), official_run_url=report['official_run_url'])
+    if channel == 'stable':
+        from scripts.release.compat_proof import dispatch_proof
+        token = dispatch_proof(value['upstream_sha'])
+        if token:
+            value['nightly_proof'] = token
     value['build_identity']=build_identity(value)
     validate(value)
     directory = Path(directory)

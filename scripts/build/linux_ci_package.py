@@ -118,7 +118,7 @@ def validate(tree, arch, variant):
                 if metadata_name != 'rustdesk':
                     raise ValueError('PACKAGE: unexpected package identity')
                 packaged_elf_digest = assert_native(unpacked, arch, unified=unified)
-                capture = unified_drm.payload(unpacked,arch) if unified else None
+                capture = unified_drm.payload(unpacked,arch,drm['libdrmtap_sha']) if unified else None
                 if unified and fmt=='deb':
                     unified_drm.deb_identity(package)
             info.append({

@@ -19,7 +19,7 @@ permissions:
   actions: read
 jobs:
   verify:
-    name: Verify same-run release execution plan (no build credentials)
+    name: Verify plan
     runs-on: ubuntu-22.04
     env:
       PYTHONPATH: .

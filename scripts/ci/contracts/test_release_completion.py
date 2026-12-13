@@ -40,6 +40,16 @@ class ReleaseCompletionTests(unittest.TestCase):
     def complete(self, plan, report, roots, *, attempt):
         return completion.complete(plan,report,roots,attempt=attempt,aggregate_checksums=self.aggregate_checksums)
 
+    def test_acceptance(self):
+        from scripts.ci.matrix_acceptance import check
+        p, r, root = self.batch('nightly', True)
+        receipt = self.complete(p, r, [root], attempt=1)
+        env = dict(GITHUB_RUN_ID=p['run_id'], GITHUB_RUN_ATTEMPT=1,
+                   GITHUB_SHA=p['custom_sha'], GITHUB_WORKFLOW_REF='.github/workflows/nightly.yml@refs/heads/main')
+        self.assertEqual(check(receipt, env, 'nightly', True)['targets'], 19)
+        with self.assertRaises(ValueError):
+            check(receipt, env, 'nightly', False)
+
     def test_complete_stable(self):
         p,r,root=self.batch('stable');value=self.complete(p,r,[root],attempt=2)
         self.assertEqual(len(value['targets']),15);self.assertEqual(value['run_attempt'],2)

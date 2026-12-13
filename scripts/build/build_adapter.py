@@ -40,11 +40,14 @@ def inspect(tree):
     runner=x64.get('os', x64.get('runner'))
     # The official matrix calls its runner field "os" or "on" across snapshots.
     runner=runner or x64.get('on') or x64.get(True)
+    from scripts.build import nightly_head
+    if nightly_head.active():
+        runner = 'windows-2022'  # Local hosted worker, never execute on an upstream label.
     if runner!='windows-2022': raise ValueError('Unsupported official Windows x64 runner')
     critical={'windows_job':job,'tools':{k:env[k] for k in TOOLS},'files':{}}
     for p in CRITICAL_FILES:
         critical['files'][p]=hashlib.sha256((tree/p).read_bytes().replace(b'\r\n',b'\n')).hexdigest()
-    version=re.search(r'^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:[-+][\w.-]+)?)"',
+    version=re.search(r'^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:-[\w.-]+)?(?:\+[\w.-]+)?)"',
                       (tree/'Cargo.toml').read_text(),re.M)
     if not version: raise ValueError('Upstream source version missing')
     bridge=yaml.safe_load((tree/'.github/workflows/bridge.yml').read_text())
@@ -98,6 +101,12 @@ def check(tree,channel='stable',*,recipe_review=False):
     if channel not in ('ci','stable','nightly') or (recipe_review and channel not in ('stable','nightly')):
         raise ValueError('BUILD_COMPATIBILITY=FAIL: invalid adapter channel')
     profile,critical=inspect(tree)
+    from scripts.build import nightly_head
+    if channel == os.environ.get('BUILD_CHANNEL') and not recipe_review and nightly_head.active():
+        nightly_head.validate_tools(profile)
+        profile.update(nightly_head=True, ci_candidate_only=False, stable_allowed=False)
+        profile['Build Compatibility']='PASS'
+        return profile
     known=json.loads((ROOT/'metadata/build/adapter-profiles.json').read_text())
     approved=next((p for p in known['profiles'] if p['signature']==profile['signature']),None)
     from scripts.build import stable_dryrun_admission as stable_admission
