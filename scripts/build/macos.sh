@@ -21,6 +21,10 @@ python3 scripts/platform/platform_commands.py "$source" macos "$PLATFORM_ARCH" s
 triplet=$(python3 -c 'import json;print(json.load(open(".work/platform-profile.json"))["triplet"])')
 "$VCPKG_ROOT/vcpkg" install --triplet "$triplet" --x-install-root="$VCPKG_ROOT/installed" --x-manifest-root="$source"
 # Follow the exact official macOS ARM deployment-target adjustments.
+if [[ "${BUILD_CHANNEL:-}" == ci && "$PLATFORM_ARCH" == x86_64 && "${FORMAL_VALIDATION:-}" == true ]]; then
+    fetch_script="$PWD/scripts/build/brf_fetch.py"
+    (cd "$source" && CARGO_NET_RETRY=0 python3 "$fetch_script" cargo)
+fi
 # Scope the pod shim to the build, including Flutter's implicit pod install.
 (
     shim=$(mktemp -d "${RUNNER_TEMP:?}/brf-pod.XXXXXX")

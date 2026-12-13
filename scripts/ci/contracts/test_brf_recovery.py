@@ -207,7 +207,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn('CIF_BRF_DRF_AUTO_RETRY',auto['env'])
 
 
-if __name__=='__main__':unittest.main()
+
 
 
 class DagLabels(unittest.TestCase):
@@ -237,3 +237,51 @@ class DagLabels(unittest.TestCase):
             self.assertEqual(entries[single][0], target['id'])
             if platform in ('windows', 'macos'):
                 self.assertIn(target['id'], pairs[prefix + label.replace(variant, 'Standard + SOS')])
+
+
+class NetworkRecoveryTests(unittest.TestCase):
+    def test_dependency_reasons(self):
+        apt = 'Android official host dependencies'
+        rust = 'Run dtolnay/rust-toolchain@abc'
+        feed = 'Err:1 https://packages.microsoft.com/ubuntu/24.04/prod noble InRelease\n  403 Forbidden'
+        dns = "error: could not download file from 'https://static.rust-lang.org/dist/channel-rust-1.81.toml.sha256' to '/tmp/x': dns error: failed to lookup address information"
+        for step, log, expected in [
+                (apt, feed + '\nE: repository no longer signed', 'APT_REPOSITORY_FAILURE'),
+                (apt, 'E: Failed to fetch https://archive.ubuntu.com/x 503 Service Unavailable', 'APT_REPOSITORY_FAILURE'),
+                (rust, dns, 'RUST_TOOLCHAIN_DNS'),
+                (apt, feed + '\nNO_PUBKEY', None), (apt, feed + '\nErr:2 https://example.org/x', None),
+                (apt, feed.replace('noble', 'jammy'), None), (apt, 'exit code 100', None),
+                (rust, dns + '\nchecksum mismatch', None), ('Build', dns, None)]:
+            f = Fixture()
+            f.failure['steps'] = [dict(name=step, conclusion='failure')]
+            result = f.execute(observe=lambda _: ([], log))
+            self.assertEqual(result['failed_targets'][0]['reason'], expected or 'BUILD_OR_UNKNOWN')
+            self.assertEqual(len(f.posts), int(bool(expected)))
+
+    def test_fetch_budget(self):
+        from scripts.build import brf_fetch
+        import sys
+        from unittest.mock import patch
+        with patch.object(brf_fetch.time, 'sleep') as sleep:
+            cmd = [sys.executable, '-c', 'import sys; print("Could not resolve host: github.com"); sys.exit(128)']
+            self.assertEqual(brf_fetch.run(cmd, 'git', 60), 128)
+            self.assertEqual(sleep.call_count, 2)
+            cmd[-1] = 'import sys; print("checksum mismatch; connection reset"); sys.exit(1)'
+            self.assertEqual(brf_fetch.run(cmd, 'cargo', 60), 1)
+            self.assertEqual(sleep.call_count, 2)
+            cmd[-1] = 'import time; time.sleep(10)'
+            self.assertEqual(brf_fetch.run(cmd, 'cargo', 0.1), 124)
+
+    def test_transient_then_success(self):
+        from scripts.build import brf_fetch
+        import sys
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td, patch.object(brf_fetch.time, 'sleep') as sleep:
+            cmd = [sys.executable, '-c',
+                   'import pathlib,sys; f=pathlib.Path(sys.argv[1]); old=f.exists(); f.touch(); print("connection reset"); sys.exit(0 if old else 1)',
+                   str(Path(td)/'marker')]
+            self.assertEqual(brf_fetch.run(cmd, 'cargo', 60), 0)
+            sleep.assert_called_once_with(10)
+
+
+if __name__=='__main__':unittest.main()

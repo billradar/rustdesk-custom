@@ -7,7 +7,11 @@ mkdir -p "$destination"
 [[ -z "$(ls -A "$destination")" ]] || { echo 'Workspace must be empty; no existing files are reset or deleted.' >&2; exit 1; }
 git -C "$destination" init --quiet
 git -C "$destination" remote add origin https://github.com/rustdesk/rustdesk.git
-git -C "$destination" fetch --depth=1 origin "$ref"
+if [[ "${BUILD_CHANNEL:-}" == ci && "${RUNNER_OS:-}" != Windows && "${UPSTREAM_EXPECTED_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+    python3 "$(dirname "$0")/../build/brf_fetch.py" git "$destination" "$ref"
+else
+    git -C "$destination" fetch --depth=1 origin "$ref"
+fi
 sha=$(git -C "$destination" rev-parse 'FETCH_HEAD^{commit}')
 [[ -z "${UPSTREAM_EXPECTED_SHA:-}" || "$sha" == "$UPSTREAM_EXPECTED_SHA" ]] || { echo 'Upstream SHA mismatch' >&2; exit 1; }
 git -C "$destination" checkout --quiet --detach "$sha"
