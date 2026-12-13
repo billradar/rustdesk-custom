@@ -34,7 +34,7 @@ Nightly 和 Stable 分别重建各自的私有 Draft。Main 通过 workflow_disp
 
 Stable 路由优先查找成功的 Stable Dry-run、Nightly Dry-run、Nightly Draft（验证同次尝试的签名证明与完整矩阵），以及可信手动/Formal DRF 完整矩阵证据，以上游官方 SHA 和版本为兼容性准入键。历史自定义仓库 SHA、补丁哈希和 Recipe Digest 用于核对原任务的证据完整性，不要求与新 Draft 相同；非 main 证据仍需可信 Git 来源。旧版 Nightly Compatibility 任务保留为后备验证。证明缺失时按官方 Stable 标签补测，通过后下次轮询进入 Stable。
 
-手动选择 `draft` 时，`compatibility_proof` 可以留空，`upstream_ref` 留空则选择最新官方 Stable。受保护 main 上的 admission-only 任务自动检索并验证历史兼容性证据，冻结官方 tag 与 Proof 后派发真正的 Draft 构建。不需要手工填写 Proof，不会再次运行 dry-run。无有效证据则停止，定时路由负责补测。admission-only 不计入构建重试，也不会创建或发布 Draft。
+手动选择 `draft` 时，`proof` 可以留空，`upstream_ref` 留空则选择最新官方 Stable。受保护 main 上的 admission-only 任务自动检索并验证历史兼容性证据，冻结官方 tag 与 Proof 后派发真正的 Draft 构建。不需要手工填写 Proof，不会再次运行 dry-run。无有效证据则停止，定时路由负责补测。admission-only 不计入构建重试，也不会创建或发布 Draft。
 
 ## 4. Stable 资格验证与发布
 
