@@ -47,6 +47,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - run: python3 -m pip install -r requirements.txt
     - name: Discover trusted compatibility evidence and dispatch exact-tag Draft
       env:
@@ -65,6 +75,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - run: python3 -m pip install -r requirements.txt
     - id: plan
       run: python3 -m scripts.ci.dryrun_entry --output .work/drf-entry-plan.json
@@ -105,6 +125,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - name: Validate Stable branch and mode boundary
       env:
         RELEASE_MODE: ${{ inputs.release_mode }}
@@ -215,6 +245,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
         name: ${{ needs.resolve.outputs.lock_artifact }}
@@ -358,6 +398,16 @@ jobs:
           .github/actions/android-yubikey-sign/action.yml
         sparse-checkout-cone-mode: false
         fetch-depth: 1
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - name: Validate public YubiKey identity metadata
       shell: bash
       run: |
@@ -449,6 +499,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
         name: ${{ needs.resolve.outputs.lock_artifact }}
@@ -555,6 +615,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
         name: ${{ needs.aggregate.outputs.lock_artifact }}
