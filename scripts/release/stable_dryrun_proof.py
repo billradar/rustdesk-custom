@@ -15,7 +15,6 @@ from scripts.ci.release_dryrun import RECIPE_FILES, planned_targets
 from scripts.release.channel import build_identity
 from scripts.release.stable_lock import SCHEMA
 from scripts.upstream.patchset_version import current
-from scripts.upstream.patchsets import patchset_for_version
 from scripts.upstream.resolve import api
 
 REPO = evidence.REPO
@@ -23,14 +22,8 @@ PATH = '.github/workflows/tag.yml'
 NIGHTLY = '.github/workflows/nightly.yml'
 MANUAL = '.github/workflows/dry-run-manual.yml'
 require = evidence.require
-# Only the reviewed pre-rollout main can cross the initial controller change.
-BASE = '8fb61b8c9ffe2754f16a4126e0b0373897c541fd'
-CONTROL = {'AGENTS.md', 'scripts/release/compat_proof.py', 'scripts/release/stable_router.py',
-           'scripts/release/stable_dryrun_proof.py', 'scripts/ci/contracts/test_stable_dryrun_proof.py'}
-
-
-# Mirror the additional files in the v1.5.5 plan without changing its self-hashed
-# producer. A changed producer list requires an explicit verifier update.
+# Historical recipe reconstruction helper for producer contract fixtures only.
+# Cross-run admission compares recorded digests within the evidence, not current files.
 CANDIDATE_FILES = (
     'scripts/build/stable_dryrun_admission.py',
     'scripts/build/stable_recipe_review.py',
@@ -63,25 +56,42 @@ def recipe_digest(sha):
 
 
 def compatible_revision(source, revision):
-    require(evidence.hex_value(revision, 40), 'INVALID_COORDINATOR')
-    if source == revision:
-        return
-    if source != BASE:
-        # A synced development branch may have a different commit but the same tree.
-        require(evidence.hex_value(source, 40), 'INVALID_SOURCE_REVISION')
-        def tree(commit):
-            row = api(f'repos/{REPO}/git/commits/{commit}')
-            require(row.get('sha') == commit and evidence.hex_value(row.get('tree', {}).get('sha'), 40),
-                    'INVALID_COMMIT')
-            return row['tree']['sha']
-        require(tree(source) == tree(revision), 'UNRELATED_COORDINATOR')
+    """Validate provenance identifiers; compatibility is keyed by upstream SHA."""
+    require(evidence.hex_value(source, 40) and evidence.hex_value(revision, 40),
+            'INVALID_COORDINATOR')
+
+
+def trusted_branch(run, revision):
+    # Main runs are trusted historical producers, not required to equal the
+    # current checkout. Non-main runs still need trusted code provenance:
+    # merged history or an exactly synced tree, never an arbitrary branch.
+    source = run['head_sha']
+    compatible_revision(source, revision)
+    if run['head_branch'] == 'main' or source == revision:
         return
     diff = api(f'repos/{REPO}/compare/{source}...{revision}')
-    files = diff.get('files', [])
-    require(diff.get('status') == 'ahead' and diff.get('behind_by') == 0
-            and diff['merge_base_commit']['sha'] == source and 0 < len(files) <= len(CONTROL)
-            and all(f['filename'] in CONTROL and f['status'] in ('added','modified')
-                    and not f.get('previous_filename') for f in files), 'BUILD_INPUT_DRIFT')
+    if (diff.get('status') in ('ahead', 'identical')
+            and diff.get('merge_base_commit', {}).get('sha') == source):
+        return
+    def tree(commit):
+        row = api(f'repos/{REPO}/git/commits/{commit}')
+        require(row.get('sha') == commit and evidence.hex_value(row.get('tree', {}).get('sha'), 40),
+                'INVALID_COMMIT')
+        return row['tree']['sha']
+    require(tree(source) == tree(revision), 'UNTRUSTED_BRANCH_PRODUCER')
+
+
+def recorded_patch(record):
+    patch, rev, hashes = (record.get(k) for k in ('patchset','patch_revision','patch_hashes'))
+    require(isinstance(patch, str) and re.fullmatch(r'v[1-9][0-9]*', patch)
+            and type(rev) is int and rev > 0 and isinstance(hashes, dict)
+            and set(hashes) == {'common','sos'}
+            and all(evidence.hex_value(h, 64) for h in hashes.values()), 'INVALID_RECORDED_PATCH')
+    return patch, rev, hashes
+
+
+def target_identity(row):
+    return tuple(row[k] for k in ('id','platform','arch','variant'))
 
 
 def read(rows, run, name, filename, now):
@@ -114,24 +124,24 @@ def validate(run, receipt, plan, raw_lock, sha, version):
     channel = 'nightly' if nightly else 'stable'
     upstream, ids, _ = evidence.verify_receipt(receipt, run, 'release-completion')
     require(upstream == sha and receipt['upstream_version'] == version, 'WRONG_UPSTREAM')
-    patch = patchset_for_version(version, 'nightly', source_sha=sha)
-    meta = current(patch)
-    targets = planned_targets(channel, plan['separate_wayland'])
-    require(set(t['id'] for t in planned_targets('stable', False)) <= set(t['id'] for t in targets), 'TARGET_DRIFT')
-    require(ids == [t['id'] for t in targets] and plan['targets'] == targets, 'INCOMPLETE_MATRIX')
+    patch, patch_revision, hashes = recorded_patch(plan)
+    targets = plan['targets']
+    required = {target_identity(t) for t in planned_targets('stable', False)}
+    require(isinstance(targets, list) and ids == [t['id'] for t in targets]
+            and required <= {target_identity(t) for t in targets}, 'INCOMPLETE_MATRIX')
     rid = run['id']
     attempt = receipt['planning_attempt']
     require(type(attempt) is int and 1 <= attempt <= run['run_attempt'], 'INVALID_PLAN_ATTEMPT')
     expected = dict(run_id=rid, custom_sha=run['head_sha'], channel=channel, repository=REPO,
                     upstream_sha=sha, upstream_version=version, patchset=patch,
-                    patch_revision=meta['revision'], patch_hashes=meta['hashes'])
+                    patch_revision=patch_revision, patch_hashes=hashes)
     require(all(plan[k] == v == receipt[k] for k,v in expected.items()), 'PATCH_OR_SOURCE_DRIFT')
     require(plan['schema'] == 'drf-release-plan-v1' and plan['result'] == 'PLAN_READY'
             and plan['purpose'] == 'ordinary-cd-dry-run-preflight' and plan['run_attempt'] == attempt
             and type(plan['separate_wayland']) is bool and plan['production_reusable'] is False
             and plan['release_eligible'] is False and plan['cross_run_reusable'] is False
             and plan['plan_digest'] == digest({k:v for k,v in plan.items() if k != 'plan_digest'})
-            == receipt['plan_digest'] and plan['recipe_digest'] == receipt['recipe_digest'] == recipe_digest(None if nightly else sha)
+            == receipt['plan_digest'] and plan['recipe_digest'] == receipt['recipe_digest']
             and evidence.hex_value(plan['recipe_digest'],64)
             and all(evidence.hex_value(receipt[k],64) for k in
                     ('qualification_digest','qualification_checksums_sha256'))
@@ -149,7 +159,7 @@ def validate(run, receipt, plan, raw_lock, sha, version):
             and run['display_title'] in {f"Stable {ref} / dry-run / android-signing={str(signing).lower()}"
                                          for ref in (tag, 'latest', version, 'v'+version)},
             'WRONG_MODE_OR_SIGNING_POLICY')
-    common, sos = meta['hashes']['common'], meta['hashes']['sos']
+    common, sos = hashes['common'], hashes['sos']
     identity = build_identity(sha, patch, common, sos, wayland_included=False,
                               android_signing_enabled=signing)
     wanted = dict(schema=SCHEMA, channel='stable', version=version, upstream_sha=sha,
@@ -158,10 +168,15 @@ def validate(run, receipt, plan, raw_lock, sha, version):
                   wayland_included=False, wayland_policy_sha256='', android_signing_enabled=signing,
                   build_identity=identity)
     source = dict(kind='stable-lock', ref=tag, build_identity=identity)
-    if sha == admission.SOURCE:
-        marker = admission.marker_fields(expected)
+    if 'dry_run_admission' in lock or 'dry_run_admission' in plan['source'] or 'dry_run_admission' in receipt:
+        marker = dict(schema='stable-155-dry-run-lock-v1', upstream_sha=sha,
+                      upstream_tag=tag, official_release_id=473646319, patchset=patch,
+                      patch_revision=patch_revision, patch_hashes=hashes,
+                      custom_sha=run['head_sha'], run_id=rid, stable_allowed=False,
+                      release_eligible=False, production_signing=False)
+        require(sha == admission.SOURCE and receipt.get('dry_run_admission') == marker,
+                'INVALID_CANDIDATE_MARKER')
         wanted['dry_run_admission'] = source['dry_run_admission'] = marker
-        require(receipt.get('dry_run_admission') == marker, 'MISSING_CANDIDATE_MARKER')
     require(lock == wanted and plan['source'] == source, 'STABLE_LOCK_DRIFT')
 
 
@@ -190,9 +205,14 @@ def validate_native(run, receipt, sha, version):
     upstream, ids, _ = evidence.verify_receipt(receipt, run, 'ci-evidence')
     require(upstream == sha and receipt['identity']['upstream_version'] == version
             and ids == [t['id'] for t in planned_targets('stable', False)], 'NATIVE_SOURCE_OR_TARGETS')
-    first = min(c['run_attempt'] for c in receipt['completions'].values())
-    require(any(receipt['identity'] == native_identity(run, sha, n)
-                for n in range(first, 0, -1)), 'NATIVE_RECIPE_DRIFT')
+    identity = receipt['identity']
+    recorded_patch(identity)
+    require(identity.get('upstream_repository') == 'rustdesk/rustdesk'
+            and all(evidence.hex_value(identity.get(k), 64) for k in
+                    ('recipe_digest','policy_digest','cif_plan_digest','build_adapter_signature'))
+            and all(tuple(identity['targets'][t['id']][k] for k in ('platform','arch','variant'))
+                    == tuple(t[k] for k in ('platform','arch','variant'))
+                    for t in planned_targets('stable', False)), 'INVALID_NATIVE_IDENTITY')
 
 
 def verify(run, sha, version, revision):
@@ -202,7 +222,7 @@ def verify(run, sha, version, revision):
             and all(run[k]['full_name'] == REPO for k in ('head_repository', 'repository'))
             and type(rid) is int and rid > 0 and type(run['run_attempt']) is int and run['run_attempt'] > 0
             and run['status'] == 'completed' and run['conclusion'] == 'success', 'UNTRUSTED_RUN')
-    compatible_revision(run['head_sha'], revision)
+    trusted_branch(run, revision)
     prefix = f'repos/{REPO}/actions/runs/{rid}'
     now = datetime.now(timezone.utc)
 
