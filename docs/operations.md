@@ -61,7 +61,7 @@ python3 scripts/validation/repository_contract.py
 ### Stable
 
 1. 打开 **Stable Release Pipeline**（`.github/workflows/tag.yml`）。
-2. 自动构建请使用 **Upstream · Main / Nightly / Stable**。Tag 的 compatibility_proof 自动获取，用户无需填写。Stable Dry-run、Nightly Dry-run、Nightly Draft 的同源完整矩阵证据均可准入；历史 nightly_proof 字段仅兼容旧记录。
+2. 自动构建请使用 **Upstream · Main / Nightly / Stable**。Tag 的 proof 自动获取，用户无需填写。Stable Dry-run、Nightly Dry-run、Nightly Draft 的同源完整矩阵证据均可准入；历史 nightly_proof 字段仅兼容旧记录。
 3. Stable 不提供独立 Wayland 包。1.5.5 的 DRM 与 DRM Wake 随普通 Linux 目标构建。
 4. 初次验证使用 `dry-run`。确认来源 SHA、patchset、revision、必需平台和聚合资格均匹配后，选择 `draft` 创建 GitHub Draft Release；构建流没有 `release` 模式。
 5. 正式发布由你手动触发独立的 `publish-stable.yml`，填写准确 Draft ID、Tag 和 manifest SHA256；它会重新校验准确身份和远端资产。若已有完整、身份完全匹配的 Draft，流程会复核后发布该 Draft；不匹配或不完整时会停止，不能通过删 Release、改身份字段或手动覆盖资产来绕过。
