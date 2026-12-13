@@ -176,6 +176,8 @@ def write(directory, channel, entries, info, report):
                  qualification='PASS', runtime_ui='NOT TESTED', real_remote_session='NOT TESTED',
                  assets=sorted(entries, key=lambda x: x['name']))
     from scripts.upstream.patchset_version import current
+    if channel == 'nightly' and os.environ.get('NIGHTLY_PATCH_SHA'):
+        value['patch_source_sha'] = os.environ['NIGHTLY_PATCH_SHA']
     value.update(repository_id=os.environ.get('GITHUB_REPOSITORY_ID',REPOSITORY_ID),repository_owner_id=os.environ.get('GITHUB_REPOSITORY_OWNER_ID',OWNER_ID),version_semantics='patchset-content-v1',patchset_version=info.get('patch_revision') if channel=='stable' else f'{info["patchset"]}.{current(info["patchset"])["revision"]}',
                  upstream_repository='rustdesk/rustdesk',upstream_tag=(info.get('upstream_tag') or info['upstream_version']) if channel=='stable' else None,
                  wayland_included=bool(report.get('wayland')),wayland_policy_sha256=report.get('wayland',{}).get('policy_sha256',''),
