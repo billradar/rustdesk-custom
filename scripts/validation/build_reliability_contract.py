@@ -285,14 +285,11 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn('apply &lt;patch&gt;',card)
         self.assertNotIn('cleanup',card)
 
-    def test_auto_wayland_title_only_for_nightly(self):
-        run = dict(self.run, display_title=self.run['display_title'].replace('wayland=true','wayland=auto'))
-        self.assertTrue(recovery.verify_run(run,'example/repo'))
-        run['path'] = '.github/workflows/tag.yml'
-        self.assertFalse(recovery.verify_run(run,'example/repo'))
+    def test_all_trusted_cd_modes_are_observed(self):
         for path in recovery.WORKFLOWS:
-            current = dict(run, path=path, display_title=run['display_title'].replace(' / wayland=auto',''))
-            self.assertTrue(recovery.verify_run(current,'example/repo'))
+            for mode in ('draft','dry-run','release'):
+                run=dict(self.run,path=path,display_title='Observed / '+mode)
+                self.assertEqual(recovery.verify_run(run,'example/repo'),path)
 
     def test_untrusted_context_cannot_regain_privileges(self):
         for changes in ({'head_branch':'development'},{'event':'pull_request'},
