@@ -1,4 +1,4 @@
-"""Offline SDK preflight and bounded single-target recovery regressions."""
+"""Offline SDK preflight and read-only reliability observations."""
 import copy
 import json
 import os
@@ -179,11 +179,11 @@ class RecoveryTests(unittest.TestCase):
         marker=dict(self.job,id=457,name='Coordinate Nightly build admission',conclusion='success')
         with patch.object(recovery,'latest_jobs',return_value=[self.job,marker]):
             report,calls=self.invoke()
-        self.assertTrue(report['retired_admission_review'])
-        self.assertEqual(report['recovery'],'RETIRED_ADMISSION_REVIEW')
+        self.assertTrue(report['observation_only'])
+        self.assertEqual(report['recovery'],'MANUAL_REVIEW')
         self.assertFalse(any('--method' in c.args for c in calls.call_args_list))
 
-    def test_partial_retry_keeps_prior_success_and_other_failed_targets(self):
+    def test_historical_job_timing_preserves_latest_logical_jobs(self):
         previous=dict(self.job,run_attempt=1)
         retry=dict(self.job,id=999,run_attempt=2,conclusion='success')
         other=dict(self.job,id=457,name='other / macos-aarch64-standard',run_attempt=1)
@@ -206,7 +206,7 @@ class RecoveryTests(unittest.TestCase):
                     self.assertIn(('api','repos/example/repo/actions/jobs/456/logs'),[c.args for c in calls.call_args_list])
                     self.job.update(steps=[],conclusion='cancelled')
                     report,_=self.invoke(annotations=[{'message':'Due to capacity constraints'}])
-                    self.assertTrue(report['jobs'][0]['retry_eligible'])
+                    self.assertTrue(report['jobs'][0]['infrastructure_failure'])
                     self.job.update(steps=[{'name':'Download source','conclusion':'cancelled'}],conclusion='failure')
             for suffix in ('Build shared Windows helper','Validate Windows build provenance',
                            'Validate native Windows ARM64 provenance','arm64-bridge','build/windows-web'):
@@ -214,7 +214,7 @@ class RecoveryTests(unittest.TestCase):
                     self.assertFalse(recovery.target_job({'name':caller+' / '+suffix}))
         self.assertFalse(recovery.target_job({'name':'unrelated / build/windows-standard'}))
 
-    def test_only_failed_leaf_and_dependents_are_retried(self):
+    def test_faults_are_observed_without_replay(self):
         report,calls=self.invoke()
         self.assertEqual(report['recovery'],'MANUAL_REVIEW')
         posts=[c.args for c in calls.call_args_list if '--method' in c.args]
@@ -240,44 +240,28 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNone(job['queue_seconds'])
         self.assertEqual(job['unassigned_seconds'],11)
 
-    def test_signing_publication_source_and_successful_upload_are_excluded(self):
-        for name in ('Sign Nightly Android production artifacts','prepare / prepare','aggregate', 'Create qualified Nightly draft'):
-            self.job['name']=name
-            report,calls=self.invoke()
-            self.assertFalse(report['jobs'][0]['retry_eligible'])
+    def test_observation_never_requests_job_replay(self):
+        for name in ('Sign Nightly Android production artifacts', 'prepare / prepare',
+                     'aggregate', 'Create qualified Nightly draft'):
+            self.job['name'] = name
+            report, calls = self.invoke()
+            self.assertTrue(report['observation_only'])
+            self.assertFalse(report['job_replay_authorized'])
             self.assertFalse(any('--method' in c.args for c in calls.call_args_list))
-        self.job['name']='android-build / Build Android targets / android-x86_64-standard'
-        self.job['steps']=[dict(name='Upload validated target only',conclusion='success')]
-        report,_=self.invoke()
-        self.assertFalse(report['jobs'][0]['retry_eligible'])
+        self.assertNotIn('retry_job_id', report)
+        self.assertNotIn('blocking_job_ids', report)
 
-    def test_retry_budget_public_release_and_disabled_switch(self):
-        self.run['run_attempt']=3
-        report,_=self.invoke()
-        self.assertEqual(report['recovery'],'MANUAL_REVIEW')
-        self.run['run_attempt']=1
-        self.run['display_title']=self.run['display_title'].replace('/ draft /','/ release /')
-        report,_=self.invoke()
-        self.assertEqual(report['recovery'],'MANUAL_REVIEW')
-        self.run['display_title']=self.run['display_title'].replace('/ release /','/ draft /')
-        with patch.dict(os.environ,BUILD_INFRA_AUTO_RETRY_ENABLED='false'):
-            report,_=self.invoke()
-            self.assertEqual(report['recovery'],'MANUAL_REVIEW')
-
-    def test_stale_and_changed_evidence_never_posts(self):
-        for options in (dict(comparison='ahead'), dict(snapshots=['a','b']),
-                        dict(snapshots=[ValueError('MISSING_TARGET')])):
-            report,calls=self.invoke(**options)
-            self.assertEqual(report['recovery'],'MANUAL_REVIEW')
-            self.assertFalse(any('--method' in c.args for c in calls.call_args_list))
-
-    def test_foreign_main_history_cannot_be_retried(self):
-        def api(path):
-            return {'status':'diverged'} if '/compare/' in path else self.run
-        with patch.object(recovery,'api',side_effect=api), patch.object(recovery,'pages',side_effect=lambda path,key=None:[self.job] if '/jobs?' in path else []), patch.object(recovery,'gh',return_value='The runner has received a shutdown signal.') as gh:
-            recovery.process({'workflow_run':self.run},'example/repo',self.output)
-        self.assertFalse(any('--method' in c.args for c in gh.call_args_list))
-        self.assertEqual(json.loads(self.output.read_text())['recovery'],'MANUAL_REVIEW')
+    def test_manual_drf_and_same_repository_ci_observed(self):
+        self.run['path'] = '.github/workflows/dry-run-manual.yml'
+        report, calls = self.invoke()
+        self.assertEqual(report['jobs'][0]['reason'], 'RUNNER_SHUTDOWN')
+        self.assertFalse(report['job_replay_authorized'])
+        self.run.update(path='.github/workflows/ci.yml', event='pull_request',
+                        head_branch='stack/example')
+        report, calls = self.invoke()
+        self.assertEqual(report['jobs'][0]['reason'], 'RUNNER_SHUTDOWN')
+        self.assertFalse(report['job_replay_authorized'])
+        self.assertTrue(all('artifacts' not in str(c.args) for c in calls.call_args_list))
 
     def test_stale_event_does_not_duplicate_a_manual_retry(self):
         incoming=copy.deepcopy(self.run)
@@ -296,7 +280,7 @@ class RecoveryTests(unittest.TestCase):
             dict(number=3,name='cleanup',conclusion='failure')])
         result=report_job(job,'BUILD_OR_UNKNOWN')
         self.assertEqual(result['failed_step_number'],2)
-        self.assertFalse(result['retry_eligible'])
+        self.assertFalse(result['infrastructure_failure'])
         card=recovery_card(dict(workflow='.github/workflows/nightly.yml',jobs=[result]),3)
         self.assertIn('apply &lt;patch&gt;',card)
         self.assertNotIn('cleanup',card)
@@ -313,7 +297,7 @@ class RecoveryTests(unittest.TestCase):
     def test_untrusted_context_cannot_regain_privileges(self):
         for changes in ({'head_branch':'development'},{'event':'pull_request'},
                         {'head_repository':{'full_name':'attacker/repo'}},
-                        {'path':'.github/workflows/ci.yml'}):
+                        {'path':'.github/workflows/untrusted.yml'}):
             with self.subTest(changes=changes),self.assertRaises(ValueError):
                 recovery.verify_run(dict(self.run,**changes),'example/repo')
 
