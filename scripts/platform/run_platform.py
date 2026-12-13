@@ -4,6 +4,10 @@ import json,os,subprocess,sys
 from pathlib import Path
 from scripts.build.worker import commands, windows_helper
 from scripts.signing.production_config import NAMES,scan_bytes
+# Redirected Windows stdout may default to CP1252, even for UTF-8 Flutter logs.
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, 'reconfigure'):
+        stream.reconfigure(encoding='utf-8')
 platform=os.environ['PLATFORM'];arch=os.environ['PLATFORM_ARCH'];variant=os.environ['VARIANT']
 values=sorted([os.environ[n] for n in NAMES if os.environ.get(n)],key=len,reverse=True)
 def redact(text):
@@ -33,5 +37,5 @@ reason=''.join(lines)
 categories=['PATCH_COMPAT','BUILD_COMPAT','TOOLCHAIN','DEPENDENCY','PLATFORM_API','ARCH','PACKAGE','SIGNING','PROVENANCE','INFRASTRUCTURE']
 category=next((c for c in categories if c+':' in reason),'UNKNOWN')
 report={'target':platform+'-'+arch+'-'+variant,'result':'PASS' if code==0 else 'FAIL','exit_code':code,'failure_category':None if code==0 else category,'workflow_run':os.environ['GITHUB_RUN_ID'],'job':os.environ['GITHUB_JOB'],'upstream_sha':os.environ['UPSTREAM_EXPECTED_SHA'],'patchset':os.environ['PATCHSET'],'diagnostic_tail':lines if code else []}
-out=Path('.work/target-diagnostic');out.mkdir(parents=True,exist_ok=True);(out/'diagnostic.json').write_text(json.dumps(report,indent=2)+'\n')
+out=Path('.work/target-diagnostic');out.mkdir(parents=True,exist_ok=True);(out/'diagnostic.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
 sys.exit(code)

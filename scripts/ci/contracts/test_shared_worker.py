@@ -98,14 +98,15 @@ class Workers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
             (root/'scripts/build').mkdir(parents=True)
-            (root/'scripts/build/macos.sh').write_text('echo "TOOLCHAIN: $RUSTDESK_PASSWORD"\nexit 17\n')
+            (root/'scripts/build/macos.sh').write_text('echo "√ 构建 TOOLCHAIN: $RUSTDESK_PASSWORD"\nexit 17\n',encoding="utf-8")
             env=dict(PYTHONPATH=str(ROOT), PATH=os.environ['PATH'], PLATFORM='macos', PLATFORM_ARCH='x86_64',
                      VARIANT='standard', BUILD_CHANNEL='stable', BUILD_CONFIGURATION='PRODUCTION',
                      GITHUB_JOB='fixture', GITHUB_RUN_ID='1', PATCHSET='v4', UPSTREAM_EXPECTED_SHA='b'*40,
-                     RUSTDESK_PASSWORD='fixture-redaction-marker')
+                     PYTHONIOENCODING='cp1252', RUSTDESK_PASSWORD='fixture-redaction-marker')
             result=subprocess.run([sys.executable,str(ROOT/'scripts/platform/run_platform.py')],
-                                  cwd=root,env=env,capture_output=True,text=True)
-            self.assertEqual(result.returncode,17)
+                                  cwd=root,env=env,capture_output=True,encoding='utf-8')
+            self.assertEqual(result.returncode,17,result.stderr)
+            self.assertIn('√ 构建 TOOLCHAIN: [REDACTED]',result.stdout)
             report=(root/'.work/target-diagnostic/diagnostic.json').read_text()
             self.assertNotIn(env['RUSTDESK_PASSWORD'],report+result.stdout+result.stderr)
             self.assertEqual(json.loads(report)['failure_category'],'TOOLCHAIN')

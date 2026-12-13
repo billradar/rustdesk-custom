@@ -120,9 +120,13 @@ CIF branch advice independently checks the latest branch run, live PR head/base/
 - [ ] Ordinary Stable and Nightly CD dry-run completion receipts, formal native-only routes, source/variant integrity, unchanged signing and release boundary; no historical approval renewal or production action without authorization.
 - [ ] Compare measured time, queueing, runner occupancy, cache hits, and failures. CD cache rollout, Linux default pairing, and production release remain separate decisions after evidence and review.
 
-### BFP Intel macOS runtime reuse (CI-only candidate)
+### macOS runtime
 
-Run 48917573505 showed Homebrew compiling LLVM 23 and its dependency chain on native macOS Intel; the Python link step also collided with the hosted interpreter. The exact RustDesk 1.5.5 formal CI candidate `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf` now preflights preinstalled `llvm@20` (native architecture, executable and libclang initialization), uses explicit bindgen paths without globally replacing Apple Clang, and installs `create-dmg` 1.3.0 privately from its SHA256-pinned archive. Existing pkg-config and Xcode are required. The shared adapter still checks the official source signature and rejects changes to the specific runtime step. No Homebrew install/upgrade or LLVM source fallback occurs on this reviewed path; missing tools fail closed. NASM, Rust, Flutter, vcpkg, independent sources and package gates remain unchanged. ARM64, nonformal and production/CD paths are unchanged. This is not release approval; require hosted Intel Standard and SOS DMG/package evidence before considering broader reuse. The shell utility is installed per worker invocation; there is no new cross-run toolchain cache.
+The shared macOS setup uses the upstream Xcode libclang approach on both architectures. For older recipes it drops LLVM from the create-dmg install command. The 1.5.5 Intel optimization additionally checks Xcode libclang and installs the hash-verified create-dmg archive privately. Validate both Standard and SOS on hosted runners.
+
+### RustDesk 1.5.5 dependency overlays
+
+For c8fcee54fa301850cbe22190e0c2dc38ba4f67bf only, the v4 preparation step checks the original and resulting Cargo.lock hashes before applying common patches. The overlay imports the upstream openssl, openssl-src, openssl-sys, zstd-safe and zstd-sys lock entries. The Linux worker also substitutes the reviewed libdrmtap 0.6.3 commit after verifying the stock build.py. Package reports record the actual library revision. Other upstream commits keep their own dependencies. These overlays are tracked by the custom repository SHA and file inventory, separate from the shared v4.2 patch series. Rebuild and validate both variants before release.
 
 ### Post-run observations (#293)
 
