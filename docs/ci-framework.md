@@ -127,3 +127,19 @@ The shared macOS setup uses the upstream Xcode libclang approach on both archite
 ### RustDesk 1.5.5 dependency overlays
 
 For c8fcee54fa301850cbe22190e0c2dc38ba4f67bf only, the v4 preparation step checks the original and resulting Cargo.lock hashes before applying common patches. The overlay imports the upstream openssl, openssl-src, openssl-sys, zstd-safe and zstd-sys lock entries. The Linux worker also substitutes the reviewed libdrmtap 0.6.3 commit after verifying the stock build.py. Package reports record the actual library revision. Other upstream commits keep their own dependencies. These overlays are tracked by the custom repository SHA and file inventory, separate from the shared v4.2 patch series. Rebuild and validate both variants before release.
+
+### Post-run observations (#293)
+
+The CI dashboard includes observation.json when API data is available. With
+authenticated read-only gh access, compare completed runs using
+`python3 -m scripts.ci.run_audit RUN_ID [RUN_ID ...] --output observations.json`.
+Record hosted L2 and FULL separately. Check the planned scope before interpreting
+the 15 fixture slots. Report names can survive retries. Missing names can also
+mean expired or unavailable inventory. Verify report contents, SHA, receipt
+and gate independently. Route labels are hints derived from workflow titles.
+
+Collect manual DRF, Stable Formal, Nightly Formal, ordinary Stable (#315) and
+ordinary Nightly dry-run independently. Ordinary CD needs its own release
+completion evidence. Record BRF recovery, cancellation, parent resumption,
+Nightly proof, Stable fallback and negative signing/publication tests separately.
+An observation never grants admission or closes an acceptance item.

@@ -57,7 +57,7 @@ def snapshot(repo,run_id):
     return run,jobs
 
 
-def collect(repo,run_id):
+def collect(repo,run_id,inventory=None):
     run,jobs=snapshot(repo,run_id)
     upstream={}
     reports=[]
@@ -65,6 +65,8 @@ def collect(repo,run_id):
         artifacts=pages(f'repos/{repo}/actions/runs/{run_id}/artifacts','artifacts')
     except Exception:
         artifacts=[]
+    if inventory is not None:
+        inventory.extend(artifacts)
     available={a['name']:a for a in artifacts if not a.get('expired')}
     names=[(f'nightly-discovery-{run_id}','nightly-discovery.json'),
            (f'channel-discovery-{run_id}','channel.json')]
@@ -169,7 +171,8 @@ def same_scope(repo, jobs, candidates):
 
 def publish_run(repo,run_id,recovery=None,maximum=None,output=None):
     try:
-        run,jobs,upstream,variants=collect(repo,run_id)
+        inventory=[]
+        run,jobs,upstream,variants=collect(repo,run_id,inventory)
         evidence=dict(run=run,jobs=jobs,upstream=upstream,variants=variants)
         try:
             if run.get('status') == 'completed' and run.get('run_attempt') == 1:
@@ -180,6 +183,13 @@ def publish_run(repo,run_id,recovery=None,maximum=None,output=None):
         if output:
             output.parent.mkdir(parents=True,exist_ok=True)
             output.write_text(json.dumps(evidence,indent=2)+'\n')
+            if repo == 'billradar/rustdesk-custom':
+                try:
+                    from scripts.ci.run_audit import audit
+                    report=audit(run,jobs,inventory)
+                    output.with_name('observation.json').write_text(json.dumps(report,indent=2)+'\n')
+                except Exception:
+                    print('Optional run observation unavailable.')
         return summary.publish('dashboard',summary.dashboard,run,jobs,upstream,variants,recovery,maximum,evidence)
     except Exception:
         print('Summary evidence is unavailable; original workflow results remain authoritative.')
