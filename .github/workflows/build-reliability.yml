@@ -21,17 +21,16 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      actions: write
+      actions: read
       checks: read
     env:
       GH_TOKEN: ${{ github.token }}
-      BUILD_INFRA_AUTO_RETRY_ENABLED: ${{ vars.BUILD_INFRA_AUTO_RETRY_ENABLED || 'true' }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         ref: main
         persist-credentials: false
-    - name: Record scheduling and recover one infrastructure target
+    - name: Record scheduling and recommend a fresh run
       run: python3 -m scripts.validation.build_reliability
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
@@ -136,19 +135,18 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      actions: write
+      actions: read
       checks: read
     env:
       GH_TOKEN: ${{ github.token }}
-      CIF_BRF_DRF_AUTO_RETRY: ${{ vars.CIF_BRF_DRF_AUTO_RETRY || 'true' }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         ref: ${{ github.sha }}
         persist-credentials: false
     - run: python3 -m pip install -r requirements.txt
-    - name: Recover at most one verified independent native leaf in the original DRF run
-      run: python3 -m scripts.ci.brf_recovery auto --output .work/brf-ci-recovery/report.json
+    - name: Inspect failed native leaf without rerun
+      run: python3 -m scripts.ci.brf_recovery advice --output .work/brf-ci-recovery/report.json
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
       with:
