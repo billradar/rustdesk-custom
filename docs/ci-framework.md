@@ -117,3 +117,7 @@ CIF branch advice independently checks the latest branch run, live PR head/base/
 ### macOS runtime
 
 The shared macOS setup uses the upstream Xcode libclang approach on both architectures. For older recipes it drops LLVM from the create-dmg install command. The 1.5.5 Intel optimization additionally checks Xcode libclang and installs the hash-verified create-dmg archive privately. Validate both Standard and SOS on hosted runners.
+
+### RustDesk 1.5.5 dependency overlays
+
+For c8fcee54fa301850cbe22190e0c2dc38ba4f67bf only, the v4 preparation step checks the original and resulting Cargo.lock hashes before applying common patches. The overlay imports the upstream openssl, openssl-src, openssl-sys, zstd-safe and zstd-sys lock entries. The Linux worker also substitutes the reviewed libdrmtap 0.6.3 commit after verifying the stock build.py. Package reports record the actual library revision. Other upstream commits keep their own dependencies. These overlays are tracked by the custom repository SHA and file inventory, separate from the shared v4.2 patch series. Rebuild and validate both variants before release.

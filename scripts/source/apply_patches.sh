@@ -29,6 +29,10 @@ apply_one() {
     fi
     git -C "$target" apply "$patch"
 }
+# Apply before the common patches add their own Cargo.lock entries.
+if [[ "$patchset" == v4 && "$(git -C "$source_tree" rev-parse HEAD)" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ]]; then
+    PYTHONPATH="$root" python3 -m scripts.source.cargo_backport "$source_tree"
+fi
 for patch in "$root"/patchsets/"$patchset"/common/*.patch; do
     target=$source_tree
     case "$(basename "$patch")" in

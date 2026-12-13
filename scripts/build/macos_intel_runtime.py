@@ -101,8 +101,6 @@ def prepare(output):
             "create-dmg version mismatch")
     require((install / "share/create-dmg/support").is_dir(), "missing DMG support files")
     values = {
-        "LIBCLANG_PATH": str(lib.parent),
-        "CLANG_PATH": str(clang),
         "PATH": str(dmg.parent) + os.pathsep + os.environ["PATH"],
         "BFP_MACOS_INTEL_RUNTIME": "1",
         "HOMEBREW_NO_AUTO_UPDATE": "1",
