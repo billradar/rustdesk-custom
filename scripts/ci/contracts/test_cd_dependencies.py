@@ -72,6 +72,6 @@ class ReleaseDependencies(unittest.TestCase):
         ann = dict(annotation_level='failure',message='The hosted runner lost communication with the server')
         reason = recovery.classify(job,[ann],'')
         self.assertEqual(reason,'RUNNER_COMMUNICATION_LOSS')
-        self.assertTrue(recovery.report_job(job, reason)['retry_eligible'])
-        self.assertFalse(recovery.report_job(dict(job,name='aggregate'),reason)['retry_eligible'])
+        self.assertTrue(recovery.report_job(job, reason)['infrastructure_failure'])
+        self.assertTrue(recovery.report_job(dict(job,name='aggregate'),reason)['infrastructure_failure'])
         self.assertEqual(recovery.classify(job,[dict(ann,annotation_level='warning')],''),'BUILD_OR_UNKNOWN')
