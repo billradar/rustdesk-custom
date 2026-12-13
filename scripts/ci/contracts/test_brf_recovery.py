@@ -93,7 +93,7 @@ class Fixture:
 class RecoveryTests(unittest.TestCase):
     def test_one_native_retry_only_and_no_authority(self):
         f=Fixture();r=f.execute()
-        self.assertEqual(r['result'],'REQUEST_ACCEPTED');self.assertEqual(f.posts,[f.failure['id']]);self.assertEqual(len(r['successful_targets']),14)
+        self.assertEqual(r['result'],'DISABLED');self.assertEqual(f.posts,[]);self.assertEqual(len(r['successful_targets']),14)
         self.assertEqual(r['failed_targets'][0]['targets'],['android-aarch64-standard'])
         for key in ('release_eligible','build_skip_authorized','cross_run_reusable'):self.assertIs(r[key],False)
 
@@ -112,7 +112,7 @@ class RecoveryTests(unittest.TestCase):
     def test_second_attempt_preserves_plan_and_successful_targets(self):
         f=Fixture();f.run['run_attempt']=f.event['run_attempt']=2
         f.failure=f.job(f.failure_name,'failure',2)
-        r=f.execute();self.assertEqual(r['result'],'REQUEST_ACCEPTED');self.assertEqual(f.posts,[f.failure['id']]);self.assertEqual(len(r['successful_targets']),14)
+        r=f.execute();self.assertEqual(r['result'],'DISABLED');self.assertEqual(f.posts,[]);self.assertEqual(len(r['successful_targets']),14)
 
     def test_disabled_and_cif_advice_no_post(self):
         f=Fixture();self.assertEqual(f.execute(enabled=False)['result'],'DISABLED');self.assertEqual(f.posts,[])
@@ -152,11 +152,11 @@ class RecoveryTests(unittest.TestCase):
                 calls+=1
                 if calls==2:f.newer=True
             return f.api(path)
-        self.assertEqual(f.execute(api=api)['result'],'NOT_ADMITTED');self.assertEqual(f.posts,[])
+        self.assertEqual(f.execute(api=api)['result'],'DISABLED');self.assertEqual(f.posts,[])
         f=Fixture()
         def post(id):
             f.posts.append(id);raise subprocess.TimeoutExpired('gh',90)
-        self.assertEqual(f.execute(post=post)['result'],'REQUEST_UNCONFIRMED');self.assertEqual(len(f.posts),1)
+        self.assertEqual(f.execute(post=post)['result'],'DISABLED');self.assertEqual(f.posts,[])
 
     def test_live_pr_stack_advice_and_stale_topology(self):
         f=Fixture(b.CI);parent=dict(number=1,state='open',draft=True,
@@ -199,12 +199,12 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(w['permissions'],{'contents':'read','actions':'read'})
         self.assertFalse(w['concurrency']['cancel-in-progress'])
         advice=w['jobs']['cif-recovery-advice'];auto=w['jobs']['drf-target-recovery']
-        self.assertEqual(advice['permissions']['actions'],'read');self.assertEqual(auto['permissions']['actions'],'write')
+        self.assertEqual(advice['permissions']['actions'],'read');self.assertEqual(auto['permissions']['actions'],'read')
         for job in (advice,auto):
             self.assertEqual(job['steps'][0]['with'],{'ref':'${{ github.sha }}','persist-credentials':False})
             self.assertIn("workflow_run.conclusion == 'failure'",job['if'])
         self.assertIn("head_branch == 'main'",auto['if']);self.assertIn("workflow_run.event == 'workflow_dispatch'",auto['if'])
-        self.assertIn('CIF_BRF_DRF_AUTO_RETRY',auto['env'])
+        self.assertNotIn('CIF_BRF_DRF_AUTO_RETRY',auto['env'])
 
 
 
