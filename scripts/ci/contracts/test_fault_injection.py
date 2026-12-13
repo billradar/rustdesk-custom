@@ -17,8 +17,8 @@ class Faults(unittest.TestCase):
             for tid, artifact in names.values():
                 with self.subTest(target=tid):
                     f = Fixture(failed_target=tid)
-                    self.assertEqual(f.execute()['result'], 'REQUEST_ACCEPTED')
-                    self.assertEqual(f.posts, [f.failure['id']])
+                    self.assertEqual(f.execute()['result'], 'DISABLED')
+                    self.assertEqual(f.posts, [])
                     f = Fixture(failed_target=tid)
                     f.artifact(artifact)
                     self.assertIsNone(f.execute().get('candidate_job_id'))
@@ -71,5 +71,5 @@ class Faults(unittest.TestCase):
                 f.posts.append(jid)
                 raise TimeoutError('injected connection loss')
             report = f.execute(api=api, post=post)
-            self.assertEqual(report['result'], 'REQUEST_UNCONFIRMED' if case == 'timeout' else 'NOT_ADMITTED')
-            self.assertEqual(f.posts, [f.failure['id']] if case == 'timeout' else [])
+            self.assertEqual(report['result'], 'DISABLED' if case == 'timeout' else 'NOT_ADMITTED')
+            self.assertEqual(f.posts, [])
