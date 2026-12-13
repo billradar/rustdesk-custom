@@ -54,7 +54,7 @@ def seconds(start, end):
 
 
 def target_job(job):
-    # Only leaf compilation jobs; never source preparation, aggregate, signing or publication.
+    # Restrict CD log collection to native compilation jobs, not signing/publication.
     return bool(re.search(r' / (?:android|linux|macos)-(?:x86_64|aarch64|armv7)-(?:standard|sos)$', job['name'])
                 or re.search(r' / unattended-wayland-(?:standard|sos)-(?:x86_64|aarch64)$', job['name'])
                 or re.search(r'^(?:windows-build|04A · Windows|04A · Build Stable Windows targets) / build/windows-(?:standard|sos|aarch64-standard|aarch64-sos)$', job['name']))
@@ -108,15 +108,9 @@ def verify_run(run, repo):
     if path == '.github/workflows/ci.yml':
         if run.get('event') not in ('push', 'pull_request', 'schedule', 'workflow_dispatch'):
             raise ValueError('Untrusted CI observation event')
-        return False
-    if run.get('event') != 'workflow_dispatch' or run.get('head_branch') != 'main':
+    elif run.get('event') != 'workflow_dispatch' or run.get('head_branch') != 'main':
         raise ValueError('Untrusted build observation context')
-    if path in NATIVE_WORKFLOWS:
-        return False
-    # Publication mode must always be explicitly handled by a human.
-    title = run.get('display_title', '')
-    policy = 'true|false|auto' if run['path'].split('@')[0] == '.github/workflows/nightly.yml' else 'true|false'
-    return bool(re.search(r' / (?:dry-run|draft)(?: / wayland=(?:' + policy + r'))? / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
+    return path
 
 
 def process(event, repo, output):
@@ -125,9 +119,12 @@ def process(event, repo, output):
     incoming = event['workflow_run']
     run_id = int(incoming['id'])
     run = api(f'repos/{repo}/actions/runs/{run_id}')
-    verify_run(dict(run, status='completed'), repo)
+    path = verify_run(dict(run, status='completed'), repo)
     if (run.get('id') != run_id or run.get('status') != 'completed' or run.get('run_attempt') != incoming.get('run_attempt')
-            or run['head_sha'] != incoming['head_sha']):
+            or run['head_sha'] != incoming['head_sha']
+            or run['path'].split('@')[0] != incoming['path'].split('@')[0]
+            or run.get('head_branch') != incoming.get('head_branch')
+            or run.get('event') != incoming.get('event')):
         report = dict(schema='build-reliability-v1', run_id=run_id,
                       event_attempt=incoming.get('run_attempt'), current_attempt=run.get('run_attempt'),
                       recovery='SKIPPED_STALE_EVENT')
@@ -144,11 +141,11 @@ def process(event, repo, output):
             check = re.fullmatch(r'https://api.github.com/repos/' + re.escape(repo) + r'/check-runs/([1-9][0-9]*)', job.get('check_run_url', ''))
             if check:
                 annotations = pages(f'repos/{repo}/check-runs/{check.group(1)}/annotations')
-            if target_job(job) and job.get('steps'):
+            if job.get('steps') and (target_job(job) or path in NATIVE_WORKFLOWS):
                 try:
                     log = gh('api', f'repos/{repo}/actions/jobs/{job["id"]}/logs')
                 except subprocess.CalledProcessError:
-                    pass  # Unknown is not retryable; no raw log output/persistence.
+                    pass  # No raw log output/persistence; unavailable evidence remains unknown.
         reason = classify(job, annotations, log)
         report['jobs'].append(report_job(job, reason))
     faults = [j for j in report['jobs'] if j['reason'] not in ('PASS', 'SKIPPED')]
