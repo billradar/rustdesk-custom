@@ -511,3 +511,7 @@ production or merge permission. Recheck the upstream tag and run the existing
 Stable proof path after integration. Keep metadata/promotions/ history. A
 diverging hotfix must be carried forward first. To roll back content create
 a new reviewed revision using the prior main_base, never rewrite old history.
+
+### P46 · Dry-run compatibility for Stable Draft
+
+The Stable router may use successful Stable, Nightly, Unified manual and Stable/Nightly Formal dry-runs as compatibility evidence for a fresh Draft. Validate the official source, trusted coordinator code, complete target matrix and current recipe. A synchronized branch may share the same tree. The initial controller-only rollout also accepts the reviewed pre-rollout main after a constrained diff. Keep the legacy nightly_proof selector (run ID, attempt, source SHA) bound to GitHub metadata. Recheck receipts at Draft and publish, including the original planning attempt after retries. Evidence expires at the earliest artifact expiry or 14 days from its creation. A dry-run signing setting grants no signing authority. Preserve production rebuild, signing, qualification, manual publication and the independent Nightly proof fallback. Never promote dry-run binaries.
