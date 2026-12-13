@@ -141,8 +141,10 @@ def recorded_identity(row):
     for key, size in (('upstream_sha', 40), ('common_patch_hash', 64), ('sos_patch_hash', 64)):
         if not re.fullmatch('[0-9a-f]{' + str(size) + '}', str(data.get(key, ''))):
             raise ValueError('Invalid historical Stable source identity')
-    if 'nightly_proof' in data:
-        if not re.fullmatch(r'[1-9][0-9]*:[1-9][0-9]*:'+data['upstream_sha'],str(data['nightly_proof'])):
+    from scripts.release.compat_proof import recorded_proof
+    token = recorded_proof(data)
+    if token:
+        if not re.fullmatch(r'[1-9][0-9]*:[1-9][0-9]*:'+data['upstream_sha'],str(token)):
             raise ValueError('Invalid historical proof identity')
         selected = patchset_for_version(data['version'],'nightly',source_sha=data['upstream_sha'])
     else:
@@ -219,7 +221,7 @@ def dispatch(tag, force_retry=False, proof=None):
         '--ref', 'main',
         '-f', f'upstream_ref={tag}',
         '-f', 'release_mode=draft',
-        *(['-f','nightly_proof='+proof] if proof else []),
+        *(['-f','compatibility_proof='+proof] if proof else []),
         '-f', f'force_retry={str(force_retry).lower()}',
     ], check=True)
 
@@ -281,7 +283,8 @@ def manual_admission():
             f'{REPOSITORY}/.github/workflows/tag.yml@refs/heads/main'):
         raise ValueError('Manual Stable admission requires protected main Tag dispatch')
     inputs = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))['inputs']
-    if (inputs.get('release_mode') != 'draft' or inputs.get('nightly_proof')
+    from scripts.release.compat_proof import recorded_proof
+    if (inputs.get('release_mode') != 'draft' or recorded_proof(inputs)
             or inputs.get('formal_source_sha')):
         raise ValueError('Manual admission requires ordinary Draft without proof')
     data = choose_stable(inputs.get('upstream_ref', ''))
@@ -290,7 +293,7 @@ def manual_admission():
     if not proof:
         # This entry is read-only until evidence exists. The scheduled router
         # owns compatibility probing and retries; never launch an extra build here.
-        raise ValueError('No successful verified same-upstream dry-run found; waiting for compatibility evidence')
+        raise ValueError('No successful verified same-upstream compatibility run found; waiting for evidence')
     print('Automatic Stable admission:', data['upstream_tag'], proof)
     dispatch(data['upstream_tag'], force_retry=requested_force_retry(), proof=proof)
 
@@ -315,7 +318,7 @@ def route():
         from scripts.release.compat_proof import find_or_probe
         from scripts.release.stable_dryrun_proof import find
         proof = find(data)
-        origin = 'Dry-run' if proof else 'Nightly'
+        origin = 'Compatibility' if proof else 'Nightly'
         if not proof:
             proof = find_or_probe(data)
         if os.environ.get('GITHUB_STEP_SUMMARY'):
