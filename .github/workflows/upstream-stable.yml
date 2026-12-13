@@ -1,7 +1,10 @@
 name: Upstream Stable Router
 'on':
-  schedule:
-    - cron: '11 * * * *'
+  workflow_call:
+    inputs:
+      force_retry:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       force_retry:

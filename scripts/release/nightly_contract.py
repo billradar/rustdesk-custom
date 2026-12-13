@@ -719,7 +719,13 @@ class NightlyTests(unittest.TestCase):
 
     def test_polling_and_unique_plan_artifacts(self):
         w=yaml.safe_load((ROOT/'.github/workflows/upstream-nightly.yml').read_text())
-        self.assertEqual(w['on']['schedule'],[{'cron':'41 * * * *'}, {'cron':'17 7,19 * * *'}])
+        main=yaml.safe_load((ROOT/'.github/workflows/upstream-main-compatibility.yml').read_text())
+        for channel in ('nightly','stable'):
+            child=yaml.safe_load((ROOT/f'.github/workflows/upstream-{channel}.yml').read_text())
+            self.assertNotIn('schedule',child['on'])
+            self.assertIn('workflow_call',child['on'])
+            self.assertEqual(main['jobs'][channel]['uses'],f'./.github/workflows/upstream-{channel}.yml')
+        self.assertEqual(main['on']['schedule'],[{'cron':'41 * * * *'}, {'cron':'17 7,19 * * *'}])
         self.assertIn("github.ref == 'refs/heads/main'",w['jobs']['route']['if'])
         self.assertEqual(w['jobs']['route']['permissions'],{'contents':'read','actions':'write'})
         self.assertEqual(w['jobs']['route']['timeout-minutes'],180)

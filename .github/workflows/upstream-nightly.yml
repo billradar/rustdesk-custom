@@ -1,10 +1,10 @@
 name: Upstream Nightly Router
 'on':
-  schedule:
-    # Stagger from Stable's hourly 11-minute check; GitHub schedules may lag.
-    - cron: '41 * * * *'
-    # Two offset recovery probes in case an hourly tick is dropped.
-    - cron: '17 7,19 * * *'
+  workflow_call:
+    inputs:
+      force_retry:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       force_retry:

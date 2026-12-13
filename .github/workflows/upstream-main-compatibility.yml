@@ -1,9 +1,10 @@
-name: Upstream Main Compatibility
+name: Main · Upstream coordinator
 
 'on':
   workflow_dispatch: {}
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '41 * * * *'
+    - cron: '17 7,19 * * *'
 
 permissions:
   contents: read
@@ -11,10 +12,25 @@ permissions:
 
 concurrency:
   group: upstream-main-compatibility
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  nightly:
+    name: 01 · Nightly
+    if: github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/upstream-nightly.yml
+  stable:
+    name: 02 · Stable
+    if: github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/upstream-stable.yml
   resolve:
+    if: github.event_name == 'workflow_dispatch'
     name: Resolve official upstream main
     runs-on: ubuntu-22.04
     outputs:
