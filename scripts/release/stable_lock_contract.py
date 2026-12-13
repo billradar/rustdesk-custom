@@ -97,7 +97,7 @@ class LockTests(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / '.github/workflows/tag.yml').read_text())
         jobs = workflow['jobs']
         self.assertNotIn('identity=', workflow['run-name'])
-        self.assertEqual(set(workflow['on']['workflow_dispatch']['inputs']), {'upstream_ref', 'release_mode', 'force_retry', 'formal_source_sha','nightly_proof'})
+        self.assertEqual(set(workflow['on']['workflow_dispatch']['inputs']), {'upstream_ref', 'release_mode', 'force_retry', 'formal_source_sha','compatibility_proof'})
         self.assertEqual(workflow['on']['workflow_dispatch']['inputs']['force_retry']['type'], 'boolean')
         self.assertIs(workflow['on']['workflow_dispatch']['inputs']['force_retry']['default'], False)
         for name in ('aggregate', 'draft'):
