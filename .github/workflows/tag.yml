@@ -1,14 +1,14 @@
 name: Stable Release Pipeline
-run-name: Stable ${{ inputs.upstream_ref || 'latest' }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}${{ inputs.release_mode == 'draft' && inputs.nightly_proof == '' && inputs.formal_source_sha == '' && ' / admission-only' || '' }}
+run-name: Stable ${{ inputs.upstream_ref || 'latest' }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}${{ inputs.release_mode == 'draft' && inputs.compatibility_proof == '' && inputs.formal_source_sha == '' && ' / admission-only' || '' }}
 env:
   PYTHONPATH: .
 'on':
   workflow_dispatch:
     inputs:
-      nightly_proof:
+      compatibility_proof:
         type: string
         default: ''
-        description: Optional verified run, attempt and official SHA; blank discovers successful dry-run automatically
+        description: Optional verified run, attempt and official SHA; blank discovers compatibility automatically
       formal_source_sha:
         type: string
         default: ''
@@ -38,7 +38,7 @@ concurrency:
 jobs:
   manual-admission:
     name: 01 · Automatic Draft admission (no build)
-    if: github.ref == 'refs/heads/main' && inputs.formal_source_sha == '' && inputs.release_mode == 'draft' && inputs.nightly_proof == ''
+    if: github.ref == 'refs/heads/main' && inputs.formal_source_sha == '' && inputs.release_mode == 'draft' && inputs.compatibility_proof == ''
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -48,7 +48,7 @@ jobs:
       with:
         persist-credentials: false
     - run: python3 -m pip install -r requirements.txt
-    - name: Discover trusted dry-run and dispatch exact-tag Draft
+    - name: Discover trusted compatibility evidence and dispatch exact-tag Draft
       env:
         GH_TOKEN: ${{ github.token }}
         FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
@@ -86,7 +86,7 @@ jobs:
       group: ${{ inputs.release_mode == 'dry-run' && vars.RELEASE_PRIORITY != 'off' && 'rustdesk-production-v1' || format('admit-tag-{0}', github.run_id) }}
       queue: max
     name: 01 · Source
-    if: inputs.formal_source_sha == '' && (github.ref != 'refs/heads/main' || inputs.release_mode != 'draft' || inputs.nightly_proof != '')
+    if: inputs.formal_source_sha == '' && (github.ref != 'refs/heads/main' || inputs.release_mode != 'draft' || inputs.compatibility_proof != '')
     runs-on: ubuntu-22.04
     outputs:
       upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
@@ -121,7 +121,7 @@ jobs:
         RELEASE_APP_KEY_PRESENT: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
       run: python3 scripts/release/app_credentials.py
     - name: Install proof matrix parser
-      if: inputs.nightly_proof != ''
+      if: inputs.compatibility_proof != ''
       run: python3 -m pip install -r requirements.txt
     - id: resolve
       env:
