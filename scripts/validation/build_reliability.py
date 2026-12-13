@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record every target's scheduling evidence and selectively recover infrastructure failures."""
+"""Read-only failure classification and scheduling observations; never replay builds."""
 from scripts.ci.brf_reason import reason as brf_reason
 
 import json
@@ -7,11 +7,13 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import zipfile
 from datetime import datetime, timezone
 
 WORKFLOWS = {'.github/workflows/tag.yml', '.github/workflows/nightly.yml'}
-MAX_ATTEMPTS = 3
+NATIVE_WORKFLOWS = {'.github/workflows/ci.yml', '.github/workflows/dry-run-manual.yml'}
+INFRASTRUCTURE = {'RUNNER_CAPACITY', 'RUNNER_SHUTDOWN', 'RUNNER_COMMUNICATION_LOSS',
+                  'SDK_DOWNLOAD', 'COCOAPODS_DNS_EXHAUSTED', 'RUST_TOOLCHAIN_DNS',
+                  'APT_REPOSITORY_FAILURE'}
 
 
 def gh(*args):
@@ -92,18 +94,25 @@ def report_job(job, reason):
                 queue_seconds=seconds(job.get('created_at'), job.get('started_at')) if executed else None,
                 unassigned_seconds=seconds(job.get('created_at'), job.get('completed_at')) if not executed and reason == 'RUNNER_CAPACITY' else None,
                 execution_seconds=seconds(job.get('started_at'), job.get('completed_at')) if executed else None,
-                reason=reason, retry_eligible=target_job(job) and reason in ('RUNNER_CAPACITY', 'RUNNER_SHUTDOWN', 'RUNNER_COMMUNICATION_LOSS', 'SDK_DOWNLOAD')
-                and not any(s.get('conclusion') == 'success' and s.get('name', '').startswith('Upload ') for s in job.get('steps', [])))
+                reason=reason, infrastructure_failure=reason in INFRASTRUCTURE)
 
 
 def verify_run(run, repo):
+    path = run.get('path', '').split('@')[0]
     if (run.get('repository', {}).get('full_name') != repo
             or run.get('head_repository', {}).get('full_name') != repo
-            or run.get('event') != 'workflow_dispatch' or run.get('head_branch') != 'main'
-            or run.get('path', '').split('@')[0] not in WORKFLOWS
+            or path not in WORKFLOWS | NATIVE_WORKFLOWS
             or run.get('status') != 'completed'
             or not re.fullmatch(r'[0-9a-f]{40}', run.get('head_sha', ''))):
-        raise ValueError('Untrusted build recovery context')
+        raise ValueError('Untrusted build observation context')
+    if path == '.github/workflows/ci.yml':
+        if run.get('event') not in ('push', 'pull_request', 'schedule', 'workflow_dispatch'):
+            raise ValueError('Untrusted CI observation event')
+        return False
+    if run.get('event') != 'workflow_dispatch' or run.get('head_branch') != 'main':
+        raise ValueError('Untrusted build observation context')
+    if path in NATIVE_WORKFLOWS:
+        return False
     # Publication mode must always be explicitly handled by a human.
     title = run.get('display_title', '')
     policy = 'true|false|auto' if run['path'].split('@')[0] == '.github/workflows/nightly.yml' else 'true|false'
@@ -116,8 +125,8 @@ def process(event, repo, output):
     incoming = event['workflow_run']
     run_id = int(incoming['id'])
     run = api(f'repos/{repo}/actions/runs/{run_id}')
-    retry_mode = verify_run(dict(run, status='completed'), repo)
-    if (run.get('status') != 'completed' or run.get('run_attempt') != incoming.get('run_attempt')
+    verify_run(dict(run, status='completed'), repo)
+    if (run.get('id') != run_id or run.get('status') != 'completed' or run.get('run_attempt') != incoming.get('run_attempt')
             or run['head_sha'] != incoming['head_sha']):
         report = dict(schema='build-reliability-v1', run_id=run_id,
                       event_attempt=incoming.get('run_attempt'), current_attempt=run.get('run_attempt'),
@@ -142,26 +151,16 @@ def process(event, repo, output):
                     pass  # Unknown is not retryable; no raw log output/persistence.
         reason = classify(job, annotations, log)
         report['jobs'].append(report_job(job, reason))
-    # Older pre-Lite jobs retain read-only diagnostics, never retry authority.
-    legacy_admission = any(j['name'].startswith('Coordinate ') and j['name'].endswith('build admission') for j in jobs)
-    report['retired_admission_review'] = legacy_admission
-    candidates = [j for j in report['jobs'] if j['retry_eligible']]
-    blockers = [j['id'] for j in report['jobs']
-                if j['conclusion'] not in ('success', 'skipped') and not j['retry_eligible']]
-    report['blocking_job_ids'] = blockers
+    faults = [j for j in report['jobs'] if j['reason'] not in ('PASS', 'SKIPPED')]
+    report['recovery'] = 'MANUAL_REVIEW' if faults else 'NOT_NEEDED'
+    report['observation_only'] = True
+    report['job_replay_authorized'] = False
+    report['infrastructure_fault_count'] = sum(j['infrastructure_failure'] for j in faults)
     output.parent.mkdir(parents=True, exist_ok=True)
-    # Observation only. The release routers own bounded fresh-run dispatch.
-    try:
-        if candidates:
-            report['recovery'] = 'RETIRED_ADMISSION_REVIEW' if legacy_admission else 'MANUAL_REVIEW'
-            if retry_mode and not blockers and not legacy_admission:
-                report['recovery_reason'] = 'FRESH_RUN_REQUIRED'
-        return report
-    finally:
-        output.write_text(json.dumps(report, indent=2) + '\n')
-        from scripts.validation.summary import publish, dashboard
-        publish('dashboard', dashboard, run=run, jobs=jobs, recovery=report,
-                maximum=MAX_ATTEMPTS, evidence=report)
+    output.write_text(json.dumps(report, indent=2) + '\n')
+    from scripts.validation.summary import publish, dashboard
+    publish('dashboard', dashboard, run=run, jobs=jobs, recovery=report, evidence=report)
+    return report
 
 
 def main():
@@ -169,7 +168,7 @@ def main():
     result = process(event, os.environ['GITHUB_REPOSITORY'], Path('.work/build-reliability/report.json'))
     if result.get('recovery') != 'SKIPPED_STALE_EVENT':
         from scripts.validation.summary_dashboard import publish_run
-        publish_run(os.environ['GITHUB_REPOSITORY'], event['workflow_run']['id'], result, MAX_ATTEMPTS,
+        publish_run(os.environ['GITHUB_REPOSITORY'], event['workflow_run']['id'], result, None,
                     Path('.work/build-reliability/dashboard-evidence.json'))
 
 
