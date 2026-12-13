@@ -59,7 +59,7 @@ def plan(data, patchset):
                 wayland_included=included, wayland_policy_sha256=policy,
                 android_signing_enabled=signing, build_identity=identity)
     if proof:
-        lock['compatibility_proof'] = proof
+        lock['proof'] = proof
     if marker is not None:
         lock['dry_run_admission'] = marker
     return lock
