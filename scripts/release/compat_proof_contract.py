@@ -67,7 +67,7 @@ class Proof(unittest.TestCase):
         token='15:1:'+sha
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'event'
-            path.write_text(json.dumps(dict(inputs=dict(release_mode='draft',compatibility_proof=token,upstream_ref='1.5.5'))))
+            path.write_text(json.dumps(dict(inputs=dict(release_mode='draft',proof=token,upstream_ref='1.5.5'))))
             env=dict(GITHUB_EVENT_PATH=str(path),GITHUB_REPOSITORY=proof.REPO,GITHUB_SHA='b'*40,
                      GITHUB_REF='refs/heads/main',GITHUB_EVENT_NAME='workflow_dispatch',
                      GITHUB_WORKFLOW_REF=f'{proof.REPO}/.github/workflows/tag.yml@refs/heads/main')
