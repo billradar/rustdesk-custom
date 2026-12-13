@@ -125,7 +125,8 @@ def release_preflight(data, *, dry_run=False):
     if data.get('upstream_ref')!=data.get('upstream_tag') or data.get('upstream_tag') not in (data['version'],'v'+data['version']):
         raise ValueError('Locked stable ref mismatch')
     from scripts.build import stable_dryrun_admission as admission
-    if data['upstream_sha'] == admission.SOURCE:
+    from scripts.release.compat_proof import dispatch_proof
+    if data['upstream_sha'] == admission.SOURCE and not dispatch_proof(data['upstream_sha']):
         admission.require(dry_run and data.get('dry_run_admission') == admission.lock_marker(),
                           'candidate preflight is dry-run only and requires the resolved lock')
     require_selection(data['version'], data['patchset'], channel='stable', source_sha=data['upstream_sha'])
@@ -246,7 +247,10 @@ def resolve(channel,ref='',discovery_only=False):
         data=choose_stable(ref)
         data['upstream_ref']=data['upstream_tag']
         from scripts.build import stable_dryrun_admission as admission
-        if ref == admission.TAG or data['upstream_sha'] == admission.SOURCE:
+        from scripts.release.compat_proof import dispatch_proof, verify_dispatch
+        if dispatch_proof():
+            data['nightly_proof'] = verify_dispatch(data)
+        elif ref == admission.TAG or data['upstream_sha'] == admission.SOURCE:
             event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
             admission.context(os.environ,event)
             if ref != admission.TAG:

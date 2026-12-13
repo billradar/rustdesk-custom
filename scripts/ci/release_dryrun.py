@@ -151,6 +151,10 @@ def make_plan(channel, path, event, *, plan_attempt=None):
                     'Main Route discovery mismatch')
             source = {k: data[k] for k in ('plan_id', 'main_route_run_id', 'main_route_run_attempt', 'build_signature')}
             source['kind'] = 'main-route-plan'
+        elif data.get('source_kind') == 'stable-probe':
+            require(inputs.get('stable_probe') == data.get('probe_tag') and inputs.get('expected_sha') == sha,
+                    'Stable probe dispatch mismatch')
+            source = dict(kind='stable-probe', **nightly.head_context(data))
         elif data.get('source_kind') == 'upstream-head':
             require(not inputs.get('official_run_id') and inputs.get('expected_sha') in (None,'',sha),
                     'Nightly HEAD dispatch mismatch')

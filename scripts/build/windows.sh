@@ -59,7 +59,7 @@ if [[ -z "${PREPARED_SOURCE_DIR:-}" ]]; then
     python3 "$root/scripts/release/package.py" restore-bridge "$workspace" "$RUSTDESK_BRIDGE_DIR"
 fi
 head_arm=false
-if [[ "${BUILD_CHANNEL:-}" == nightly && "${WINDOWS_ARCH:-}" == aarch64 ]]; then
+if [[ "${BUILD_CHANNEL:-}" != ci && "${WINDOWS_ARCH:-}" == aarch64 ]]; then
     head_arm=$(python3 -c 'from scripts.build.nightly_head import active; print(str(active()).lower())')
 fi
 # The corresponding official build.py owns Rust/Cargo and Flutter compilation.
@@ -83,7 +83,7 @@ if [[ "${BUILD_CHANNEL:-stable}" == ci && "${WINDOWS_ARCH:-x86_64}" == aarch64 ]
     # Return to the repository root for isolated fixture context checks.
     popd >/dev/null
     python3 -m scripts.build.windows_arm64_fixture build "$workspace"
-elif [[ "${WINDOWS_ARCH:-x86_64}" == aarch64 && ( ( "${BUILD_CHANNEL:-stable}" == nightly && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ) || ( "${BUILD_CHANNEL:-stable}" == stable && "${UPSTREAM_EXPECTED_SHA:-}" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ) ) ]]; then
+elif [[ "$head_arm" != true && "${WINDOWS_ARCH:-x86_64}" == aarch64 && ( ( "${BUILD_CHANNEL:-stable}" == nightly && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ) || ( "${BUILD_CHANNEL:-stable}" == stable && "${UPSTREAM_EXPECTED_SHA:-}" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ) ) ]]; then
     popd >/dev/null
     python3 -m scripts.build.windows_arm64 build-locked "$workspace"
 else

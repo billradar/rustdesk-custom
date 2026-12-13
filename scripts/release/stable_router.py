@@ -33,6 +33,9 @@ def verify_context():
 
 def discovery():
     release = choose_stable()
+    if version_tuple(release['version']) >= (1,5,5):
+        return dict(release,channel='stable',upstream_ref=release['upstream_tag'],
+                    patchset=patchset_for_version(release['version'],'nightly',source_sha=release['upstream_sha']))
     data = {
         'channel': 'stable',
         'upstream_tag': release['upstream_tag'],
@@ -103,7 +106,13 @@ def recorded_identity(row):
     for key, size in (('upstream_sha', 40), ('common_patch_hash', 64), ('sos_patch_hash', 64)):
         if not re.fullmatch('[0-9a-f]{' + str(size) + '}', str(data.get(key, ''))):
             raise ValueError('Invalid historical Stable source identity')
-    if data.get('patchset') != _historical_patchset(data.get('version', '')):
+    if 'nightly_proof' in data:
+        if not re.fullmatch(r'[1-9][0-9]*:[1-9][0-9]*:'+data['upstream_sha'],str(data['nightly_proof'])):
+            raise ValueError('Invalid historical proof identity')
+        selected = patchset_for_version(data['version'],'nightly',source_sha=data['upstream_sha'])
+    else:
+        selected = _historical_patchset(data.get('version',''))
+    if data.get('patchset') != selected:
         raise ValueError('Invalid historical Stable patchset')
     identity = build_identity(data['upstream_sha'], data['patchset'], data['common_patch_hash'],
                               data['sos_patch_hash'], wayland_included=data['wayland_included'],
@@ -165,13 +174,14 @@ def run_state(rows):
     return 'EXHAUSTED' if len(rows) >= MAX_ATTEMPTS else 'RETRY'
 
 
-def dispatch(tag, force_retry=False):
+def dispatch(tag, force_retry=False, proof=None):
     subprocess.run([
         'gh', 'workflow', 'run', WORKFLOW,
         '--repo', REPOSITORY,
         '--ref', 'main',
         '-f', f'upstream_ref={tag}',
         '-f', 'release_mode=draft',
+        *(['-f','nightly_proof='+proof] if proof else []),
         '-f', f'force_retry={str(force_retry).lower()}',
     ], check=True)
 
@@ -241,6 +251,13 @@ def route():
         return
     if state == 'REVIEW':
         raise ValueError('Stable retry requires manual review (cancelled, unknown, or exhausted)')
+    if data.get('official_release_id'):
+        from scripts.release.compat_proof import find_or_probe
+        proof = find_or_probe(data)
+        if proof:
+            # tag.yml rechecks the proof, then performs its usual Draft preflight.
+            dispatch(data['upstream_tag'],force_retry=force_retry,proof=proof)
+        return
     if existing_build(data):
         print(f"Complete Stable build already exists for {data['upstream_tag']}; skip.")
         return

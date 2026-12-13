@@ -190,6 +190,11 @@ def write(directory, channel, entries, info, report):
             value.update({k:report[k] for k in ('source_kind','upstream_branch','upstream_commit_url')})
         else:
             value.update(official_run_id=str(report['official_run_id']), official_run_url=report['official_run_url'])
+    if channel == 'stable':
+        from scripts.release.compat_proof import dispatch_proof
+        token = dispatch_proof(value['upstream_sha'])
+        if token:
+            value['nightly_proof'] = token
     value['build_identity']=build_identity(value)
     validate(value)
     directory = Path(directory)

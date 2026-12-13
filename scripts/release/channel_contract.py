@@ -373,7 +373,7 @@ class ChannelPolicyTests(unittest.TestCase):
         tag=yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())
         self.assertIn('inputs.upstream_ref',tag['concurrency']['group'])
         inputs=tag['on']
-        self.assertEqual(set(inputs['workflow_dispatch']['inputs']), {'upstream_ref', 'release_mode', 'force_retry', 'formal_source_sha'})
+        self.assertEqual(set(inputs['workflow_dispatch']['inputs']), {'upstream_ref', 'release_mode', 'force_retry', 'formal_source_sha','nightly_proof'})
         formal = inputs['workflow_dispatch']['inputs']['formal_source_sha']
         self.assertEqual(formal['type'], 'string')
         self.assertEqual(formal['default'], '')

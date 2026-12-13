@@ -89,7 +89,8 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
   receipt=json.loads((Path(tree)/'macos-arm64-transform.json').read_text())
   from scripts.build import nightly_admission
   from scripts.build import stable_dryrun_admission as stable_admission
-  if receipt.get('upstream_sha')==stable_admission.SOURCE:
+  from scripts.build import nightly_head
+  if receipt.get('upstream_sha')==stable_admission.SOURCE and not nightly_head.active(receipt.get('upstream_sha')):
    if channel!='stable':raise ValueError('BUILD_COMPAT: candidate Mac receipt requires Stable dry-run')
    stable_admission.event_context(stable_admission.SOURCE)
   if receipt.get('upstream_sha')==nightly_admission.SOURCE:
@@ -100,7 +101,7 @@ def check(tree,platform,arch,channel=None,*,recipe_review=False):
  if p['official_disabled']:raise ValueError('BUILD_COMPAT: official job is disabled')
  from scripts.build import stable_dryrun_admission as stable_admission
  from scripts.build import nightly_head
- if channel=='nightly' and not recipe_review and nightly_head.active():
+ if channel == os.environ.get('BUILD_CHANNEL') and not recipe_review and nightly_head.active():
   p.update(nightly_head=True,ci_candidate_only=False,stable_allowed=False)
  elif channel=='stable' and not recipe_review and p.get('tools',{}).get('VERSION')==stable_admission.TAG:
   if (platform,arch)==('windows','aarch64'):

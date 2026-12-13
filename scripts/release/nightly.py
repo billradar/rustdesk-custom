@@ -154,7 +154,20 @@ def official_admission(run):
 
 def discover(run_id='', allow_retired_skip=False):
     branch = api(f'repos/{OFFICIAL}')['default_branch']
-    if run_id:
+    probe = os.environ.get('STABLE_PROBE','')
+    if probe:
+        from scripts.upstream.resolve import choose_stable
+        if (run_id or os.environ.get('RELEASE_MODE') != 'dry-run'
+                or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+                or os.environ.get('GITHUB_ACTOR') != 'github-actions[bot]'):
+            raise ValueError('Only the main router can request a Stable compatibility probe')
+        release = choose_stable(probe)
+        sha = release['upstream_sha']
+        if sha != os.environ.get('UPSTREAM_EXPECTED_SHA'):
+            raise ValueError('Stable probe tag moved')
+        origin = dict(source_kind='stable-probe', probe_tag=probe,
+                      upstream_commit_url=f'https://github.com/{OFFICIAL}/commit/{sha}')
+    elif run_id:
         if not re.fullmatch(r'[1-9][0-9]*', str(run_id)):
             raise ValueError('Invalid official run ID')
         run = api(f'repos/{OFFICIAL}/actions/runs/{run_id}')
@@ -175,6 +188,8 @@ def discover(run_id='', allow_retired_skip=False):
                       upstream_commit_url=f'https://github.com/{OFFICIAL}/commit/{sha}')
     cargo = api(f'repos/{OFFICIAL}/contents/Cargo.toml?ref={sha}')
     version = tomllib.loads(base64.b64decode(cargo['content']).decode())['package']['version']
+    if probe and version != release['version']:
+        raise ValueError('Stable tag and Cargo version disagree')
     try:
         selection = profile_for_version(version, channel='nightly', source_sha=sha)
     except ValueError as error:
@@ -197,13 +212,17 @@ def discover(run_id='', allow_retired_skip=False):
 
 def head_context(data):
     sha = data.get('upstream_sha', '')
-    if (data.get('source_kind') != 'upstream-head' or data.get('upstream_branch') not in ('main','master')
+    probe = data.get('source_kind') == 'stable-probe'
+    if probe and (data.get('probe_tag') not in (data['upstream_version'],'v'+data['upstream_version'])
+                  or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',data['upstream_version'])):
+        raise ValueError('Invalid probe tag')
+    if ((not probe and (data.get('source_kind') != 'upstream-head' or data.get('upstream_branch') not in ('main','master')))
             or data.get('upstream_repository') != OFFICIAL or data.get('upstream_ref') != sha
             or not re.fullmatch('[0-9a-f]{40}', sha) or data.get('upstream_tag') != ''
             or data.get('upstream_commit_url') != f'https://github.com/{OFFICIAL}/commit/{sha}'
             or any(k in data for k in ('official_run_id','official_run_url','official_admission'))):
         raise ValueError('Invalid default branch commit provenance')
-    return {k:data[k] for k in ('source_kind','upstream_branch','upstream_commit_url')}
+    return {k:data[k] for k in ('source_kind','probe_tag' if probe else 'upstream_branch','upstream_commit_url')}
 
 
 def require_nightly_build_profile(data, *, allow_dry_run=False):
@@ -220,7 +239,9 @@ def require_nightly_build_profile(data, *, allow_dry_run=False):
     selection = profile_for_version(data['upstream_version'], channel='nightly', source_sha=sha)
     if data.get('patchset') != selection['selected']:
         raise ValueError('Nightly patchset differs from selected Patch Profile')
-    if data.get('source_kind') == 'upstream-head':
+    if data.get('source_kind') == 'stable-probe' and not allow_dry_run:
+        raise ValueError('Stable probe cannot authorize a Nightly draft')
+    if data.get('source_kind') in ('upstream-head','stable-probe'):
         head_context(data)
     elif selection['compatibility_test_only']:
         from scripts.build import nightly_admission
@@ -518,7 +539,7 @@ def dedup():
         raise ValueError('Invalid Nightly dedup configuration')
     resolved = dict(upstream_version=os.environ['UPSTREAM_VERSION'],
                     upstream_sha=os.environ.get('UPSTREAM_EXPECTED_SHA', ''), patchset=os.environ['PATCHSET'])
-    if os.environ.get('NIGHTLY_SOURCE_KIND') == 'upstream-head':
+    if os.environ.get('NIGHTLY_SOURCE_KIND') in ('upstream-head','stable-probe'):
         locked = json.loads(Path('.work/nightly-discovery.json').read_text())
         head_context(locked)
         if any(locked.get(k) != v for k,v in resolved.items()):
@@ -628,7 +649,7 @@ def require_reviewed_wayland_generation(upstream_sha):
 
 
 def build_generation(data):
-    if data.get('source_kind') == 'upstream-head':
+    if data.get('source_kind') in ('upstream-head','stable-probe'):
         head_context(data)
         return 'UNIFIED'
     return require_reviewed_wayland_generation(data['upstream_sha'])
@@ -636,7 +657,7 @@ def build_generation(data):
 
 def save(data):
     Path('.work').mkdir(exist_ok=True)
-    generation = build_generation(data) if data.get('source_kind') == 'upstream-head' else wayland_generation(data['upstream_sha'])
+    generation = build_generation(data) if data.get('source_kind') in ('upstream-head','stable-probe') else wayland_generation(data['upstream_sha'])
     data['wayland_generation'] = generation
     data['separate_wayland'] = generation == 'LEGACY'
     data['wayland_policy_sha256'] = wayland_policy_hash(data['separate_wayland'])
@@ -769,6 +790,13 @@ def aggregate(root, discovery):
         report.update(publication_authorized=False, draft_authorized=False,
                       android_production_signing=False, release_eligible=False)
         (ROOT / '.work/qualification-aggregate/nightly.json').write_text(json.dumps(report, indent=2) + '\n')
+        return report
+    if data.get('source_kind') == 'stable-probe':
+        report = qualify(root,'nightly',False,release_context=head_context(data),report_only=True)
+        if report['result'] != 'PASS':
+            raise ValueError('Stable probe requires all Nightly targets')
+        report.update(publication_authorized=False, draft_authorized=False, release_eligible=False)
+        (ROOT / '.work/qualification-aggregate/nightly.json').write_text(json.dumps(report,indent=2)+'\n')
         return report
     provenance = (head_context(data) if data.get('source_kind') == 'upstream-head' else
                   dict(official_run_id=data['official_run_id'], official_run_url=data['official_run_url']))

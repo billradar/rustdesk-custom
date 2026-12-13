@@ -177,7 +177,7 @@ def production_inputs(profile, manifest):
     approved(profile)
     from scripts.build import nightly_head
     if nightly_head.active(manifest.get('upstream_sha')) and profile.get('nightly_head') is True:
-        require('formal_validation' not in manifest and manifest['client_update_identity']['channel']=='nightly'
+        require('formal_validation' not in manifest and manifest['client_update_identity']['channel']==os.environ['BUILD_CHANNEL']
                 and profile['patch_sha256']==manifest['files'][bridge_recipe.PATCH]
                 and profile['bridge_signature']==manifest['build_adapter_signature']
                 and profile['source_workflow_sha256']==manifest['files']['.github/workflows/flutter-build.yml'],
@@ -311,7 +311,8 @@ def original(tree):
     tree=Path(tree)
     actual=subprocess.check_output(['git','-C',str(tree),'rev-parse','HEAD'],text=True).strip()
     require(actual==os.environ['UPSTREAM_EXPECTED_SHA'], 'Mac ARM Git source drift')
-    if actual==bridge_recipe.CI_STABLE_SOURCE:
+    from scripts.build import nightly_head
+    if actual==bridge_recipe.CI_STABLE_SOURCE and not nightly_head.active(actual):
         from scripts.build import macos_arm64_ci as candidate, stable_dryrun_admission
         stable_dryrun_admission.event_context(actual)
         p,job=candidate.original(tree,reviewed_source=True)
@@ -505,7 +506,8 @@ def requires_receipt(info, manifest):
 def validate_receipt(folder, info):
     folder=Path(folder);manifest=read(folder/'source-manifest.json')
     p=receipt_checks(read(folder/RECEIPT),manifest,sha(folder/'source-manifest.json'))
-    if manifest['upstream_sha']==bridge_recipe.CI_STABLE_SOURCE:
+    from scripts.build import nightly_head
+    if manifest['upstream_sha']==bridge_recipe.CI_STABLE_SOURCE and not nightly_head.active(manifest['upstream_sha']):
         from scripts.build import stable_dryrun_admission
         stable_dryrun_admission.validate_manifest(manifest,info)
         stable_dryrun_admission.mac_identity(p)

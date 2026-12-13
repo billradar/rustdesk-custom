@@ -240,7 +240,8 @@ elif command == 'package':
             else:
                 profile=check(tree)
                 from scripts.build import stable_dryrun_admission as admission
-                if sha==admission.SOURCE:
+                from scripts.build import nightly_head
+                if sha==admission.SOURCE and not nightly_head.active(sha):
                     admission.validate_manifest(manifest,info)
                     if profile['signature']!=manifest['build_adapter_signature']:
                         raise ValueError('Stable dry-run Windows adapter signature mismatch')

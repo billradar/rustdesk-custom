@@ -68,7 +68,7 @@ def inspect(tree, *, channel='stable'):
     p.update(runner=row.get('os') or row.get('on') or row.get(True), target=row['target'], triplet=row['vcpkg-triplet'],
              flutter=str(workflow['env']['FLUTTER_WINDOWS_ARM_VERSION']), bridge_flutter=str(b['flutter-version']),
              patch_sha256=sha(tree/PATCH), architecture='aarch64')
-    if channel == 'nightly' and nightly_head.active():
+    if channel == os.environ.get('BUILD_CHANNEL') and nightly_head.active():
         p['runner'] = 'windows-11-arm'
     identity = {k:p[k] for k in ('signature','runner','target','triplet','flutter','bridge_flutter','patch_sha256')}
     return p, identity
@@ -184,7 +184,8 @@ def validate_receipt(folder, info):
         raise ValueError('ARM package/source receipt mismatch')
     identity={k:r['profile'][k] for k in ('signature','runner','target','triplet','flutter','bridge_flutter','patch_sha256')}
     approved=json.loads((ROOT/'metadata/build/windows-arm64-policy.json').read_text())['profiles']
-    if info['upstream_sha']==CI_STABLE_SOURCE:
+    from scripts.build import nightly_head
+    if info['upstream_sha']==CI_STABLE_SOURCE and not nightly_head.active(info['upstream_sha']):
         from scripts.build import stable_dryrun_admission
         stable_dryrun_admission.validate_manifest(m,info)
         stable_dryrun_admission.windows_identity(identity,info['upstream_sha'])
@@ -197,7 +198,7 @@ def validate_receipt(folder, info):
         if r['profile'].get('nightly_dry_run_admitted') is not True or r['profile'].get('release_eligible') is not False:
             raise ValueError('Locked Windows package lacks dry-run admission')
     elif nightly_head.active(info['upstream_sha']):
-        if (info.get('channel') != 'nightly' or r['profile'].get('nightly_head') is not True
+        if (info.get('channel') != os.environ['BUILD_CHANNEL'] or r['profile'].get('nightly_head') is not True
                 or identity['patch_sha256'] != m['files'].get(PATCH)
                 or identity['signature'] != m['build_adapter_signature']):
             raise ValueError('Nightly ARM bridge source mismatch')

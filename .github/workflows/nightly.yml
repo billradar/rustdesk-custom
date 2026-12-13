@@ -1,10 +1,14 @@
 name: Nightly Build Pipeline
-run-name: Nightly ${{ inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
+run-name: Nightly ${{ inputs.stable_probe && format('Stable probe {0}', inputs.expected_sha) || inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
 env:
   PYTHONPATH: .
 'on':
   workflow_dispatch:
     inputs:
+      stable_probe:
+        type: string
+        default: ''
+        description: Router-only official Stable tag for an unsigned compatibility dry-run
       main_route_plan:
         type: string
         default: ''
@@ -114,6 +118,7 @@ jobs:
       run: python3 -m scripts.release.nightly_contract
     - id: resolve
       env:
+        STABLE_PROBE: ${{ inputs.stable_probe }}
         MAIN_ROUTE_PLAN: ${{ inputs.main_route_plan }}
         FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
         FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}

@@ -206,8 +206,8 @@ def payload(root, arch):
 def validate_source_evidence(info, manifest):
     actual=manifest.get('upstream_sha')
     if nightly_head.unified(actual):
-        require(info.get('upstream_sha') == actual and info.get('channel') == 'nightly'
-                and manifest.get('client_update_identity',{}).get('channel') == 'nightly'
+        require(info.get('upstream_sha') == actual and info.get('channel') == os.environ['BUILD_CHANNEL']
+                and manifest.get('client_update_identity',{}).get('channel') == os.environ['BUILD_CHANNEL']
                 and not info.get('build_flavor'), 'Nightly unified source mismatch')
         pin=manifest.get('libdrmtap_sha','')
         require(re.fullmatch('[0-9a-f]{40}',pin), 'missing prepared DRM pin')

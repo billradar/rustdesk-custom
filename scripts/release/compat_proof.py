@@ -69,5 +69,76 @@ def emit():
         print('digest=' + key, file=out)
 
 
+
+
+def dispatch_proof(sha=None):
+    """Read the immutable selector checked in tag.yml resolve before any worker.
+    No worker can choose a different ref or inherit this from a PR or dry-run.
+    """
+    e = os.environ
+    if (e.get('GITHUB_WORKFLOW_REF') != f'{REPO}/.github/workflows/tag.yml@refs/heads/main'
+            or e.get('GITHUB_REF') != 'refs/heads/main' or e.get('GITHUB_REPOSITORY') != REPO
+            or e.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or not e.get('GITHUB_EVENT_PATH')):
+        return ''
+    inputs = json.loads(Path(e['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))['inputs']
+    token = inputs.get('nightly_proof','')
+    if not token:
+        return ''
+    if (not re.fullmatch('[1-9][0-9]*:[1-9][0-9]*:[a-f0-9]{40}',token)
+            or inputs.get('release_mode') != 'draft' or inputs.get('formal_source_sha')
+            or not re.fullmatch(r'v?[0-9]+\.[0-9]+\.[0-9]+',inputs.get('upstream_ref',''))):
+        raise ValueError('Invalid Stable compatibility selector')
+    return token if sha is None or token.endswith(':'+str(sha)) else ''
+
+
+def verify_dispatch(data):
+    token = dispatch_proof()
+    if not token:
+        raise ValueError('Missing trusted Stable proof selector')
+    run_id, attempt, sha = token.split(':')
+    revision = os.environ['GITHUB_SHA']
+    from scripts.release.stable_tag import commit_of
+    if commit_of('rustdesk/rustdesk',api('repos/rustdesk/rustdesk/git/ref/tags/'+data['upstream_tag'])) != sha:
+        raise ValueError('Stable proof must match the official tag')
+    verify_record(token,data['upstream_sha'],data['version'],revision)
+    return token
+
+
+def verify_record(token,sha,version,revision):
+    if not re.fullmatch(r'[1-9][0-9]*:[1-9][0-9]*:[a-f0-9]{40}',str(token)):
+        raise ValueError('Invalid proof token')
+    run_id, attempt, source = token.split(':')
+    run = api(f'repos/{REPO}/actions/runs/{run_id}')
+    if (sha != source or run.get('id') != int(run_id)
+            or run.get('run_attempt') != int(attempt)
+            or not proven(run, revision, identity(sha,version,revision))):
+        raise ValueError('Stable compatibility proof mismatch')
+
+
+def find_or_probe(data):
+    from scripts.release.router_retry_policy import decide
+    import subprocess
+    sha, revision = data['upstream_sha'], os.environ['GITHUB_SHA']
+    digest = identity(sha, data['version'], revision)
+    label = 'Stable probe ' + sha
+    probes = []
+    for run in history(revision):
+        if proven(run, revision, digest):
+            return f"{run['id']}:{run['run_attempt']}:{sha}"
+        if run.get('display_title','').startswith('Nightly '+label+' / dry-run / '):
+            probes.append(run)
+        if run.get('status') != 'completed' and ('upstream='+sha[:8]+' / ' in run.get('display_title','')
+                or run.get('display_title','').startswith('Nightly latest / ')):
+            print('Waiting for an in-flight Nightly build')
+            return None
+    state = decide(probes)
+    if state == 'RETRY':
+        subprocess.run(['gh','workflow','run','nightly.yml','--repo',REPO,'--ref','main',
+                        '-f','release_mode=dry-run','-f','stable_probe='+data['upstream_tag'],
+                        '-f','expected_sha='+sha],check=True)
+    print('Stable compatibility probe:',state,sha)
+    return None
+
+
 if __name__ == '__main__':
     emit()

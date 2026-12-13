@@ -1,4 +1,4 @@
-"""Scope live recipe discovery to the Nightly HEAD caller, never Stable or Formal."""
+"""Use the live recipe for Nightly and proof-verified Stable builds only."""
 import json
 import os
 from pathlib import Path
@@ -7,6 +7,10 @@ import re
 
 def active(sha=None, *, env=None):
     e = os.environ if env is None else env
+    if env is None and e.get('BUILD_CHANNEL') == 'stable' and e.get('FORMAL_VALIDATION') != 'true':
+        from scripts.release.compat_proof import dispatch_proof
+        expected = e.get('UPSTREAM_EXPECTED_SHA','')
+        return bool(expected and sha in (None,expected) and dispatch_proof(expected))
     ref = e.get('GITHUB_REF')
     repo = e.get('GITHUB_REPOSITORY')
     if (e.get('BUILD_CHANNEL') != 'nightly' or e.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
@@ -26,7 +30,7 @@ def active(sha=None, *, env=None):
 
 
 def unified(sha):
-    return active(sha) and (os.environ.get('NIGHTLY_UNIFIED') == 'true' or os.environ.get('INCLUDE_WAYLAND') == 'false')
+    return active(sha) and (os.environ.get('BUILD_CHANNEL') == 'stable' or os.environ.get('NIGHTLY_UNIFIED') == 'true' or os.environ.get('INCLUDE_WAYLAND') == 'false')
 
 
 def validate_tools(profile):

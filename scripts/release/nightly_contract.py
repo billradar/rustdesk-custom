@@ -606,10 +606,10 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['release_mode']['options'],['dry-run','draft'])
         self.assertIn("github.ref == 'refs/heads/main'",w['jobs']['resolve']['if'])
         self.assertNotIn('billradar/rustdesk-custom',w['jobs']['resolve']['if'])
-        self.assertTrue(w['run-name'].startswith('Nightly ${{ inputs.display_label'))
+        self.assertTrue(w['run-name'].startswith('Nightly ${{ inputs.stable_probe'))
         self.assertIn("format('latest / {0}', github.sha)", w['run-name'])
         self.assertEqual(set(w['on']['workflow_dispatch']['inputs']), {
-            'release_mode', 'force_retry', 'display_label',
+            'release_mode', 'force_retry', 'display_label', 'stable_probe',
             'official_run_id', 'expected_sha', 'formal_source_sha', 'main_route_plan'})
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['main_route_plan']['default'], '')
         self.assertNotIn('main-route-handoff', w['jobs'])

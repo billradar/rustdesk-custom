@@ -46,6 +46,10 @@ def require_active(name):
 def profile_for_version(version, channel='ci', source_sha=None):
     if channel == 'nightly' and valid_version(version, channel):
         version = version.split('+')[0].split('-')[0]
+    if channel == 'stable' and source_sha:
+        from scripts.release.compat_proof import dispatch_proof
+        if dispatch_proof(source_sha):
+            return profile_for_version(version,'nightly',source_sha)
     numeric = version_tuple(version)
     normalized = '.'.join(map(str, numeric))
     if channel not in ('ci', 'nightly', 'stable'):

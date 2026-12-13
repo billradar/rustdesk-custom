@@ -265,6 +265,7 @@ jobs:
       UPSTREAM_TAG: ${{ inputs.channel == 'stable' && inputs.upstream_ref || '' }}
       BUILD_CONFIGURATION: PRODUCTION
       CHANNEL: ${{ inputs.channel }}
+      BUILD_CHANNEL: ${{ inputs.channel }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
@@ -560,6 +561,7 @@ jobs:
       UPSTREAM_TAG: ${{ inputs.channel == 'stable' && inputs.upstream_ref || '' }}
       BUILD_CONFIGURATION: PRODUCTION
       CHANNEL: ${{ inputs.channel }}
+      BUILD_CHANNEL: ${{ inputs.channel }}
       WINDOWS_ARCH: aarch64
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09

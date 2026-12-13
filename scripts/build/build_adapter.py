@@ -102,7 +102,7 @@ def check(tree,channel='stable',*,recipe_review=False):
         raise ValueError('BUILD_COMPATIBILITY=FAIL: invalid adapter channel')
     profile,critical=inspect(tree)
     from scripts.build import nightly_head
-    if channel == 'nightly' and not recipe_review and nightly_head.active():
+    if channel == os.environ.get('BUILD_CHANNEL') and not recipe_review and nightly_head.active():
         nightly_head.validate_tools(profile)
         profile.update(nightly_head=True, ci_candidate_only=False, stable_allowed=False)
         profile['Build Compatibility']='PASS'
