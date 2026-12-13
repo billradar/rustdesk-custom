@@ -1,5 +1,5 @@
 name: Nightly Build Pipeline
-run-name: Nightly ${{ inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / wayland=auto / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
+run-name: Nightly ${{ inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
 env:
   PYTHONPATH: .
 'on':

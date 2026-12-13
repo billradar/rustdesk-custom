@@ -82,7 +82,7 @@ Stable router（`.github/workflows/upstream-stable.yml`）每小时发现官方�
 
 ### Wayland 变体
 
-Nightly 标题中的 `wayland=auto` 表示按上游 SHA 自动判定。查看发现记录中的 `separate_wayland` 获取实际决策。仅已审核的旧版源码使用独立的四个 DEB 目标。统一 DRM 版本只构建普通 Linux 包。见 [Wayland 操作和门禁](wayland-unattended.md)。
+Nightly 按上游 SHA 自动判定构建方式。查看发现记录中的 `separate_wayland` 获取实际决策。仅已审核的旧版源码使用独立的四个 DEB 目标。统一 DRM 版本只构建普通 Linux 包。见 [Wayland 操作和门禁](wayland-unattended.md)。
 
 ### 检查结果与重试
 

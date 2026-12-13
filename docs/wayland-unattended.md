@@ -1,6 +1,6 @@
 # Legacy Nightly Wayland builds
 
-Only reviewed legacy Nightly sources use `wayland.yml`. The resolver checks the official SHA against the unified DRM boundary. Unknown ancestry or an unreviewed unified recipe blocks the build. Stable and unified Nightly never schedule this lane. The title reports `wayland=auto`. See `separate_wayland` in the discovery artifact for the decision.
+Only reviewed legacy Nightly sources use `wayland.yml`. The resolver checks the official SHA against the unified DRM boundary. Unknown ancestry or an unreviewed unified recipe blocks the build. Stable and unified Nightly never schedule this lane. See `separate_wayland` in the discovery artifact for the decision.
 
 Legacy builds reuse prepared Standard and SOS sources for four DEBs on native amd64 and ARM64 runners.
 

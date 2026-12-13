@@ -423,7 +423,7 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertNotIn('latest_completed_version()',router)
         self.assertNotIn("version_tuple(data['version']) <= version_tuple(completed_version)",router)
         self.assertIn("lite_identity(data['upstream_sha']",router)
-        self.assertIn('wayland=false',tag)
+        self.assertNotIn('wayland=',yaml.safe_load(tag)['run-name'])
         self.assertNotIn('compat-check.yml',tag)
         self.assertNotIn('verify_source.py',tag)
         # Verify the actual SHA handoff, not merely the human-facing step name.

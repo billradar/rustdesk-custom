@@ -207,7 +207,7 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(nightly.route_state([dict(row,id=99)],identity,current_run_id='99'),'RETRY')
 
     def test_matching_run_without_discovery_fails_closed(self):
-        suffix=' / draft / wayland=true / android-signing=false'
+        suffix=' / draft / android-signing=false'
         unknown=dict(display_title='Nightly '+'b'*40+' / '+'a'*40+suffix,
                      _upstream_sha='b'*40,_nightly_identity_unresolved=True,
                      event='workflow_dispatch',head_branch='main',status='completed',id=23)
@@ -307,8 +307,8 @@ class NightlyTests(unittest.TestCase):
                 self.assertEqual(route.call_count, int(mode == 'route'))
 
     def test_auto_wayland_and_historical_titles(self):
-        for value in ('auto', 'true', 'false'):
-            title = 'Nightly latest / ' + 'a'*40 + ' / dry-run / wayland=' + value + ' / android-signing=false'
+        for value in ('', 'auto', 'true', 'false'):
+            title = 'Nightly latest / ' + 'a'*40 + ' / dry-run' + (' / wayland=' + value if value else '') + ' / android-signing=false'
             self.assertTrue(nightly.is_dry_run(dict(display_title=title)))
             self.assertFalse(nightly.is_dry_run(dict(display_title=title.replace('dry-run','draft'))))
         for generation in ('LEGACY', 'UNIFIED'):

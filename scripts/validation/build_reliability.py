@@ -105,7 +105,7 @@ def verify_run(run, repo):
     # Publication mode must always be explicitly handled by a human.
     title = run.get('display_title', '')
     policy = 'true|false|auto' if run['path'].split('@')[0] == '.github/workflows/nightly.yml' else 'true|false'
-    return bool(re.search(r' / (?:dry-run|draft) / wayland=(?:' + policy + r') / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
+    return bool(re.search(r' / (?:dry-run|draft)(?: / wayland=(?:' + policy + r'))? / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
 
 
 def recovery_snapshot(repo, run, jobs, candidates):

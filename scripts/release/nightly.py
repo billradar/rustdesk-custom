@@ -30,7 +30,7 @@ ASSETS = ROOT / '.work/qualification-aggregate/assets'
 DISPLAY_RUN_TITLE = re.compile(
     r'Nightly (?P<label>[0-9]+\.[0-9]+\.[0-9]+ / upstream=[0-9a-f]{8} / '
     r'patchset=v[1-9][0-9]*@[0-9a-f]{8} / build=[0-9a-f]{8})'
-    r' / (?P<mode>dry-run|draft|release) / wayland=(?P<wayland>true|false|auto)'
+    r' / (?P<mode>dry-run|draft|release)(?: / wayland=(?P<wayland>true|false|auto))?'
     r' / android-signing=(?P<signing>true|false)'
 )
 
@@ -280,7 +280,8 @@ def is_dry_run(row):
         return new.group('mode') == 'dry-run'
     parts = title.split(' / ')
     return (len(parts) >= 4 and parts[0].startswith('Nightly ')
-            and parts[2] == 'dry-run' and parts[3] in ('wayland=true', 'wayland=false', 'wayland=auto'))
+            and parts[2] == 'dry-run' and parts[3] in (
+                'wayland=true', 'wayland=false', 'wayland=auto', 'android-signing=true', 'android-signing=false'))
 
 
 def route_state(rows, identity, release_mode='draft', wayland='true', current_run_id='', signing='false', upstream_sha=''):
@@ -330,10 +331,10 @@ def prior_history(rows, current_run_id=''):
 def source_sha_from_run(row):
     """Recover source identity for historical titles while migrating to SHA-based names."""
     title = row.get('display_title', '')
-    match = re.fullmatch(r'Nightly ([0-9a-f]{40}) / [0-9a-f]{40} / (?:dry-run|draft|release) / wayland=(?:true|false|auto)(?: / android-signing=(?:true|false))?', title)
+    match = re.fullmatch(r'Nightly ([0-9a-f]{40}) / [0-9a-f]{40} / (?:dry-run|draft|release)(?: / wayland=(?:true|false|auto))?(?: / android-signing=(?:true|false))?', title)
     if match:
         return match.group(1)
-    match = re.fullmatch(r'Nightly ([1-9][0-9]*) / [0-9a-f]{40} / (?:dry-run|draft|release) / wayland=(?:true|false|auto)(?: / android-signing=(?:true|false))?', title)
+    match = re.fullmatch(r'Nightly ([1-9][0-9]*) / [0-9a-f]{40} / (?:dry-run|draft|release)(?: / wayland=(?:true|false|auto))?(?: / android-signing=(?:true|false))?', title)
     if match:
         try:
             return discover(match.group(1))['upstream_sha']
@@ -384,7 +385,7 @@ def annotate_history(rows, upstream_sha=None):
         if (upstream_sha and row['_upstream_sha'] != upstream_sha
                 and not title.startswith('Nightly latest /') and not new):
             continue
-        legacy = re.fullmatch(r'Nightly (?:[0-9a-f]{40}|[1-9][0-9]*|latest) / [0-9a-f]{40} / (dry-run|draft|release) / wayland=(true|false|auto)(?: / android-signing=(true|false))?', title)
+        legacy = re.fullmatch(r'Nightly (?:[0-9a-f]{40}|[1-9][0-9]*|latest) / [0-9a-f]{40} / (dry-run|draft|release)(?: / wayland=(true|false|auto))?(?: / android-signing=(true|false))?', title)
         if not legacy and not new:
             continue
         data = discovery_from_run(row)

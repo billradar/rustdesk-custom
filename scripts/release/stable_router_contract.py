@@ -118,7 +118,7 @@ class StableRouterContract(unittest.TestCase):
             self.assertIn('skip=false', output.read_text())
 
     def test_manual_stable_runs_are_deduplicated_by_actual_lock_when_completed(self):
-        active={'display_title':'Stable v1.5.1 / draft / wayland=true / android-signing=false / identity=manual',
+        active={'display_title':'Stable v1.5.1 / draft / android-signing=false / identity=manual',
                 'head_branch':'main','event':'workflow_dispatch','status':'in_progress'}
         completed=dict(active,status='completed',id=123)
         with patch.object(router, 'api', return_value={'workflow_runs':[active,completed]}), \

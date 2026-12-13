@@ -227,7 +227,7 @@ Nightly refuses to hide/delete an already public canonical Release. Verified out
 lock prevents overlapping builds from replacing each other's assets. Windows/macOS
 signing status remains the same as Tag (not enabled).
 
-Nightly titles report `wayland=auto`. The discovery record stores the resolved selection. The
+The Nightly discovery record stores the resolved selection. The
 workflow serializes matching upstream/mode/Wayland batches, and the resolve job checks
 prior runs before source preparation. A successful dry-run cannot suppress a signed
 Draft batch. This workflow must be merged to main before production signing/Draft

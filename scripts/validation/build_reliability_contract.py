@@ -293,6 +293,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(recovery.verify_run(run,'example/repo'))
         run['path'] = '.github/workflows/tag.yml'
         self.assertFalse(recovery.verify_run(run,'example/repo'))
+        for path in recovery.WORKFLOWS:
+            current = dict(run, path=path, display_title=run['display_title'].replace(' / wayland=auto',''))
+            self.assertTrue(recovery.verify_run(current,'example/repo'))
 
     def test_untrusted_context_cannot_regain_privileges(self):
         for changes in ({'head_branch':'development'},{'event':'pull_request'},

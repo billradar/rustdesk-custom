@@ -146,11 +146,12 @@ def workflow_runs(tag, identity, signing_enabled=False, prior_run_number=None):
             if number >= prior_run_number:
                 continue
         parts = row.get('display_title', '').split(' / ')
-        if (len(parts) < 4 or not parts[0].startswith('Stable ')
+        if len(parts) >= 4 and parts[2] in ('wayland=true', 'wayland=false'):
+            del parts[2]  # Historical titles included the Wayland switch.
+        if (len(parts) < 3 or not parts[0].startswith('Stable ')
                 or parts[0][len('Stable '):] not in candidates
                 or parts[1] not in ('draft', 'release')
-                or parts[2] not in ('wayland=true', 'wayland=false')
-                or parts[3] not in ('android-signing=true', 'android-signing=false')):
+                or parts[2] not in ('android-signing=true', 'android-signing=false')):
             continue
         if row.get('status') != 'completed':
             selected.append(row)
