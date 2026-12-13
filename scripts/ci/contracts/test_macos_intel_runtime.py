@@ -34,5 +34,34 @@ class IntelRuntimeTests(unittest.TestCase):
                 validate_recipe(changed)
 
 
+class SDKProbeTests(unittest.TestCase):
+    def test_intel_sysroot(self):
+        import shlex
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        script = (Path(__file__).resolve().parents[2] / 'build/macos.sh').read_text()
+        block = script.split('if [[ "$PLATFORM_ARCH" == x86_64 ]]; then', 1)[1].split('\nfi', 1)[0]
+        with tempfile.TemporaryDirectory(prefix='SDK space ') as sdk:
+            probe = """
+set -euo pipefail
+xcrun() {
+    if [[ "$3" == --show-sdk-path ]]; then echo "$FAKE_SDK"
+    else grep -q 'inttypes.h'; fi
+}
+""" + block + """
+echo "$BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_darwin"
+"""
+            env = dict(FAKE_SDK=sdk, BINDGEN_EXTRA_CLANG_ARGS='-DTEST')
+            def run():
+                return subprocess.run(['bash', '-c', probe], env=env, text=True, capture_output=True)
+            self.assertNotEqual(run().returncode, 0)
+            (Path(sdk)/'usr/include').mkdir(parents=True)
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(shlex.split(result.stdout), ['-DTEST', '-isysroot', sdk])
+
+
 if __name__ == "__main__":
     unittest.main()

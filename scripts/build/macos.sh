@@ -17,6 +17,17 @@ if [[ "$intel_runtime" == 1 ]]; then
     source "$runtime_env"
     rm -f "$runtime_env"
 fi
+if [[ "$PLATFORM_ARCH" == x86_64 ]]; then
+    # libclang does not inherit the SDK search path from Apple's compiler driver.
+    export SDKROOT
+    SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
+    test -d "$SDKROOT/usr/include"
+    extra=${BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_darwin:-${BINDGEN_EXTRA_CLANG_ARGS:-}}
+    export BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_darwin="${extra:+$extra }-isysroot \"$SDKROOT\""
+    export BINDGEN_EXTRA_CLANG_ARGS="$BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_darwin"
+    printf '#include <stdlib.h>\n#include <inttypes.h>\n' |
+        xcrun --sdk macosx clang -arch x86_64 -isysroot "$SDKROOT" -x c -fsyntax-only -
+fi
 python3 scripts/platform/platform_commands.py "$source" macos "$PLATFORM_ARCH" setup
 triplet=$(python3 -c 'import json;print(json.load(open(".work/platform-profile.json"))["triplet"])')
 "$VCPKG_ROOT/vcpkg" install --triplet "$triplet" --x-install-root="$VCPKG_ROOT/installed" --x-manifest-root="$source"
