@@ -1,0 +1,165 @@
+"""Compatibility only. Never reuse a dry-run package in a production job."""
+import hashlib
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+from scripts.release import compat_proof, stable_router
+from scripts.release import stable_dryrun_proof as proof
+
+SHA = proof.admission.SOURCE
+TOKEN = '123:2:'+SHA
+
+
+class StableProof(unittest.TestCase):
+    def setUp(self):
+        self.run_data = dict(id=123, run_attempt=2, path=proof.PATH, head_sha=proof.BASE,
+                             display_title='Stable 1.5.5 / dry-run / android-signing=true')
+        version = proof.current('v4')
+        hashes = version['hashes']
+        marker = proof.admission.marker_fields(dict(custom_sha=proof.BASE, run_id=123))
+        identity = proof.build_identity(SHA, 'v4', hashes['common'], hashes['sos'],
+                                        wayland_included=False, android_signing_enabled=True)
+        lock = dict(schema=proof.SCHEMA, workflow_run='123', channel='stable', version='1.5.5',
+                    upstream_tag='1.5.5', upstream_ref='1.5.5', upstream_sha=SHA, patchset='v4',
+                    custom_repository_sha=proof.BASE, common_patch_hash=hashes['common'],
+                    sos_patch_hash=hashes['sos'], android_signing_enabled=True,
+                    wayland_included=False, wayland_policy_sha256='', build_identity=identity,
+                    dry_run_admission=marker)
+        self.raw = json.dumps(lock).encode()
+        shared = dict(run_id=123, custom_sha=proof.BASE, repository=proof.REPO, channel='stable',
+                      patchset='v4', patch_revision=version['revision'], patch_hashes=hashes,
+                      upstream_version='1.5.5', upstream_sha=SHA, recipe_digest=proof.recipe_digest(SHA),
+                      production_reusable=False, cross_run_reusable=False, release_eligible=False)
+        targets = proof.planned_targets('stable', False)
+        self.plan = dict(shared, schema='drf-release-plan-v1', result='PLAN_READY', targets=targets,
+                         purpose='ordinary-cd-dry-run-preflight', separate_wayland=False, run_attempt=1,
+                         resolved_identity_sha256=hashlib.sha256(self.raw).hexdigest(),
+                         source=dict(kind='stable-lock', ref='1.5.5', build_identity=identity,
+                                     dry_run_admission=marker))
+        self.receipt = dict(shared, schema='drf-release-completion-v1', result='PASS',
+                            purpose='ordinary-cd-dry-run-completion', planning_attempt=1,
+                            run_attempt=2, toolchain_attested=False, producer_attempt_verified=False,
+                            qualification_digest='b'*64, qualification_checksums_sha256='c'*64,
+                            dry_run_admission=marker,
+                            targets=[dict(target_id=t['id'], build_info_sha256='1'*64,
+                                          source_manifest_sha256='2'*64,
+                                          packages=[dict(size=7, sha256='3'*64)]) for t in targets])
+
+    def check(self):
+        # Re-hash mutations to exercise semantic checks, not just digest mismatch.
+        self.plan.pop('plan_digest', None)
+        self.plan['plan_digest'] = self.receipt['plan_digest'] = proof.digest(self.plan)
+        self.receipt.pop('completion_digest', None)
+        self.receipt['completion_digest'] = proof.digest(self.receipt)
+        proof.validate(self.run_data, self.receipt, self.plan, self.raw, SHA, '1.5.5')
+
+    def test_retry_retains_earlier_plan(self):
+        self.check()
+        self.receipt['planning_attempt'] = 3
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_no_partial_coverage(self):
+        self.receipt['targets'].pop()
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_formal_and_signing(self):
+        with self.assertRaises(ValueError):
+            self.run_data['display_title'] = self.run_data['display_title'].replace('true', 'false')
+            self.check()
+        self.run_data['display_title'] += ' / formal-v4-test-only'
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_native_routes(self):
+        for path in (proof.PATH, proof.NIGHTLY, proof.MANUAL):
+            run = dict(self.run_data, path=path, head_branch='development')
+            identity = proof.native_identity(run, SHA, 1)
+            ids = sorted(identity['targets'])
+            receipt = dict(self.receipt, schema='drf-ci-evidence-v1', identity=identity,
+                           identity_digest=proof.digest(identity), target_ids=ids,
+                           completions={i: dict(run_attempt=2, sha256='a'*64) for i in ids})
+            proof.validate_native(run, receipt, SHA, '1.5.5')
+            with self.assertRaises(ValueError):
+                proof.validate_native(run, receipt, '0'*40, '1.5.5')
+            identity['recipe_digest'] = '0'*64
+            receipt['identity_digest'] = proof.digest(identity)
+            with self.assertRaises(ValueError):
+                proof.validate_native(run, receipt, SHA, '1.5.5')
+
+    def test_nightly(self):
+        self.run_data['path'] = proof.NIGHTLY
+        self.raw = json.dumps(dict(channel='nightly', upstream_repository='rustdesk/rustdesk',
+                                   upstream_sha=SHA, upstream_ref=SHA, upstream_version='1.5.5',
+                                   patchset='v4')).encode()
+        self.plan.update(resolved_identity_sha256=hashlib.sha256(self.raw).hexdigest(),
+                         source=dict(kind='upstream-head'))
+        for r in (self.plan, self.receipt):
+            r['channel'] = 'nightly'
+            r['recipe_digest'] = proof.recipe_digest(None)
+        self.check()
+
+    def test_rerun_race(self):
+        self.check()
+        run = dict(self.run_data, head_branch='main', repository=dict(full_name=proof.REPO),
+                   head_repository=dict(full_name=proof.REPO), event='workflow_dispatch',
+                   status='completed', conclusion='success')
+        responses = [json.dumps(self.receipt), json.dumps(self.plan), self.raw]
+        with patch.object(proof, 'read', side_effect=responses), patch.object(
+                proof, 'api', return_value=dict(run, artifacts=[], run_attempt=3)):
+            with self.assertRaisesRegex(ValueError, 'RUN_CHANGED'):
+                proof.verify(run, SHA, '1.5.5', proof.BASE)
+
+    def test_recipe_drift(self):
+        self.plan['recipe_digest'] = self.receipt['recipe_digest'] = '0'*64
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_controller_only(self):
+        change = dict(status='modified', filename='scripts/release/compat_proof.py')
+        data = dict(status='ahead', behind_by=0, merge_base_commit=dict(sha=proof.BASE), files=[change])
+        with patch.object(proof, 'api', return_value=data):
+            proof.compatible_revision(proof.BASE, 'd'*40)
+            change['filename'] = 'scripts/build/worker.py'
+            with self.assertRaises(ValueError):
+                proof.compatible_revision(proof.BASE, 'd'*40)
+            with self.assertRaises(ValueError):
+                proof.compatible_revision('c'*40, 'd'*40)
+
+    def test_dispatch_rechecks_record(self):
+        draft = dict(path=proof.PATH, head_sha=proof.BASE,
+                     display_title='Stable 1.5.5 / draft / android-signing=true')
+        with patch.dict(os.environ, GITHUB_WORKFLOW_REF=proof.REPO+'/'+proof.PATH+'@refs/heads/main',
+                        GITHUB_RUN_ID='456'), patch.object(compat_proof, 'api', side_effect=[self.run_data, draft]), \
+                patch.object(proof, 'verify') as validate:
+            compat_proof.verify_record(TOKEN, SHA, '1.5.5', proof.BASE)
+            validate.assert_called_once_with(self.run_data, SHA, '1.5.5', proof.BASE)
+
+    def test_discovery_skips_non_dry_and_incompatible(self):
+        rows = [dict(self.run_data, id=125, display_title='Stable 1.5.5 / draft / android-signing=true'),
+                dict(self.run_data, id=124), self.run_data]
+        with patch.dict(os.environ, GITHUB_SHA=proof.BASE), patch.object(
+                proof, 'api', return_value=dict(workflow_runs=rows)), patch.object(
+                proof, 'verify', side_effect=[ValueError('wrong source'), None]) as checked:
+            self.assertEqual(proof.find(dict(upstream_sha=SHA, version='1.5.5')), TOKEN)
+            self.assertEqual([c.args[0]['id'] for c in checked.call_args_list], [124, 123])
+
+    def test_synced_branch(self):
+        with patch.object(proof, 'api', side_effect=lambda url: dict(
+                sha=url.split('/')[-1], tree=dict(sha='f'*40))):
+            proof.compatible_revision('a'*40, 'b'*40)
+
+    def test_router_prefers_stable_then_falls_back(self):
+        data = dict(upstream_tag='1.5.5', upstream_sha=SHA, version='1.5.5',
+                    patchset='v4', official_release_id=473646319)
+        for result in (TOKEN, None):
+            with patch.object(stable_router, 'verify_context'), patch.object(stable_router, 'discovery', return_value=data), \
+                    patch.object(stable_router, 'workflow_runs', return_value=[]), patch.object(stable_router, 'decide', return_value='RETRY'), \
+                    patch.object(stable_router, 'dispatch') as start, patch.object(proof, 'find', return_value=result), \
+                    patch.object(compat_proof, 'find_or_probe', return_value=None) as probe:
+                stable_router.route()
+                self.assertEqual(start.called, bool(result))
+                self.assertEqual(probe.called, not result)

@@ -1,4 +1,4 @@
-"""Use GitHub's successful, same-revision Nightly job as the proof index."""
+"""Resolve verified Stable dry-run or Nightly proof by immutable run selector."""
 import hashlib
 import json
 import os
@@ -109,9 +109,20 @@ def verify_record(token,sha,version,revision):
         raise ValueError('Invalid proof token')
     run_id, attempt, source = token.split(':')
     run = api(f'repos/{REPO}/actions/runs/{run_id}')
-    if (sha != source or run.get('id') != int(run_id)
-            or run.get('run_attempt') != int(attempt)
-            or not proven(run, revision, identity(sha,version,revision))):
+    if sha != source or run.get('id') != int(run_id) or run.get('run_attempt') != int(attempt):
+        raise ValueError('Stable compatibility proof mismatch')
+    # The historical nightly_proof field is a transport. Trust the API path only.
+    from scripts.release import stable_dryrun_proof as stable
+    if run.get('path') in (stable.PATH, stable.MANUAL) or (
+            run.get('path') == PATH and stable.is_dry_run(run)):
+        try:
+            stable.verify(run, sha, version, revision)
+            return
+        except stable.UNAVAILABLE:
+            if run.get('path') != PATH:
+                raise
+            # Preserve the existing independently verified Nightly job proof.
+    if not proven(run, revision, identity(sha,version,revision)):
         raise ValueError('Stable compatibility proof mismatch')
 
 

@@ -489,3 +489,7 @@ Stable and Nightly recovery shares BRF inventory, job identity, failure classifi
 
 ### Shared native execution
 Both CI and CD enter scripts/platform/run_platform.py for standard native builds. scripts/build/worker.py selects the same compiler command for each target. Keep the fixture reports in CI and signing, packaging authority and publication gates in CD. Shared worker-sdk and worker-pool actions select separate channel admission and cache namespaces. Pair scheduling projects the original target list onto runners without removing required evidence. Update the shared recipes and their contracts whenever platform setup changes.
+
+### P46 · Dry-run compatibility for Stable Draft
+
+The Stable router may use successful Stable, Nightly, Unified manual and Stable/Nightly Formal dry-runs as compatibility evidence for a fresh Draft. Validate the official source, trusted coordinator code, complete target matrix and current recipe. A synchronized branch may share the same tree. The initial controller-only rollout also accepts the reviewed pre-rollout main after a constrained diff. Keep the legacy nightly_proof selector (run ID, attempt, source SHA) bound to GitHub metadata. Recheck receipts at Draft and publish, including the original planning attempt after retries. Evidence expires at the earliest artifact expiry or 14 days from its creation. A dry-run signing setting grants no signing authority. Preserve production rebuild, signing, qualification, manual publication and the independent Nightly proof fallback. Never promote dry-run binaries.
