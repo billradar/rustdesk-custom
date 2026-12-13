@@ -27,7 +27,7 @@ class Proof(unittest.TestCase):
 
     def test_probe_or_proof(self):
         data=dict(upstream_sha='a'*40,version='1.5.5',upstream_tag='1.5.5')
-        with patch.dict(proof.os.environ,GITHUB_SHA='b'*40), patch.object(proof,'history',return_value=[]), patch('subprocess.run') as start:
+        with patch.dict(proof.os.environ,GITHUB_SHA='b'*40,COORDINATED_HEAD=''), patch.object(proof,'history',return_value=[]), patch('subprocess.run') as start:
             self.assertIsNone(proof.find_or_probe(data))
             self.assertIn('release_mode=dry-run',start.call_args.args[0])
             self.assertIn('expected_sha='+'a'*40,start.call_args.args[0])
@@ -46,3 +46,36 @@ class Proof(unittest.TestCase):
             for token in ('1:1:'+'a'*40,'1:2:'+'c'*40,'bad'):
                 with self.assertRaises(ValueError):
                     proof.verify_record(token,'a'*40,'1.5.5','b'*40)
+
+    def test_same_head_routes_wait_one_poll(self):
+        data=dict(upstream_sha='a'*40,version='1.5.5',upstream_tag='1.5.5')
+        with patch.dict(proof.os.environ,GITHUB_SHA='b'*40,COORDINATED_HEAD='a'*40,GITHUB_RUN_ID='9'), \
+             patch.object(proof,'history',return_value=[]),patch('subprocess.run') as start, \
+             patch.object(proof,'api',side_effect=[dict(workflow_runs=[]),
+                 dict(workflow_runs=[dict(id=8,status='completed')]),
+                 dict(artifacts=[dict(name='upstream-history-8-1-'+'a'*40)])]):
+            proof.find_or_probe(data)
+            start.assert_not_called()
+            proof.find_or_probe(data)
+            start.assert_called_once()
+
+    def test_official_tag_and_proof_rechecked_before_draft(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        sha='a'*40
+        token='15:1:'+sha
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'event'
+            path.write_text(json.dumps(dict(inputs=dict(release_mode='draft',nightly_proof=token,upstream_ref='1.5.5'))))
+            env=dict(GITHUB_EVENT_PATH=str(path),GITHUB_REPOSITORY=proof.REPO,GITHUB_SHA='b'*40,
+                     GITHUB_REF='refs/heads/main',GITHUB_EVENT_NAME='workflow_dispatch',
+                     GITHUB_WORKFLOW_REF=f'{proof.REPO}/.github/workflows/tag.yml@refs/heads/main')
+            data=dict(upstream_tag='1.5.5',version='1.5.5',upstream_sha=sha)
+            with patch.dict(proof.os.environ,env),patch.object(proof,'api',return_value=dict(object=dict(sha=sha,type='commit'))),patch.object(proof,'verify_record') as check:
+                self.assertEqual(proof.verify_dispatch(data),token)
+                check.assert_called_once_with(token,sha,'1.5.5','b'*40)
+                with patch.dict(proof.os.environ,GITHUB_REF='refs/heads/dev'),self.assertRaises(ValueError):
+                    proof.verify_dispatch(data)
+                with patch.object(proof,'api',return_value=dict(object=dict(sha='f'*40,type='commit'))),self.assertRaises(ValueError):
+                    proof.verify_dispatch(data)

@@ -49,14 +49,14 @@ class NightlyRouterRegression(unittest.TestCase):
     def test_nightly_router_checkbox_and_build_gate(self):
         import yaml
         root = Path(__file__).resolve().parents[2]
-        for path in ('upstream-nightly.yml', 'nightly.yml'):
+        for path in ('upstream-main-compatibility.yml', 'nightly.yml'):
             w = yaml.safe_load((root/'.github/workflows'/path).read_text())
             option = w['on']['workflow_dispatch']['inputs']['force_retry']
             self.assertEqual(option['type'], 'boolean')
             self.assertIs(option['default'], False)
-        router = yaml.safe_load((root/'.github/workflows/upstream-nightly.yml').read_text())
+        router = yaml.safe_load((root/'.github/workflows/upstream-main-compatibility.yml').read_text())
         build = yaml.safe_load((root/'.github/workflows/nightly.yml').read_text())
-        route_step = next(s for s in router['jobs']['route']['steps'] if 'route' in s.get('run',''))
+        route_step = next(s for s in router['jobs']['nightly']['steps'] if 'route' in s.get('run',''))
         dedup_step = next(s for s in build['jobs']['resolve']['steps'] if s.get('id') == 'dedup')
         self.assertIn('inputs.force_retry', route_step['env']['FORCE_RETRY'])
         self.assertIn('inputs.force_retry', dedup_step['env']['FORCE_RETRY'])

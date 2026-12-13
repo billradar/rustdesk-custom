@@ -30,13 +30,13 @@ class StableRouterContract(unittest.TestCase):
     def test_force_checkbox_is_wired_from_router_to_build(self):
         import yaml
         root = Path(__file__).resolve().parents[2]
-        router_yaml = yaml.safe_load((root/'.github/workflows/upstream-stable.yml').read_text())
+        router_yaml = yaml.safe_load((root/'.github/workflows/upstream-main-compatibility.yml').read_text())
         build_yaml = yaml.safe_load((root/'.github/workflows/tag.yml').read_text())
         for workflow in (router_yaml, build_yaml):
             option = workflow['on']['workflow_dispatch']['inputs']['force_retry']
             self.assertEqual(option['type'], 'boolean')
             self.assertIs(option['default'], False)
-        self.assertIn('inputs.force_retry', router_yaml['jobs']['route']['env']['FORCE_RETRY'])
+        self.assertIn('inputs.force_retry', router_yaml['jobs']['stable']['env']['FORCE_RETRY'])
         gate = next(step for step in build_yaml['jobs']['resolve']['steps'] if step.get('id') == 'dedup')
         self.assertIn('inputs.force_retry', gate['env']['FORCE_RETRY'])
         with patch.object(router.subprocess, 'run') as run:

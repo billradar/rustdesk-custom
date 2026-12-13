@@ -718,26 +718,14 @@ class NightlyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'SHA mismatch'):nightly.preflight(Path('.'))
 
     def test_polling_and_unique_plan_artifacts(self):
-        w=yaml.safe_load((ROOT/'.github/workflows/upstream-nightly.yml').read_text())
         main=yaml.safe_load((ROOT/'.github/workflows/upstream-main-compatibility.yml').read_text())
+        self.assertEqual(set(main['jobs']),{'resolve','nightly','stable','history'})
         for channel in ('nightly','stable'):
-            child=yaml.safe_load((ROOT/f'.github/workflows/upstream-{channel}.yml').read_text())
-            self.assertNotIn('schedule',child['on'])
-            self.assertIn('workflow_call',child['on'])
-            self.assertEqual(main['jobs'][channel]['uses'],f'./.github/workflows/upstream-{channel}.yml')
+            self.assertFalse((ROOT/f'.github/workflows/upstream-{channel}.yml').exists())
+            self.assertEqual(main['jobs'][channel]['needs'],'resolve')
         self.assertEqual(main['on']['schedule'],[{'cron':'41 * * * *'}, {'cron':'17 7,19 * * *'}])
-        self.assertIn("github.ref == 'refs/heads/main'",w['jobs']['route']['if'])
-        self.assertEqual(w['jobs']['route']['permissions'],{'contents':'read','actions':'write'})
-        self.assertEqual(w['jobs']['route']['timeout-minutes'],180)
-        self.assertEqual(w['jobs']['route']['outputs']['compatibility_test_only'],
-                         "${{ steps.selection.outputs.dedup_state == 'COMPATIBILITY_TEST_ONLY' }}")
-        compatibility=w['jobs']['compatibility']
-        self.assertEqual(compatibility['if'], "needs.route.outputs.compatibility_test_only == 'true'")
-        self.assertEqual(compatibility['permissions'], {'contents': 'read', 'actions': 'read'})
-        self.assertEqual(compatibility['uses'], './.github/workflows/compat-check.yml')
-        self.assertEqual(compatibility['with']['channel'], 'ci')
-        self.assertEqual(compatibility['with']['upstream_sha'], '${{ needs.route.outputs.upstream_sha }}')
-        self.assertEqual(compatibility['with']['upstream_ref'], '${{ needs.route.outputs.upstream_sha }}')
+        self.assertEqual(main['jobs']['nightly']['permissions'],{'contents':'read','actions':'write'})
+        self.assertIn('MAIN_HEAD',main['jobs']['nightly']['env'])
         names=[]
         for family in ['platforms','android']:
             w=yaml.safe_load((ROOT/f'.github/workflows/build-stable-{family}.yml').read_text())

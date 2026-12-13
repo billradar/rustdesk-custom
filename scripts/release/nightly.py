@@ -153,7 +153,8 @@ def official_admission(run):
 
 
 def discover(run_id='', allow_retired_skip=False):
-    branch = api(f'repos/{OFFICIAL}')['default_branch']
+    routed = os.environ.get('MAIN_HEAD') if allow_retired_skip and not run_id else None
+    branch = os.environ['MAIN_BRANCH'] if routed else api(f'repos/{OFFICIAL}')['default_branch']
     probe = os.environ.get('STABLE_PROBE','')
     if probe:
         from scripts.upstream.resolve import choose_stable
@@ -181,7 +182,7 @@ def discover(run_id='', allow_retired_skip=False):
     else:
         if branch not in ('main', 'master'):
             raise ValueError('Unexpected official default branch')
-        sha = api(f'repos/{OFFICIAL}/commits/{branch}')['sha']
+        sha = routed or api(f'repos/{OFFICIAL}/commits/{branch}')['sha']
         if not isinstance(sha, str) or not re.fullmatch('[0-9a-f]{40}', sha):
             raise ValueError('Invalid official default branch HEAD')
         origin = dict(source_kind='upstream-head', upstream_branch=branch,

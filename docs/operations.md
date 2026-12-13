@@ -61,16 +61,16 @@ python3 scripts/validation/repository_contract.py
 ### Stable
 
 1. 打开 **Stable Release Pipeline**（`.github/workflows/tag.yml`）。
-2. `upstream_ref` 填官方 Stable tag（例如当前已准入的 `1.5.3`）；留空表示自动解析当前官方 Stable。以工作流解析结果中的版本和 SHA 为准。
+2. 自动构建请使用 **Upstream · Main / Nightly / Stable**。Tag 的 nightly_proof 由协调器生成，手工验证仍可使用 dry-run。
 3. Stable 不提供独立 Wayland 包。1.5.5 的 DRM 与 DRM Wake 随普通 Linux 目标构建。
 4. 初次验证使用 `dry-run`。确认来源 SHA、patchset、revision、必需平台和聚合资格均匹配后，选择 `draft` 创建 GitHub Draft Release；构建流没有 `release` 模式。
 5. 正式发布由你手动触发独立的 `publish-stable.yml`，填写准确 Draft ID、Tag 和 manifest SHA256；它会重新校验准确身份和远端资产。若已有完整、身份完全匹配的 Draft，流程会复核后发布该 Draft；不匹配或不完整时会停止，不能通过删 Release、改身份字段或手动覆盖资产来绕过。
 
-Stable router（`.github/workflows/upstream-stable.yml`）每小时发现官方最新 Stable；只有版本高于仓库中最近一个已完成 Stable 版本时，才自动路由到 `main` 上的签名私有 Draft 构建。手动运行默认遵守同一版本门槛；显式勾选 `allow_same_version` 后，可让同版本继续经过发布预检，仍会跳过身份完全相同的已完成构建。路由会核对完整资产清单和摘要，不会公开发布。
+Main 每小时第 41 分钟检查上游，另在 UTC 07:17 和 19:17 补查。手动选择 both、nightly、stable 或 history。历史任务保存提交和差异 90 天。Stable 仅接受同一 main 提交、官方标签 SHA、补丁和平台矩阵的成功证明。缺失时自动发起不签名的 Nightly 补测，通过后下次轮询构建 Stable Draft。
 
 ### Nightly
 
-1. **Upstream Nightly Router** 读取官方默认分支最新提交，按完整 SHA 和构建配置去重。下游发现分支已移动时终止本次构建。
+1. **Upstream · Main / Nightly / Stable** 读取官方默认分支最新提交，按完整 SHA 和构建配置去重。下游发现分支已移动时终止本次构建。
 2. 手动运行 **Nightly Build Pipeline** 时选择本仓库的 main，留空运行 ID 和 SHA。无需等待上游构建成功或人工审核接口指纹。
 3. 选择 dry-run 验证构建，选择 draft 创建私有草稿。历史运行 ID 仅供隔离试跑。
 4. development 分支只允许 `dry-run`，用于开发验证；不得把 development 的构建结果当作 main 的发布资格。

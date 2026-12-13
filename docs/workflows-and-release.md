@@ -12,9 +12,7 @@
 | `.github/workflows/build-stable-platforms.yml` | Stable Linux / macOS 等平台构建入口 |
 | `.github/workflows/build-stable-android.yml` | Stable Android 构建入口；可选生产签名在独立的受保护 Job 中执行 |
 | `.github/workflows/tag.yml` | Stable 解析、revision 预检、构建、产物聚合、可选 Android 生产签名及 Dry-run / Draft / Release 决策 |
-| `.github/workflows/upstream-stable.yml` | 定期发现官方 Stable Release，并将最新版本路由到已签名的私有 Draft 构建 |
-| `.github/workflows/upstream-main-compatibility.yml` | 定期验证官方上游默认分支的兼容性；不构建或发布 Nightly 产物 |
-| `.github/workflows/upstream-nightly.yml` | 解析官方默认分支 HEAD，按构建身份去重并触发 Nightly Draft |
+| `.github/workflows/upstream-main-compatibility.yml` | 统一定时入口，记录提交差异并调度 Nightly 和 Stable 私有草稿 |
 | `.github/workflows/android-yubikey-signing-test.yml` | 需要手动触发并明确授权的 YubiKey 签名冒烟测试，不发布或提升 Release |
 
 本表用于导航。触发器、输入、权限、条件、Job 依赖和发布语义均以当前工作流文件为准。不要引用仓库中不存在的旧工作流名。
@@ -28,11 +26,13 @@ Pull Request、受支持的 push 或手动触发首先进行变更分类：
 - `force_rebuild` 是 `ci.yml` 的输入，用于请求完整功能性路径；不能据此推断 Stable 工作流也有同名输入。
 - 不得通过忽略错误、放宽契约或错误设置路径过滤，让必需检查变成永久 Pending。
 
-## 3. 上游兼容性检查
+## 3. 上游调度与变更记录
 
-`upstream-main-compatibility.yml` 定期解析官方 `rustdesk/rustdesk` 默认分支的当前提交 SHA，并运行兼容性检查。它只提供持续兼容性信号，不触发 Nightly 构建、不生成开发版发布，也不能替代 Stable 版本的资格验证。
+Main 锁定 rustdesk/rustdesk 默认分支并并行记录差异、调度 Nightly 和检查 Stable。历史任务独立于构建资格。首次显示最近 20 条提交，后续比较上一次快照，摘要给出作者、日期、提交链接、文件增删行数和完整比较链接。可下载 history.md 和 history.json，保留 90 天。每次最多记录 1000 个提交和 300 个文件，超出时显示提示。
 
-Nightly 根据用户 2026-10-25 的要求恢复为独立构建通道；它不能替代 Stable 资格验证，也不能绕过来源、补丁、构建接口和包检查。详见下面的同步策略。
+Nightly 和 Stable 分别重建各自的私有 Draft。Main 通过 workflow_dispatch 调度签名，ANDROID_PRODUCTION_SIGNING_ENABLED 为 true 时由原有 YubiKey 任务完成。任何补测仅允许 dry-run。正式发布仍由所有者手动操作。
+
+证明索引来自 main 上成功的 nightly.yml 运行及其对应尝试中的 Compatibility 任务。摘要包含上游提交、版本、两个补丁哈希、平台矩阵和本仓库提交。证明缺失时按官方 Stable 标签补测，通过后下次轮询进入 Stable。
 
 ## 4. Stable 资格验证与发布
 

@@ -131,6 +131,20 @@ def find_or_probe(data):
                 or run.get('display_title','').startswith('Nightly latest / ')):
             print('Waiting for an in-flight Nightly build')
             return None
+    if not probes and sha == os.environ.get('COORDINATED_HEAD'):
+        # Parallel routers may observe the same commit before the other dispatch
+        # becomes visible. Give Nightly one poll before scheduling a second build.
+        rid = int(os.environ['GITHUB_RUN_ID'])
+        rows = api(f'repos/{REPO}/actions/workflows/upstream-main-compatibility.yml/runs?branch=main&head_sha={revision}&per_page=10')['workflow_runs']
+        older = next((r for r in rows if r['id'] < rid and r.get('status') == 'completed'),None)
+        if not older:
+            print('Waiting for the first coordinated Nightly run')
+            return None
+        previous = api(f"repos/{REPO}/actions/runs/{older['id']}/artifacts?per_page=100")['artifacts']
+        snapshots = [a['name'] for a in previous if a['name'].startswith('upstream-history-')]
+        if snapshots and not any(name.endswith('-'+sha) for name in snapshots):
+            print('New upstream HEAD, waiting for the coordinated Nightly run')
+            return None
     state = decide(probes)
     if state == 'RETRY':
         subprocess.run(['gh','workflow','run','nightly.yml','--repo',REPO,'--ref','main',

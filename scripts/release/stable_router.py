@@ -254,6 +254,14 @@ def route():
     if data.get('official_release_id'):
         from scripts.release.compat_proof import find_or_probe
         proof = find_or_probe(data)
+        if os.environ.get('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+                print('### Stable ' + data['upstream_tag'], file=out)
+                print('Source `' + data['upstream_sha'] + '`',file=out)
+                if proof:
+                    print(f" · [Nightly proof](https://github.com/{REPOSITORY}/actions/runs/{proof.split(':')[0]})",file=out)
+                else:
+                    print(' · Waiting for a successful compatibility build.',file=out)
         if proof:
             # tag.yml rechecks the proof, then performs its usual Draft preflight.
             dispatch(data['upstream_tag'],force_retry=force_retry,proof=proof)

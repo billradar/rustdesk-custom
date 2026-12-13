@@ -405,12 +405,12 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertNotIn('Validate Stable qualification ownership and source',steps)
     def test_ci_cd_isolation_contract(self):
         ci=yaml.safe_load((ROOT/'.github/workflows/ci.yml').read_text())
-        stable=yaml.safe_load((ROOT/'.github/workflows/upstream-stable.yml').read_text())
+        stable=yaml.safe_load((ROOT/'.github/workflows/upstream-main-compatibility.yml').read_text())
         tag=(ROOT/'.github/workflows/tag.yml').read_text()
         ci_text=(ROOT/'.github/workflows/ci.yml').read_text()
         self.assertNotIn('promote_stable',ci['on']['workflow_dispatch']['inputs'])
         self.assertNotIn('gh workflow run tag.yml',ci_text)
-        stable_run=stable['jobs']['route']['steps'][-1].get('run','')
+        stable_run=stable['jobs']['stable']['steps'][-1].get('run','')
         self.assertEqual(stable_run,'python3 -m scripts.release.stable_router')
         router=(ROOT/'scripts/release/stable_router.py').read_text()
         self.assertNotIn('ci-qualification-',router)
@@ -435,7 +435,7 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertNotIn('--exact',tag)
         self.assertNotIn('ci-qualification',tag)
         self.assertTrue((ROOT/'.github/workflows/nightly.yml').exists())
-        self.assertTrue((ROOT/'.github/workflows/upstream-nightly.yml').exists())
+        self.assertTrue((ROOT/'.github/workflows/upstream-main-compatibility.yml').exists())
 
     def test_qualification_identity_and_lookup_semantics(self):
         common='c'*64; sos='d'*64
@@ -539,9 +539,8 @@ class ChannelPolicyTests(unittest.TestCase):
         self.assertIn('workflow_dispatch',workflow['on'])
         self.assertEqual(workflow['concurrency']['group'],'upstream-main-compatibility')
         jobs=workflow['jobs']
-        self.assertEqual(jobs['compatibility']['uses'],'./.github/workflows/compat-check.yml')
-        self.assertEqual(jobs['compatibility']['with']['upstream_repository'],'rustdesk/rustdesk')
-        self.assertEqual(jobs['compatibility']['with']['channel'],'ci')
+        self.assertEqual(jobs['history']['needs'],'resolve')
+        self.assertIn('scripts.upstream.history', str(jobs['history']))
         resolve=jobs['resolve']
         resolve_text=str(resolve)
         self.assertIn('repos/rustdesk/rustdesk',resolve_text)
@@ -554,7 +553,7 @@ class ChannelPolicyTests(unittest.TestCase):
     def test_entry_and_release_permissions(self):
         docs={p.name:yaml.safe_load(p.read_text()) for p in (ROOT/'.github/workflows').glob('*.yml')}
         self.assertIn('nightly.yml',docs)
-        self.assertIn('upstream-nightly.yml',docs)
+        self.assertIn('upstream-main-compatibility.yml',docs)
         self.assertTrue(all(j.get('permissions',{}).get('contents')!='write' for j in docs['ci.yml']['jobs'].values()))
         matrix=docs['build.yml']['jobs']['build']['strategy']['matrix']['include']
         self.assertEqual({(r['platform'],r['arch'],r['variant']) for r in matrix},{('windows','x86_64','standard'),('windows','x86_64','sos')})
