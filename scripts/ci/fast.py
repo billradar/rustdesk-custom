@@ -19,6 +19,10 @@ def main():
     for p in Path('patchsets').glob('*/patchset.json'):patchsets.verify(p.parent.name)
     # Catch hosted environment leakage before the expensive Linux matrix.
     subprocess.run([sys.executable, '-m', 'scripts.build.linux_ci_contract'], check=True)
+    subprocess.run([sys.executable, '-m', 'unittest', 'scripts.ci.contracts.test_shared_worker',
+                    'scripts.ci.contracts.test_release_priority', 'scripts.ci.contracts.test_dag_audit',
+                    'scripts.ci.contracts.test_fault_injection',
+                    'scripts.build.macos_arm64_contract.MacWorkflowContract'], check=True)
     print('CIF syntax, reviewed matrix, active patch integrity, Linux entry contracts: PASS')
 
 if __name__=='__main__':main()

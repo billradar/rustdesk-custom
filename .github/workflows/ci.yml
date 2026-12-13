@@ -39,7 +39,7 @@ concurrency:
 jobs:
   stable-155-patch-probe:
     needs: classify
-    name: Apply v4.2 to official Stable 1.5.5 (${{ matrix.variant }}, no release)
+    name: 02 · Stable 1.5.5 · ${{ matrix.variant }}
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['stable-155-patch-probe'] }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -101,7 +101,7 @@ jobs:
         retention-days: 14
   nightly-v4-candidate:
     needs: classify
-    name: Nightly v4 candidate compatibility (no publication)
+    name: 02 · Nightly v4 probe
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['nightly-v4-candidate'] }}
     uses: ./.github/workflows/compat-check.yml
     with:
@@ -111,6 +111,9 @@ jobs:
       channel: ci
       isolate_artifacts: true
   classify:
+    concurrency:
+      group: ${{ vars.RELEASE_PRIORITY != 'off' && 'rustdesk-production-v1' || format('admit-ci-{0}', github.run_id) }}
+      queue: max
     name: Classify repository change
     permissions:
       contents: read
@@ -151,7 +154,7 @@ jobs:
         retention-days: 14
 
   docs-only-summary:
-    name: Documentation-only validation
+    name: 02 · Docs
     needs: classify
     if: needs.classify.outputs.docs_only == 'true'
     runs-on: ubuntu-22.04
@@ -168,6 +171,7 @@ jobs:
         PY
 
   resolve:
+    name: 02 · Source
     needs: classify
     if: needs.classify.outputs.change_class == 'FUNCTIONAL'
     runs-on: ubuntu-22.04
@@ -199,6 +203,7 @@ jobs:
         path: .work/channel.json
         if-no-files-found: warn
   compatibility:
+    name: 03 · Compatibility
     needs: resolve
     uses: ./.github/workflows/compat-check.yml
     with:
@@ -207,7 +212,7 @@ jobs:
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: ci
   qualification:
-    name: Publish CI qualification record
+    name: 06 · Qualification
     needs: [resolve, compatibility]
     if: needs.compatibility.result == 'success' && needs.compatibility.outputs.validation_result == 'PASS' && needs.compatibility.outputs.validated_sha == needs.resolve.outputs.upstream_sha
     runs-on: ubuntu-22.04
@@ -272,10 +277,10 @@ jobs:
         retention-days: 90
 
   dashboard:
-    name: Render current CI dashboard snapshot
+    name: 07 · Dashboard
     # Presentation only: failure must not change the existing build/qualification gates.
     continue-on-error: true
-    needs: [classify, resolve, compatibility, qualification]
+    needs: [classify, cif-required-gate]
     if: always() && needs.classify.outputs.validation_mode != 'NONE'
     runs-on: ubuntu-22.04
     env:
@@ -306,7 +311,7 @@ jobs:
   historical-patch-applicability:
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-patch-applicability'] }}
     needs: classify
-    name: Check v4 ${{ matrix.variant }} (no publish)
+    name: 02 · v4 patch · ${{ matrix.variant }}
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     strategy:
@@ -372,7 +377,7 @@ jobs:
 
   historical-hbb-compile:
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-hbb-compile'] }}
-    name: Check v4 hbb_common native Rust compilation (no publish)
+    name: 03 · v4 hbb_common
     needs: [classify, historical-patch-applicability]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -403,7 +408,7 @@ jobs:
   admitted-source-patch-probe:
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['admitted-source-patch-probe'] }}
     needs: classify
-    name: Probe v4 patches against 51f94394 (${{ matrix.variant }})
+    name: 02 · 51f94394 · ${{ matrix.variant }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -457,7 +462,7 @@ jobs:
     # probe and full native matrix; do not replay the obsolete split DRM audit.
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-linux-interface'] }}
     needs: classify
-    name: Inspect official source and Linux DRM policy (no approval)
+    name: 02 · Linux DRM policy
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     env:
@@ -603,7 +608,7 @@ jobs:
   historical-platform-interface:
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['historical-platform-interface'] }}
     needs: classify
-    name: Review official ${{ matrix.platform }} interfaces (CI only)
+    name: 02 · Interface · ${{ matrix.platform }}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     strategy:
@@ -644,9 +649,9 @@ jobs:
           retention-days: 14
 
   fast:
+    name: 02 · Fast checks
     needs: classify
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['fast'] }}
-    name: CIF Fast CI
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -662,31 +667,37 @@ jobs:
         python3 -m unittest discover -s scripts/ci/contracts
 
   action-runtime:
+    name: 02 · Action runtime
     needs: classify
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['action-runtime'] }}
     uses: ./.github/workflows/action-runtime.yml
 
   api-failover:
+    name: 02 · API failover
     needs: classify
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['api-failover'] }}
     uses: ./.github/workflows/api-failover.yml
 
   diagnostic-logs:
+    name: 02 · Diagnostics
     needs: classify
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['diagnostic-logs'] }}
     uses: ./.github/workflows/diagnostic-logs.yml
 
   macos-recipe:
+    name: 02 · macOS recipe
     needs: classify
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['macos-recipe'] }}
     uses: ./.github/workflows/macos-arm64-compatibility.yml
 
   nightly-audit:
+    name: 02 · Nightly audit
     needs: classify
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['nightly-audit'] }}
     uses: ./.github/workflows/nightly-admission-audit.yml
 
   release-audit:
+    name: 02 · Release audit
     needs: classify
     if: ${{ fromJSON(needs.classify.outputs.plan).jobs['release-audit'] }}
     runs-on: ubuntu-22.04

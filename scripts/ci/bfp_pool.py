@@ -119,14 +119,21 @@ def main():
         return pair_main()
     if sys.argv[1:]:
         raise ValueError('BFP: unexpected arguments')
+    ci_pool()
+
+
+def ci_pool():
     env = os.environ
     # No fork, production, signing or self-hosted worker can use this pool.
     if not active_context() or env.get('RUNNER_ENVIRONMENT') != 'github-hosted':
         raise ValueError('BFP: CI-only hosted worker required')
     if any(env.get(k) for k in ('GH_TOKEN','GITHUB_TOKEN','RELEASE_APP_PRIVATE_KEY')):
         raise ValueError('BFP: privileged context forbidden')
+    configure(env, ROOT/'.work/native/source', 'bfp-ci-')
+
+
+def configure(env, tree, prefix):
     platform, arch = env['PLATFORM'], env['PLATFORM_ARCH']
-    tree = ROOT/'.work/native/source'
     if not tree.is_dir() or tree.is_symlink():
         raise ValueError('BFP: verified source workspace required')
     cargo, native = keys(tree, platform, arch, env['RUNNER_OS'], env['RUNNER_ARCH'], env['BFP_VCPKG'])
@@ -159,9 +166,9 @@ def main():
             gradle = gradle_key(tree)
             if gradle:
                 write_output('gradle_path', str(directory))
-    write_output('gradle_key', gradle)
-    write_output('cargo_key', cargo)
-    write_output('vcpkg_key', native)
+    write_output('gradle_key', gradle.replace('bfp-ci-', prefix, 1))
+    write_output('cargo_key', cargo.replace('bfp-ci-', prefix, 1))
+    write_output('vcpkg_key', native.replace('bfp-ci-', prefix, 1))
 
 
 if __name__ == '__main__':

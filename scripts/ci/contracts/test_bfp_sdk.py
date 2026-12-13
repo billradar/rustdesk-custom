@@ -58,14 +58,17 @@ class SDKTests(unittest.TestCase):
     def test_archive_saved_before_project_mutation_and_fallback(self):
         w=yaml.safe_load((ROOT/'.github/workflows/dry-run.yml').read_text())
         for job in ('package','windows-arm64-fixture'):
-            steps=w['jobs'][job]['steps'];plan=next(i for i,s in enumerate(steps) if s.get('id')=='bfp-sdk-plan')
+            caller=w['jobs'][job]['steps']
+            worker=next(i for i,s in enumerate(caller) if s.get('uses')=='./.github/actions/worker-sdk')
+            steps=yaml.safe_load((ROOT/'.github/actions/worker-sdk/action.yml').read_text())['runs']['steps']
+            plan=next(i for i,s in enumerate(steps) if s.get('id')=='bfp-sdk-plan')
             install=next(i for i,s in enumerate(steps) if s.get('id')=='bfp-sdk-install')
             save=next(i for i,s in enumerate(steps) if s.get('uses','').startswith('actions/cache/save@'))
-            fallback=next(i for i,s in enumerate(steps) if s.get('uses','').startswith('subosito/flutter-action@'))
-            self.assertLess(plan,install);self.assertLess(install,save);self.assertLess(save,fallback)
+            fallback=next(i for i,s in enumerate(caller) if s.get('uses','').startswith('subosito/flutter-action@'))
+            self.assertLess(plan,install);self.assertLess(install,save);self.assertLess(worker,fallback)
             self.assertEqual(steps[save]['with']['path'],'${{ steps.bfp-sdk-plan.outputs.path }}')
             self.assertIn("steps.bfp-sdk-install.outcome == 'success'",steps[save]['if'])
-            self.assertEqual(steps[fallback]['if'],"steps.bfp-sdk-install.outcome != 'success'")
+            self.assertEqual(caller[fallback]['if'],"steps.worker-sdk.outputs.sdk != 'success'")
             self.assertTrue(steps[install]['continue-on-error'])
         ndk=next(s for s in w['jobs']['package']['steps'] if s.get('id')=='ndk')
         self.assertIs(ndk['with']['local-cache'],False)
@@ -74,4 +77,4 @@ class SDKTests(unittest.TestCase):
         self.assertLess(steps.index(ndk),steps.index(verify))
         self.assertLess(steps.index(verify),next(i for i,s in enumerate(steps) if s.get('uses','').startswith('lukka/run-vcpkg@')))
         self.assertIn('steps.ndk.outputs.ndk-path',verify['env']['NDK_PATH'])
-        self.assertIn('test -x "$toolchain/clang" && test -x "$toolchain/clang++"',verify['run'])
+        self.assertIn('test -x "$toolchain/clang" && test -x "$toolchain/clang++"',(ROOT/'scripts/build/ndk_compilers.sh').read_text())

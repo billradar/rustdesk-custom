@@ -93,7 +93,7 @@ def event_context(sha=SOURCE, *, env=None, event=None):
     require(sha == SOURCE, 'exact reviewed source required')
     if event is None:
         try:
-            event = json.loads(Path(env['GITHUB_EVENT_PATH']).read_text())
+            event = json.loads(Path(env['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))
         except (OSError, KeyError, ValueError, TypeError) as exc:
             raise ValueError('STABLE_155_DRY_RUN_ADMISSION: missing dispatch event') from exc
     identity = context(env, event)
@@ -104,6 +104,11 @@ def event_context(sha=SOURCE, *, env=None, event=None):
 def lock_marker(sha=SOURCE, *, env=None, event=None):
     # The existing artifact selector binds the planning attempt separately.
     identity = event_context(sha, env=env, event=event)
+    return marker_fields(identity)
+
+
+def marker_fields(identity):
+    # Comparison only. Admission always goes through event_context above.
     return dict(schema='stable-155-dry-run-lock-v1', upstream_sha=SOURCE,
                 upstream_tag=TAG, official_release_id=473646319,
                 patchset='v4', patch_revision=2, patch_hashes=review.PATCH_HASHES,

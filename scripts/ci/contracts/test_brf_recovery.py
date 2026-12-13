@@ -23,7 +23,7 @@ REPO={'full_name':b.REPO}
 
 
 class Fixture:
-    def __init__(self,path=b.DRF):
+    def __init__(self,path=b.DRF,failed_target='android-aarch64-standard'):
         self.path=path;self.run=dict(id=42,run_attempt=1,run_number=12,head_sha=SHA,head_branch='main',
             path=path,event='workflow_dispatch',status='completed',conclusion='failure',repository=REPO,head_repository=REPO,
             display_title='manual native test',created_at='2026-12-11T00:00:00Z')
@@ -38,7 +38,7 @@ class Fixture:
         self.event=copy.deepcopy(self.run);self.jobs=[];self.artifacts=[];self.downloads={};self.posts=[];self.newer=False;self.stale=False
         self.job(b.PLANNER[path]);self.plan_archive()
         entries,_=b.worker_names(path,self.plan['targets'])
-        self.failure_name=next(n for n,(tid,_) in entries.items() if tid=='android-aarch64-standard')
+        self.failure_name=next(n for n,(tid,_) in entries.items() if tid==failed_target)
         for name,(tid,artifact) in entries.items():
             j=self.job(name,'failure' if name==self.failure_name else 'success')
             if name==self.failure_name:self.failure=j
@@ -208,3 +208,32 @@ class RecoveryTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class DagLabels(unittest.TestCase):
+    def test_worker_labels_match_recovery(self):
+        def jobs(file):
+            return yaml.safe_load((ROOT / '.github/workflows' / file).read_text())['jobs']
+
+        native = jobs('dry-run.yml')
+        linux = jobs('build-validation-linux.yml')
+        ci = jobs('ci.yml')
+        self.assertEqual(ci['cif-required-gate']['name'], 'CIF Required Gate')
+        targets = Fixture().plan['targets']
+        entries, pairs = b.worker_names(b.CI, targets)
+        prefix = ci['native'].get('name', 'native') + ' / '
+        for target in targets:
+            platform, arch = target['platform'], target['arch']
+            if platform == 'linux':
+                label = native['linux']['name'] + ' / ' + linux['native']['name']
+            elif platform == 'windows' and arch == 'aarch64':
+                label = native['windows-arm64-fixture']['name']
+            else:
+                label = native['package']['name']
+            for key in ('platform', 'arch', 'variant'):
+                label = label.replace('${{ matrix.' + key + ' }}', target[key])
+            variant = "${{ matrix.paired && 'Standard + SOS' || matrix.variant }}"
+            single = prefix + label.replace(variant, target['variant'])
+            self.assertEqual(entries[single][0], target['id'])
+            if platform in ('windows', 'macos'):
+                self.assertIn(target['id'], pairs[prefix + label.replace(variant, 'Standard + SOS')])

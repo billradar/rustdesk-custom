@@ -20,7 +20,7 @@ permissions:
   actions: read
 jobs:
   plan:
-    name: Resolve build target matrix
+    name: Targets
     runs-on: ubuntu-22.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -31,10 +31,11 @@ jobs:
         persist-credentials: false
     - id: plan
       env:
+        CD_PAIR: ${{ vars.CD_BFP_PAIR == 'on' && vars.CD_BFP_CACHE != 'off' }}
         CHANNEL: ${{ inputs.channel }}
       run: |
         python3 scripts/release/qualification.py plan --channel "$CHANNEL"
-        matrix=$(jq -c '{include: [.selected[] | select(.platform != "android" and .platform != "windows")]}' .work/target-plan.json)
+        matrix=$(python3 -m scripts.build.cd_pair matrix)
         count=$(jq '[.selected[] | select(.platform != "android" and .platform != "windows")] | length' .work/target-plan.json)
         echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
         echo "count=$count" >> "$GITHUB_OUTPUT"
@@ -44,7 +45,7 @@ jobs:
         path: .work/target-plan.json
         if-no-files-found: error
   macos-arm64-bridge:
-    name: Generate reviewed macOS ARM64 bridge
+    name: macOS ARM64 bridge
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     permissions:
@@ -66,9 +67,7 @@ jobs:
       run: python3 -m scripts.build.macos_arm64 profile .work/macos-arm64-bridge
     - name: Install reviewed bridge host dependencies
       if: steps.profile.outputs.required == 'true'
-      run: |
-        sudo apt-get update -y
-        sudo apt-get install -y clang cmake libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config
+      run: bash scripts/build/bridge_dependencies.sh
     - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
       if: steps.profile.outputs.required == 'true'
       with:
@@ -79,6 +78,13 @@ jobs:
       with:
         flutter-version: ${{ steps.profile.outputs.bridge_flutter }}
         channel: stable
+    - name: Reuse bridge Cargo downloads
+      if: steps.profile.outputs.required == 'true' && vars.CD_BFP_CACHE != 'off'
+      continue-on-error: true
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ~/.cargo/registry/cache
+        key: bridge-crates-v1-${{ env.BUILD_CHANNEL }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.profile.outputs.bridge_rust }}-${{ steps.profile.outputs.cargo_expand }}-${{ steps.profile.outputs.frb }}
     - name: Generate exact-source Mac ARM bridge
       if: steps.profile.outputs.required == 'true'
       working-directory: .work/macos-arm64-bridge
@@ -104,7 +110,7 @@ jobs:
           .work/macos-arm64-bridge/macos-arm64-bridge-info.json
         if-no-files-found: error
   platforms:
-    name: Build Linux and macOS targets
+    name: ${{ matrix.platform }} · ${{ matrix.arch }} · ${{ matrix.paired && 'Standard + SOS' || matrix.variant }}
     needs: [plan, macos-arm64-bridge]
     strategy:
       fail-fast: false
@@ -112,6 +118,7 @@ jobs:
     uses: ./.github/workflows/build-platform.yml
     with:
       macos_bridge_artifact: ${{ needs.macos-arm64-bridge.outputs.artifact }}
+      paired_source: ${{ matrix.paired && inputs.sos_artifact || '' }}
       platform: ${{ matrix.platform }}
       arch: ${{ matrix.arch }}
       variant: ${{ matrix.variant }}

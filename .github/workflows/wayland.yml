@@ -35,6 +35,7 @@ permissions:
   actions: read
 jobs:
   build:
+    name: ${{ matrix.arch }} · ${{ matrix.variant }}
     strategy:
       fail-fast: false
       matrix:
@@ -67,6 +68,7 @@ jobs:
       RUSTDESK_KEY: ${{ secrets.RUSTDESK_KEY }}
       RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
   aggregate:
+    name: Verify Wayland
     needs: build
     runs-on: ubuntu-22.04
     env:

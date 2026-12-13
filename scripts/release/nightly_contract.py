@@ -591,7 +591,8 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(discovery_upload['if'],'always()')
         self.assertEqual(discovery_upload['with']['if-no-files-found'],'warn')
         self.assertIn('needs.resolve.outputs.dedup_skip',w['jobs']['prepare']['if'])
-        self.assertEqual(w['concurrency']['group'], 'nightly-latest')
+        self.assertIn('nightly-latest', w['concurrency']['group'])
+        self.assertIn('rustdesk-production-v1', w['concurrency']['group'])
         self.assertNotIn('github.sha',w['concurrency']['group'])
         for family in ['windows','platforms','android']:
             j=w['jobs'][family+'-build']

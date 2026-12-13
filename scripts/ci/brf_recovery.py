@@ -19,6 +19,7 @@ import subprocess
 from urllib.parse import quote, urlencode
 import zipfile
 
+from scripts.ci.brf_reason import reason
 from scripts.ci import branch_ci, dryrun_entry, stack_ci
 from scripts.ci.native_scope import verify_plan
 from scripts.ci.planner import digest
@@ -32,7 +33,7 @@ MAX_ATTEMPTS = 3
 LIMIT = 1024 * 1024
 PREFIX = {CI: 'native / ', DRF: 'Full 15-target native Dry-run (CI only) / '}
 PLANNER = {CI: 'Classify repository change', DRF: 'Validate explicit native-only plan'}
-AGGREGATES = {'Verify planned same-run base package reports (no release authority)',
+AGGREGATES = {'Verify packages', 'Verify Windows ARM64', 'Verify planned same-run base package reports (no release authority)',
               'Verify planned supplemental Windows ARM64 reports (no release authority)', 'native-gate'}
 
 
@@ -193,7 +194,7 @@ def current_source(path, run, p, api, observer_sha):
     return custom
 
 
-def worker_names(path, targets):
+def worker_names(path, targets, *, legacy=False):
     """Exact reviewed leaf names + artifact names; paired cells are not retried."""
     prefix = PREFIX[path]; entries = {}; pairs = {}
     for t in targets:
@@ -205,25 +206,17 @@ def worker_names(path, targets):
             leaf=f'Supplemental Windows ARM64 {variant} (no publication)';artifact=f'supplemental-windows-arm64-{variant}-report'
         else:
             leaf=f'Fixture {platform} {arch} {variant} (no publication)';artifact=f'v4-fixture-{tid}-report'
+        # Keep historical runs readable while the new labels roll out.
+        current = (f'Linux / DEB + RPM · {arch} · {variant}' if platform == 'linux'
+                   else f'{platform} · {arch} · {variant}')
+        if not legacy: leaf=current
         entries[prefix+leaf]=(tid,artifact)
         if platform in ('windows','macos'):
+            if not legacy:
+                pairs.setdefault(prefix+current.removesuffix(variant)+'Standard + SOS',[]).append(tid)
+                continue
             pairs.setdefault(prefix+leaf.replace(' '+variant+' (no publication)',' Standard + SOS (no publication)'),[]).append(tid)
     return entries, {k:sorted(v) for k,v in pairs.items() if len(v)==2}
-
-
-def reason(job, annotations, log):
-    if job.get('conclusion') not in ('failure','cancelled'):
-        return 'NOT_FAILED'
-    msgs = '\n'.join(a.get('message','') for a in annotations if a.get('annotation_level') == 'failure')
-    if not job.get('steps') and ('Due to capacity constraints' in msgs or 'The job was not acquired by Runner of type hosted' in msgs):
-        return 'RUNNER_CAPACITY'
-    if 'The hosted runner lost communication with the server' in msgs:
-        return 'RUNNER_COMMUNICATION_LOSS'
-    if job['conclusion']=='failure' and 'The runner has received a shutdown signal.' in log:
-        return 'RUNNER_SHUTDOWN'
-    if job['conclusion']=='failure' and any(s.get('name')=='Android official host dependencies' and s.get('conclusion')=='failure' for s in job.get('steps',[])) and 'INFRASTRUCTURE: SDK_INSTALL_RETRY_EXHAUSTED' in log:
-        return 'SDK_DOWNLOAD'
-    return 'BUILD_OR_UNKNOWN'
 
 
 def inspect(incoming, mode, api, download, diagnostics, observer_sha, now):
@@ -235,6 +228,10 @@ def inspect(incoming, mode, api, download, diagnostics, observer_sha, now):
     p=read_plan(path,run,jobs,artifacts,download,now)
     custom=current_source(path,run,p,api,observer_sha)
     entries,pairs=worker_names(path,p['targets']);prefix=PREFIX[path]
+    old_entries,old_pairs=worker_names(path,p['targets'],legacy=True)
+    if (old_entries.keys() | old_pairs.keys()) & jobs.keys():
+        require(not (entries.keys() | pairs.keys()) & jobs.keys(),'DUPLICATE_TARGET_COVERAGE')
+        entries,pairs=old_entries,old_pairs
     covered=set(); successful=[]; failed=[]; blockers=[]
     for name,(tid,artifact) in entries.items():
         if name not in jobs:continue

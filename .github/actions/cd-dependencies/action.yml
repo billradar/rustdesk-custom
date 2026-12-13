@@ -1,0 +1,28 @@
+name: Release build dependencies
+description: Isolated SDK and dependency archives for hosted release workers
+outputs:
+  sdk:
+    description: Successful verified extraction allows skipping Flutter setup
+    value: ${{ steps.worker-sdk.outputs.sdk }}
+runs:
+  using: composite
+  steps:
+    - id: worker-sdk
+      uses: ./.github/actions/worker-sdk
+      env:
+        WORKER_FLUTTER: ${{ env.CD_FLUTTER }}
+    - id: worker-pool
+      uses: ./.github/actions/worker-pool
+      env:
+        WORKER_VCPKG: ${{ env.CD_VCPKG }}
+    - name: Report dependency observations
+      shell: bash
+      continue-on-error: true
+      env:
+        SDK_REUSED: ${{ steps.worker-sdk.outputs.archive_reused }}
+        SDK_SECONDS: ${{ steps.worker-sdk.outputs.setup_seconds }}
+        SDK_RESULT: ${{ steps.worker-sdk.outputs.sdk }}
+        CRATES_HIT: ${{ steps.worker-pool.outputs.crates }}
+        VCPKG_HIT: ${{ steps.worker-pool.outputs.native }}
+        GRADLE_HIT: ${{ steps.worker-pool.outputs.gradle }}
+      run: python3 -m scripts.ci.bfp_telemetry

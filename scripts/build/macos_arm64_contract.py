@@ -331,7 +331,17 @@ class MacWorkflowContract(unittest.TestCase):
         dependency=next(i for i,s in enumerate(steps) if s.get('name')=='Install reviewed bridge host dependencies')
         self.assertLess(checkout,review);self.assertLess(review,dependency)
         self.assertFalse(any('coordinator.runtime guard' in s.get('run','') for s in steps))
-        for s in steps[dependency:]:self.assertEqual(s['if'],"steps.profile.outputs.required == 'true'")
+        caches = [s for s in steps[dependency:] if s.get('uses', '').startswith('actions/cache@')]
+        self.assertEqual(len(caches), 1)
+        cache = caches[0]
+        self.assertEqual(cache['name'], 'Reuse bridge Cargo downloads')
+        self.assertEqual(cache['with']['path'], '~/.cargo/registry/cache')
+        self.assertIs(cache['continue-on-error'], True)
+        for step in steps[dependency:]:
+            expected = "steps.profile.outputs.required == 'true'"
+            if step is cache:
+                expected += " && vars.CD_BFP_CACHE != 'off'"
+            self.assertEqual(step['if'], expected, step.get('name', step.get('uses')))
         self.assertIn('macos-arm64-bridge',core['jobs']['platforms']['needs'])
         build=yaml.safe_load((ROOT/'.github/workflows/build-platform.yml').read_text())
         self.assertEqual(build['permissions'],{'contents':'read'})

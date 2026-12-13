@@ -9,9 +9,9 @@ else
     python3 scripts/signing/production_config.py inputs
 fi
 python3 scripts/platform/platform_adapter.py "$source" --platform macos --arch "$PLATFORM_ARCH" --output .work/platform-profile.json
-# CI-only reviewed Intel candidate: reuse the host LLVM, never brew install llvm.
-if [[ "${BUILD_CHANNEL:-stable}" == ci && "${FORMAL_VALIDATION:-}" == true &&
-      "$PLATFORM_ARCH" == x86_64 && "${UPSTREAM_EXPECTED_SHA:-}" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ]]; then
+# Use the same exact-source policy as platform_commands.py. A failed import is fatal.
+intel_runtime=$(python3 -c 'import os; from scripts.build.macos_intel_runtime import applies; print(int(applies(os.environ, os.environ["PLATFORM_ARCH"])))')
+if [[ "$intel_runtime" == 1 ]]; then
     runtime_env=$(mktemp "${RUNNER_TEMP:?}/rustdesk-intel-env.XXXXXX")
     python3 -m scripts.build.macos_intel_runtime "$runtime_env"
     source "$runtime_env"

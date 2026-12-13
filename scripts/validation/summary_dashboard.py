@@ -45,7 +45,15 @@ def snapshot(repo,run_id):
     if run.get('repository',{}).get('full_name')!=repo or str(run.get('id'))!=str(run_id):
         raise ValueError('Summary run/source mismatch')
     from scripts.validation.build_reliability import latest_jobs
-    jobs=latest_jobs(pages(f'repos/{repo}/actions/runs/{run_id}/jobs?filter=all','jobs'))
+    rows = pages(f'repos/{repo}/actions/runs/{run_id}/jobs?filter=all', 'jobs')
+    jobs = latest_jobs(rows)
+    for job in jobs:
+        prior = [r for r in rows if r['name'] == job['name']
+                 and 0 < r.get('run_attempt', 0) < job.get('run_attempt', 0)
+                 and r.get('conclusion') in ('failure', 'timed_out', 'cancelled')]
+        if prior:
+            previous = max(prior, key=lambda r: r['run_attempt'])
+            job['prior_failure'] = dict(attempt=previous['run_attempt'], result=previous['conclusion'])
     return run,jobs
 
 
@@ -111,10 +119,63 @@ def collect(repo,run_id):
     return run,jobs,upstream,variants
 
 
+def history(repo, run):
+    """One bounded read for earlier successful first attempts on this branch."""
+    from urllib.parse import urlencode
+    workflow = run.get('workflow_id')
+    if not (type(workflow) is int and workflow > 0 and run.get('head_branch') and run.get('event')):
+        return []
+    query = urlencode(dict(branch=run['head_branch'], event=run['event'], status='success', per_page=100))
+    path = f'repos/{repo}/actions/workflows/{workflow}/runs?{query}'
+    data = json.loads(subprocess.run(['gh', 'api', path], check=True, capture_output=True,
+                                     text=True, timeout=10).stdout)
+    rows = []
+    for item in data['workflow_runs']:
+        if (item.get('workflow_id') != workflow or item.get('head_branch') != run['head_branch']
+                or item.get('event') != run['event'] or item.get('conclusion') != 'success'
+                or item.get('run_attempt') != 1 or item.get('status') != 'completed'
+                or (item.get('head_repository') or {}).get('full_name') != repo
+                or type(item.get('id')) is not int or not 0 < item['id'] < run['id']):
+            continue
+        elapsed = summary.interval(item.get('created_at'), item.get('updated_at'))
+        if elapsed is not None:
+            rows.append(dict(id=item['id'], seconds=elapsed))
+    return sorted(rows, key=lambda r: r['id'], reverse=True)[:summary.HISTORY_LIMIT]
+
+
+def same_scope(repo, jobs, candidates):
+    """Compare complete job inventories only. A truncated page is inconclusive."""
+    def scope(rows):
+        return sorted(j['name'] for j in rows if j.get('conclusion') != 'skipped')
+    current = scope(jobs)
+    if not current:
+        return []
+    import time
+    deadline = time.monotonic() + 30
+    matched = []
+    for row in candidates:
+        if time.monotonic() >= deadline:
+            break
+        path = f"repos/{repo}/actions/runs/{row['id']}/jobs?per_page=100"
+        try:
+            data = json.loads(subprocess.run(['gh', 'api', path], check=True, capture_output=True,
+                                             text=True, timeout=5).stdout)
+        except (subprocess.SubprocessError, ValueError):
+            break
+        if data.get('total_count') == len(data['jobs']) and scope(data['jobs']) == current:
+            matched.append(row)
+    return matched
+
+
 def publish_run(repo,run_id,recovery=None,maximum=None,output=None):
     try:
         run,jobs,upstream,variants=collect(repo,run_id)
         evidence=dict(run=run,jobs=jobs,upstream=upstream,variants=variants)
+        try:
+            if run.get('status') == 'completed' and run.get('run_attempt') == 1:
+                evidence['history'] = same_scope(repo, jobs, history(repo, run))
+        except Exception:
+            print('Historical timing unavailable. Current evidence retained.')
         if recovery:evidence['recovery']=recovery
         if output:
             output.parent.mkdir(parents=True,exist_ok=True)

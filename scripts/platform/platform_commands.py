@@ -16,6 +16,9 @@ if platform=='macos' and arch=='aarch64' and phase=='setup' and profile.get('mac
 for name in selected:
  s=next(s for s in job['steps'] if s.get('name')==name)
  script=render(s['run'],profile).replace('/workspace',str(root))
+ if platform=='macos' and name=='Install NASM':
+  from scripts.build.nasm_download import resilient
+  script=resilient(script)
  if platform=='macos' and name=='Install build runtime':
   from scripts.build.macos_intel_runtime import applies, validate_recipe
   if applies(os.environ,arch):

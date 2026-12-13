@@ -28,12 +28,12 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: stable-${{ inputs.upstream_ref || 'latest' }}-${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}
+  group: ${{ inputs.release_mode == 'draft' && inputs.formal_source_sha == '' && 'rustdesk-production-v1' || format('stable-{0}-{1}', inputs.upstream_ref || 'latest', vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false') }}
+  queue: max
   cancel-in-progress: false
-
 jobs:
   formal-gate:
-    name: Validate explicit credential-free DRF boundary
+    name: 01 · DRF policy (CI only)
     if: inputs.formal_source_sha != ''
     runs-on: ubuntu-22.04
     permissions:
@@ -54,14 +54,17 @@ jobs:
         if-no-files-found: error
         retention-days: 14
   formal-dry-run:
-    name: Run reviewed native DRF targets (CI only, no release authority)
+    name: 04 · Native (CI only)
     needs: formal-gate
     if: inputs.formal_source_sha != '' && needs.formal-gate.result == 'success'
     uses: ./.github/workflows/dry-run.yml
     with:
       cif_plan: ${{ needs.formal-gate.outputs.plan }}
   resolve:
-    name: '01 · Resolve Stable source identity'
+    concurrency:
+      group: ${{ inputs.release_mode == 'dry-run' && vars.RELEASE_PRIORITY != 'off' && 'rustdesk-production-v1' || format('admit-tag-{0}', github.run_id) }}
+      queue: max
+    name: 01 · Source
     if: inputs.formal_source_sha == ''
     runs-on: ubuntu-22.04
     outputs:
@@ -164,7 +167,7 @@ jobs:
         path: .work/stable-lock.json
         if-no-files-found: error
   draft-preflight:
-    name: '02 · Release preflight / existing-draft decision'
+    name: 02 · Draft preflight
     needs: resolve
     if: needs.resolve.outputs.dedup_skip != 'true'
     runs-on: ubuntu-22.04
@@ -210,7 +213,7 @@ jobs:
         path: .work/channel.json
         if-no-files-found: warn
   release-execution:
-    name: Verify ordinary CD execution entry
+    name: 02 · Execution plan
     needs: [resolve, draft-preflight]
     if: needs.draft-preflight.outputs.build_needed == 'true'
     uses: ./.github/workflows/release-execution.yml
@@ -227,7 +230,7 @@ jobs:
       stable_build_identity: ${{ needs.resolve.outputs.build_identity }}
       signing_enabled: ${{ needs.resolve.outputs.signing_enabled }}
   prepare:
-    name: '03 · Prepare exact production source'
+    name: 03 · Prepare
     needs:
     - resolve
     - draft-preflight
@@ -243,7 +246,7 @@ jobs:
       channel: stable
       patchset: ${{ needs.resolve.outputs.patchset }}
   windows-build:
-    name: '04A · Build Stable Windows targets'
+    name: 04A · Windows
     needs:
     - resolve
     - draft-preflight
@@ -262,7 +265,7 @@ jobs:
       RUSTDESK_KEY: ${{ secrets.RUSTDESK_KEY }}
       RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
   platforms-build:
-    name: '04B · Build Stable Linux and macOS targets'
+    name: 04B · Linux + macOS
     needs:
     - resolve
     - prepare
@@ -279,7 +282,7 @@ jobs:
       RUSTDESK_KEY: ${{ secrets.RUSTDESK_KEY }}
       RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
   android-build:
-    name: '04C · Build Stable Android artifacts for signing'
+    name: 04C · Android
     needs:
     - resolve
     - prepare
@@ -296,7 +299,7 @@ jobs:
       RUSTDESK_KEY: ${{ secrets.RUSTDESK_KEY }}
       RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
   android-sign:
-    name: '05 · Sign Stable Android production artifacts (YubiKey PIV 9C)'
+    name: 05 · Android signing (YubiKey)
     needs: [resolve, android-build]
     if: >-
       inputs.formal_source_sha == '' &&
@@ -372,7 +375,7 @@ jobs:
         upstream_version: ${{ needs.resolve.outputs.upstream_version }}
         patchset: ${{ needs.resolve.outputs.patchset }}
   aggregate:
-    name: '06 · Aggregate and verify Stable production artifacts'
+    name: 06 · Verify packages
     needs: [resolve, draft-preflight, windows-build, platforms-build, android-build, android-sign]
     outputs:
       build_needed: ${{ needs.draft-preflight.outputs.build_needed }}
@@ -496,7 +499,7 @@ jobs:
         path: .work/qualification-aggregate/
         if-no-files-found: warn
   draft:
-    name: '07B · Create Stable Draft'
+    name: 07 · Stable draft
     needs: aggregate
     if: >-
       inputs.formal_source_sha == '' &&

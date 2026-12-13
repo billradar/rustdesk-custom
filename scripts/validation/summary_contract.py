@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 import yaml
 from scripts.validation import summary as ui
+from scripts.validation.graph_contract import GraphContract
 from scripts.validation import summary_dashboard as collector
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -271,6 +272,8 @@ class SummaryContract(unittest.TestCase):
         scripts.mkdir(parents=True)
         for name in ('build_reliability.py','summary.py','summary_dashboard.py'):
             shutil.copy2(ROOT/'scripts/validation'/name,scripts/name)
+        (workspace/'scripts/ci').mkdir()
+        shutil.copy2(ROOT/'scripts/ci/brf_reason.py',workspace/'scripts/ci/brf_reason.py')
         release=workspace/'scripts/release'
         release.mkdir(parents=True)
         shutil.copy2(ROOT/'scripts/release/artifacts.py',release/'artifacts.py')

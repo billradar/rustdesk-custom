@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Record every target's scheduling evidence and selectively recover infrastructure failures."""
+from scripts.ci.brf_reason import reason as brf_reason
+
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import zipfile
 from datetime import datetime, timezone
 
 WORKFLOWS = {'.github/workflows/tag.yml', '.github/workflows/nightly.yml'}
@@ -52,7 +55,7 @@ def target_job(job):
     # Only leaf compilation jobs; never source preparation, aggregate, signing or publication.
     return bool(re.search(r' / (?:android|linux|macos)-(?:x86_64|aarch64|armv7)-(?:standard|sos)$', job['name'])
                 or re.search(r' / unattended-wayland-(?:standard|sos)-(?:x86_64|aarch64)$', job['name'])
-                or re.search(r'^(?:windows-build|04A · Build Stable Windows targets) / build/windows-(?:standard|sos|aarch64-standard|aarch64-sos)$', job['name']))
+                or re.search(r'^(?:windows-build|04A · Windows|04A · Build Stable Windows targets) / build/windows-(?:standard|sos|aarch64-standard|aarch64-sos)$', job['name']))
 
 
 def classify(job, annotations, log):
@@ -62,12 +65,14 @@ def classify(job, annotations, log):
         return 'SKIPPED'
     if job.get('conclusion') not in ('failure', 'cancelled'):
         return 'UNKNOWN'
+    shared = brf_reason(job, annotations, log)
+    if shared != 'BUILD_OR_UNKNOWN':
+        return shared
+    # Older CD annotations can omit annotation_level.
     messages = '\n'.join(a.get('message', '') for a in annotations)
     if not job.get('steps') and ('Due to capacity constraints' in messages or
             'The job was not acquired by Runner of type hosted' in messages):
         return 'RUNNER_CAPACITY'
-    if 'The runner has received a shutdown signal.' in log:
-        return 'RUNNER_SHUTDOWN'
     # Specific SDK installer evidence, not a generic compiler/Gradle exception.
     if ('INFRASTRUCTURE: SDK_INSTALL_RETRY_EXHAUSTED' in log or
             ('Archive is not a ZIP archive' in log and
@@ -85,7 +90,7 @@ def report_job(job, reason):
                 queue_seconds=seconds(job.get('created_at'), job.get('started_at')) if executed else None,
                 unassigned_seconds=seconds(job.get('created_at'), job.get('completed_at')) if not executed and reason == 'RUNNER_CAPACITY' else None,
                 execution_seconds=seconds(job.get('started_at'), job.get('completed_at')) if executed else None,
-                reason=reason, retry_eligible=target_job(job) and reason in ('RUNNER_CAPACITY', 'RUNNER_SHUTDOWN', 'SDK_DOWNLOAD')
+                reason=reason, retry_eligible=target_job(job) and reason in ('RUNNER_CAPACITY', 'RUNNER_SHUTDOWN', 'RUNNER_COMMUNICATION_LOSS', 'SDK_DOWNLOAD')
                 and not any(s.get('conclusion') == 'success' and s.get('name', '').startswith('Upload ') for s in job.get('steps', [])))
 
 
@@ -100,6 +105,11 @@ def verify_run(run, repo):
     # Publication mode must always be explicitly handled by a human.
     title = run.get('display_title', '')
     return bool(re.search(r' / (?:dry-run|draft) / wayland=(?:true|false) / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
+
+
+def recovery_snapshot(repo, run, jobs, candidates):
+    from scripts.ci.cd_recovery import audit
+    return audit(repo, run, jobs, [j['id'] for j in candidates], api, target_job)
 
 
 def process(event, repo, output):
@@ -138,24 +148,45 @@ def process(event, repo, output):
     legacy_admission = any(j['name'].startswith('Coordinate ') and j['name'].endswith('build admission') for j in jobs)
     report['retired_admission_review'] = legacy_admission
     candidates = [j for j in report['jobs'] if j['retry_eligible']]
+    blockers = [j['id'] for j in report['jobs']
+                if j['conclusion'] not in ('success', 'skipped') and not j['retry_eligible']]
+    report['blocking_job_ids'] = blockers
     output.parent.mkdir(parents=True, exist_ok=True)
     # Save evidence before any mutation, and update it even when the API rejects a retry.
     try:
         if candidates:
             report['recovery'] = 'RETIRED_ADMISSION_REVIEW' if legacy_admission else 'MANUAL_REVIEW'
-            if (not legacy_admission and retry_mode and run['conclusion'] == 'failure' and run['run_attempt'] < MAX_ATTEMPTS
+            if (not blockers and not legacy_admission and retry_mode and run['conclusion'] == 'failure' and run['run_attempt'] < MAX_ATTEMPTS
                     and os.environ.get('BUILD_INFRA_AUTO_RETRY_ENABLED', 'true') == 'true'):
-                # Only trusted main history may regain the original workflow's privileges.
+                # A historical ancestor cannot regain release worker privileges.
                 comparison = api(f'repos/{repo}/compare/{run["head_sha"]}...main')
                 if comparison['status'] not in ('ahead', 'identical'):
                     raise ValueError('Recovery source is not in main history')
+                if comparison['status'] != 'identical':
+                    report['recovery_reason'] = 'STALE_MAIN'
+                    return report
+                try:
+                    evidence = recovery_snapshot(repo, run, jobs, candidates)
+                    report['evidence_digest'] = evidence
+                    if recovery_snapshot(repo, run, jobs, candidates) != evidence:
+                        report['recovery_reason'] = 'RECOVERY_STATE_CHANGED'
+                        return report
+                except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+                    code = str(exc)
+                    report['recovery_reason'] = code if re.fullmatch('[A-Z_]{3,64}',code) else 'INVALID_EVIDENCE'
+                    return report
                 fresh = api(f'repos/{repo}/actions/runs/{run_id}')
-                if fresh['status'] != 'completed' or fresh['run_attempt'] != run['run_attempt']:
+                if (not verify_run(fresh, repo) or any(fresh.get(k) != run.get(k) for k in
+                        ('id', 'run_attempt', 'head_sha', 'path', 'display_title', 'conclusion'))):
                     raise ValueError('Run changed while selecting recovery')
                 chosen = candidates[0]
                 report.update(recovery='REQUESTING', retry_job_id=chosen['id'])
                 output.write_text(json.dumps(report, indent=2) + '\n')
-                gh('api', '--method', 'POST', f'repos/{repo}/actions/jobs/{chosen["id"]}/rerun')
+                try:
+                    gh('api', '--method', 'POST', f'repos/{repo}/actions/jobs/{chosen["id"]}/rerun')
+                except (OSError, subprocess.SubprocessError):
+                    report['recovery'] = 'REQUEST_UNCONFIRMED'
+                    raise
                 report['recovery'] = 'REQUESTED'
         return report
     finally:
