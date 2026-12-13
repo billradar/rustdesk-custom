@@ -73,7 +73,7 @@ def emit():
 
 def recorded_proof(record):
     """Read the canonical field or the immutable legacy lock/manifest field."""
-    token = record.get('compatibility_proof', '')
+    token = record.get('proof', '')
     legacy = record.get('nightly_proof', '')
     if token and legacy and token != legacy:
         raise ValueError('Conflicting compatibility proof fields')
