@@ -98,7 +98,7 @@ def read(rows, run, name, filename, now):
     if run['head_branch'] == 'main':
         art = evidence.artifact_identity(rows, run, name, now)
     else:
-        # Non-main callers must already be pinned to trusted code by compatible_revision.
+        # Non-main callers must already be pinned to trusted code by trusted_branch.
         matches = [a for a in rows if a['name'] == name]
         require(len(matches) == 1, 'AMBIGUOUS_ARTIFACT')
         art = matches[0]
@@ -207,7 +207,10 @@ def validate_native(run, receipt, sha, version):
             and ids == [t['id'] for t in planned_targets('stable', False)], 'NATIVE_SOURCE_OR_TARGETS')
     identity = receipt['identity']
     recorded_patch(identity)
+    kind = {PATH: 'stable-formal', NIGHTLY: 'nightly-formal', MANUAL: 'manual'}[run['path']]
     require(identity.get('upstream_repository') == 'rustdesk/rustdesk'
+            and identity.get('entry_kind') == kind and identity.get('mode') == 'full'
+            and identity.get('reuse_scope') == 'same-run-only'
             and all(evidence.hex_value(identity.get(k), 64) for k in
                     ('recipe_digest','policy_digest','cif_plan_digest','build_adapter_signature'))
             and all(tuple(identity['targets'][t['id']][k] for k in ('platform','arch','variant'))
