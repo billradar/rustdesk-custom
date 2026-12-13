@@ -165,7 +165,10 @@ elif command == 'package':
     shutil.copy2(topmost, release / 'WindowInjection.dll')
     version = (os.environ.get('ARTIFACT_IDENTITY') or os.environ.get('UPSTREAM_TAG') or 'source-' + git(tree, 'rev-parse', 'HEAD')[:12]).lstrip('v')
     import re
-    if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z.-]{0,80}', version):
+    from scripts.upstream.patchsets import valid_version
+    nightly_version = (os.environ.get('BUILD_CHANNEL') == 'nightly' and len(version) <= 81
+                       and valid_version(version, 'nightly'))
+    if not nightly_version and not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z.-]{0,80}', version):
         raise SystemExit('Invalid artifact version')
     suffix = '' if configuration == 'PRODUCTION' else '-test'
     os.environ['BUILD_VARIANT'] = variant

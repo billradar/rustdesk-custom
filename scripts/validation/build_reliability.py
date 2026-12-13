@@ -83,7 +83,9 @@ def classify(job, annotations, log):
 
 def report_job(job, reason):
     executed = bool(job.get('steps'))
-    return dict(id=job['id'], name=job['name'], conclusion=job.get('conclusion'),
+    failed = next((step for step in job.get('steps') or []
+                   if step.get('conclusion') in ('failure','timed_out')), {})
+    return dict(failed_step=failed.get('name'), failed_step_number=failed.get('number'), id=job['id'], name=job['name'], conclusion=job.get('conclusion'),
                 runner_labels=job.get('labels', []), runner_name=job.get('runner_name', ''),
                 created_at=job.get('created_at'), started_at=job.get('started_at'),
                 completed_at=job.get('completed_at'), executed_steps=executed,

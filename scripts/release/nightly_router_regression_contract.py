@@ -6,6 +6,19 @@ from unittest.mock import patch
 from scripts.release import nightly
 
 class NightlyRouterRegression(unittest.TestCase):
+    def test_head_retry_budget_and_recovery(self):
+        data=dict(source_kind='upstream-head',upstream_sha='a'*40)
+        rows=[dict(status='completed',head_sha='b'*40,conclusion='failure')]*3
+        with patch.dict(os.environ,GITHUB_SHA='b'*40,GITHUB_STEP_SUMMARY=''):
+            self.assertEqual(nightly.retry_decision(rows,data,True),'WAIT_FOR_CHANGE')
+            self.assertTrue(nightly.skip_duplicate_dispatch('WAIT_FOR_CHANGE','draft'))
+            self.assertEqual(nightly.retry_decision(rows,{},True),'REVIEW')
+        with patch.dict(os.environ,GITHUB_SHA='c'*40,GITHUB_STEP_SUMMARY=''):
+            self.assertEqual(nightly.retry_decision(rows,data,False),'RETRY')
+            for conclusion,state in [('success','SUCCESS'),('cancelled','REVIEW')]:
+                self.assertEqual(nightly.retry_decision(rows+[dict(rows[0],conclusion=conclusion)],data,False),state)
+            self.assertEqual(nightly.retry_decision(rows+[dict(rows[0],status='queued')],data,False),'ACTIVE')
+
     def test_skipped_dispatch_is_not_counted_as_attempt(self):
         row = dict(id=7, display_title='Nightly latest / ' + 'a'*40 +
                    ' / draft / wayland=true / android-signing=false',

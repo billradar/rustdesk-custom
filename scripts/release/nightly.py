@@ -16,7 +16,7 @@ try:
     import tomllib
 except ImportError:
     import tomli as tomllib
-from scripts.release.router_retry_policy import decide, requested_force_retry
+from scripts.release.router_retry_policy import decide, requested_force_retry, MAX_ATTEMPTS, RETRYABLE
 from scripts.release.coordinator_lite import from_hashes as lite_identity, patchset_sha256
 from scripts.upstream.resolve import api
 from scripts.upstream.patchsets import profile_for_version, patch_hash, NIGHTLY_VERSION
@@ -398,7 +398,7 @@ def annotate_history(rows, upstream_sha=None):
         if not legacy and not new:
             continue
         data = discovery_from_run(row)
-        if data and data.get('dedup_state') in ('ACTIVE', 'SUCCESS', 'COOLDOWN', 'DISPLAY_MISMATCH', 'PROFILE_REJECTED'):
+        if data and data.get('dedup_state') in ('ACTIVE', 'SUCCESS', 'COOLDOWN', 'WAIT_FOR_CHANGE', 'DISPLAY_MISMATCH', 'PROFILE_REJECTED'):
             row['_nightly_identity_skipped'] = True
             continue
         if (not data or (row['_upstream_sha'] and data['upstream_sha'] != row['_upstream_sha'])
@@ -418,6 +418,31 @@ def annotate_history(rows, upstream_sha=None):
         signing = new.group('signing') if new else (legacy.group(3) or 'false')
         row['_nightly_identity'] = nightly_identity(data, mode, wayland, signing)
     return rows
+
+
+def retry_decision(rows, data, force_retry):
+    # Only failed HEAD builds consume the current coordinator revision's budget.
+    # Active, successful, cancelled and uncertain outcomes keep their protection.
+    revision = os.environ.get('GITHUB_SHA', '')
+    live = data.get('source_kind') == 'upstream-head' and re.fullmatch('[0-9a-f]{40}', revision)
+    if live:
+        rows = [r for r in rows if not (
+            r.get('status') == 'completed' and r.get('conclusion') in RETRYABLE
+            and re.fullmatch('[0-9a-f]{40}', str(r.get('head_sha', '')))
+            and r['head_sha'] != revision)]
+    state = decide(rows, force_retry=force_retry)
+    if (live and state == 'REVIEW' and len(rows) >= MAX_ATTEMPTS
+            and all(r.get('conclusion') in RETRYABLE for r in rows)):
+        state = 'WAIT_FOR_CHANGE'
+    if live:
+        message = f'Nightly {state} · upstream {data["upstream_sha"][:12]} · main {revision[:12]}'
+        if state == 'WAIT_FOR_CHANGE':
+            message += f' · {MAX_ATTEMPTS} failed builds. Waiting for a source, patch or main update.'
+        print(message)
+        if os.environ.get('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+                print('### ' + message, file=out)
+    return state
 
 
 def route(data):
@@ -453,7 +478,7 @@ def route(data):
                 and r.get('_nightly_identity') == identity
                 and r.get('event') == 'workflow_dispatch'
                 and r.get('head_branch') == 'main']
-    state = decide(matching, force_retry=force_retry)
+    state = retry_decision(matching, data, force_retry)
     print('Nightly route: ' + state + (' (manual force_retry)' if force_retry else ''))
     if state == 'REVIEW':
         raise ValueError('Nightly retry requires manual review (cancelled, unknown, or exhausted)')
@@ -474,9 +499,9 @@ def skip_duplicate_dispatch(state, mode):
         raise ValueError('Invalid Nightly release mode for deduplication')
     if mode == 'dry-run':
         return False  # Dry runs never enter Lite admission.
-    if state not in ('ACTIVE', 'SUCCESS', 'COOLDOWN', 'RETRY'):
+    if state not in ('ACTIVE', 'SUCCESS', 'COOLDOWN', 'RETRY', 'WAIT_FOR_CHANGE'):
         raise ValueError('Unreviewed Nightly dedup state')
-    return state in ('ACTIVE', 'COOLDOWN', 'SUCCESS')
+    return state in ('ACTIVE', 'COOLDOWN', 'SUCCESS', 'WAIT_FOR_CHANGE')
 
 
 def dedup():
@@ -541,7 +566,7 @@ def dedup():
                     and r.get('_nightly_identity') == identity
                     and r.get('event') == 'workflow_dispatch'
                     and r.get('head_branch') == 'main']
-        state = decide(matching, force_retry=force_retry)
+        state = retry_decision(matching, resolved, force_retry)
     if state == 'REVIEW':
         raise ValueError('Nightly retry requires manual review')
     skip = skip_duplicate_dispatch(state, mode)

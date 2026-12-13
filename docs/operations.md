@@ -74,12 +74,12 @@ Stable router（`.github/workflows/upstream-stable.yml`）每小时发现官方�
 2. 手动运行 **Nightly Build Pipeline** 时选择本仓库的 main，留空运行 ID 和 SHA。无需等待上游构建成功或人工审核接口指纹。
 3. 选择 dry-run 验证构建，选择 draft 创建私有草稿。历史运行 ID 仅供隔离试跑。
 4. development 分支只允许 `dry-run`，用于开发验证；不得把 development 的构建结果当作 main 的发布资格。
-5. 上游 SHA、按上游版本选择的 patchset 及 Common/SOS 补丁哈希、模式、Wayland 策略和签名模式都相同时，重复 Nightly 会跳过；自定义提交 SHA 和官方运行 ID 只作来源记录。自动失败最多尝试三次；达到上限后先读日志并定位首个失败步骤，再决定是否修复后重跑。不要为了强制重建而更改历史记录或伪造 SHA。
+5. 相同上游 SHA 和补丁哈希的运行已成功或正在执行时跳过。HEAD 构建失败后每隔至少 6 小时再试，同一 main 提交最多尝试 3 次。耗尽后显示 WAIT_FOR_CHANGE，main、上游或补丁更新后自动重试。取消和来源不明的运行不会自动重试。
 6. Nightly 只生成私有 Draft，不进入原生证明发布流程。已有公开 Nightly 不会被隐藏、删除或替换。
 
 ### Wayland 变体
 
-Nightly 按上游 SHA 自动判定构建方式。查看发现记录中的 `separate_wayland` 获取实际决策。仅已审核的旧版源码使用独立的四个 DEB 目标。统一 DRM 版本只构建普通 Linux 包。见 [Wayland 操作和门禁](wayland-unattended.md)。
+新 Nightly HEAD 默认使用统一 Linux 打包。旧版历史试跑沿用原有 Wayland 策略。Linux 的 DRM 依赖提交由本次源码声明，打包和汇总时重新校验。
 
 ### 检查结果与重试
 

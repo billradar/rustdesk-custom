@@ -111,7 +111,9 @@ def validate(value):
         if not isinstance(asset, dict):
             raise ValueError('Invalid release manifest asset')
         name = asset.get('name', '')
-        if (not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,254}', name)
+        pattern = (r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,254}' if value['channel']=='nightly'
+                   and '+' in value['upstream_version'] else r'[A-Za-z0-9][A-Za-z0-9._-]{0,254}')
+        if (not isinstance(name, str) or not re.fullmatch(pattern, name)
                 or name in (MANIFEST, BUNDLE, 'SHA256SUMS')):
             raise ValueError('Unsafe release manifest asset name')
         if (type(asset.get('size')) is not int or asset['size'] <= 0
