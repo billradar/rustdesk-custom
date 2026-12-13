@@ -2,18 +2,17 @@
 
 `tag.yml` and `nightly.yml` build only. Their supported modes are `dry-run` and
 `draft`; script admission rejects `release` even if a caller bypasses the UI.
-Nightly remains a private prerelease Draft with a moving `nightly` tag. Its
-existing build proof remains; it does not enter native immutable publication.
+Nightly builds produce a private prerelease Draft under the moving `nightly` tag.
+A separate owner dispatch can publish it under an immutable per-run tag.
 
 `publish-stable.yml` is a separate workflow dispatched manually by repository owner billradar on main. Owner numeric identity and the rerun actor are checked; Router/bot dispatches cannot publish. There is
 no schedule, workflow_run, router dispatch, signing job, compiler or asset upload.
-It publishes one verified existing Stable Draft, selected by explicit inputs or
-by its exact link to the latest successful Stable build.
+It publishes one verified Draft. Automatic selection applies only to Stable.
 It neither enables repository immutability nor changes historical Releases. This is not a per-release exemption in GitHub: manually publishing a Nightly Draft outside these workflows would still invoke the repository-wide immutable policy.
 
 ## Prerequisites
 
-Enable repository immutable releases only after this build-only Nightly policy is
+Enable repository immutable releases only after the publication policy is
 merged and reviewed. Create a fresh qualified Stable Draft under the intended
 policy; do not retrofit protected historical v1.5.1-custom.v2.8. GitHub's native
 proof appears after immutable publication, not during Draft preparation.
@@ -96,3 +95,19 @@ negative cases. No actual repository setting change or Release publication is
 performed by these tests. The first real manual publication still needs explicit
 user authorization, appropriate installation permissions and post-publication
 verification; passing CI is not that authorization.
+
+## Explicit Nightly prerelease
+
+The owner can use the same main-only publisher for a production-signed
+Nightly HEAD draft. Supply its numeric release ID, the destination tag
+`nightly-<build_run>` using the run ID from the attested manifest, and the
+manifest SHA-256 without a prefix. Blank inputs always select Stable.
+The moving `nightly` draft label is never a public destination.
+
+The publisher verifies the attested inventory twice, checks the production
+Android signatures and the successful main Nightly run, and rejects an
+occupied destination. Publication assigns a distinct prerelease name and
+tag and sets make_latest to false. The publisher checks GitHub's native
+proof afterwards. A repeat request for the same immutable release performs
+verification only. Inspect any ambiguous write before retrying. This
+operation does not promote patches to Stable or reuse packages there.

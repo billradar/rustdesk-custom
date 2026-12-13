@@ -234,6 +234,52 @@ class PublisherTests(unittest.TestCase):
             changed=copy.deepcopy(self.verified);transform(changed['verificationResult']['statement']['subject'])
             with patch.object(p,'api',side_effect=self.api),self.assertRaises(ValueError):p.native_statement(changed,self.release,self.value,TAG)
 
+    def nightly_case(self):
+        self.release.update(prerelease=True, tag_name='nightly', name='nightly')
+        self.value.update(channel='nightly', source_kind='upstream-head', patch_source_sha='e'*40,
+                          android_signing_enabled=True, android_production_signed=True)
+        def read(path, missing=False):
+            if path.endswith('/git/ref/tags/nightly-42') and not self.published:
+                return None
+            if path.endswith('/actions/runs/42'):
+                return dict(self.api(path), id=42, path='.github/workflows/nightly.yml')
+            return self.api(path, missing)
+        return read
+
+    def test_explicit_signed_nightly(self):
+        read = self.nightly_case()
+        def publish(method, path, payload):
+            self.assertEqual(method, 'PATCH')
+            self.assertEqual(path, 'repos/'+p.REPOSITORY+'/releases/7')
+            self.assertEqual(payload, dict(tag_name='nightly-42', name='nightly-42',
+                             target_commitish='a'*40, draft=False, prerelease=True, make_latest='false'))
+            self.published = True
+            self.release.update(payload)
+            return read(path)
+        proof = json.dumps(self.verified).replace(TAG, 'nightly-42')
+        with patch.object(p, 'api', side_effect=read), patch.object(p, 'request', side_effect=publish) as write, \
+                patch.object(p.subprocess, 'run', return_value=SimpleNamespace(stdout=proof)):
+            result = p.publish('7', 'nightly-42', 'f'*64, self.output)
+            self.assertEqual(result['native_attestation'], 'VERIFIED')
+            write.assert_called_once()
+            p.publish('7', 'nightly-42', 'f'*64, self.output)
+            write.assert_called_once()
+
+    def test_nightly_gate_denies_bad_inputs(self):
+        read = self.nightly_case()
+        with patch.object(p,'api',side_effect=read), patch.object(p,'request') as write:
+            for key, invalid in [('android_production_signed', False), ('patch_source_sha', ''),
+                                 ('source_kind','stable-probe'), ('build_run','12')]:
+                with patch.dict(self.value, {key: invalid}), self.assertRaises(ValueError):
+                    p.check_draft('7','nightly-42','f'*64)
+            with self.assertRaises(ValueError):
+                p.check_draft('7','nightly-42','b'*64)
+            with self.assertRaises(ValueError):
+                p.select_inputs('7', 'nightly', 'f'*64)
+            with self.assertRaises(ValueError):
+                p.select_inputs('', 'nightly-42', 'f'*64)
+            write.assert_not_called()
+
     def test_workflow_is_manual_main_only_and_build_pipelines_have_no_release_mode(self):
         workflow=yaml.safe_load((ROOT/'.github/workflows/publish-stable.yml').read_text())
         self.assertEqual(set(workflow['on']),{'workflow_dispatch'})
