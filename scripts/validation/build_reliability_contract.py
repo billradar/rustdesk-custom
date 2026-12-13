@@ -288,6 +288,12 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(report['recovery'],'SKIPPED_STALE_EVENT')
         gh.assert_not_called()
 
+    def test_auto_wayland_title_only_for_nightly(self):
+        run = dict(self.run, display_title=self.run['display_title'].replace('wayland=true','wayland=auto'))
+        self.assertTrue(recovery.verify_run(run,'example/repo'))
+        run['path'] = '.github/workflows/tag.yml'
+        self.assertFalse(recovery.verify_run(run,'example/repo'))
+
     def test_untrusted_context_cannot_regain_privileges(self):
         for changes in ({'head_branch':'development'},{'event':'pull_request'},
                         {'head_repository':{'full_name':'attacker/repo'}},

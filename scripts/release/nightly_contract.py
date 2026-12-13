@@ -40,7 +40,7 @@ class NightlyTests(unittest.TestCase):
                     path='.github/workflows/flutter-nightly.yml', head_repository={'full_name':nightly.OFFICIAL},
                     head_sha='b'*40, id=17, html_url='https://github.com/rustdesk/rustdesk/actions/runs/17')
 
-    def discover(self, run, version='1.5.3'):
+    def discover(self, run, version='1.5.3', pinned='17', allow_skip=False):
         def api(path):
             if path == 'repos/'+nightly.OFFICIAL:
                 return {'default_branch':'master'}
@@ -51,7 +51,17 @@ class NightlyTests(unittest.TestCase):
                 return {'workflow_runs':[run]}
             return run
         with patch.object(nightly,'api',side_effect=api):
-            return nightly.discover('17')
+            return nightly.discover(pinned, allow_retired_skip=allow_skip)
+
+    def test_archived_source_never_builds_or_substitutes_a_different_run(self):
+        run = self.run_fixture()
+        result = self.discover(run, '1.5.1', '', True)
+        self.assertFalse(result['build_needed'])
+        self.assertEqual(result['dedup_state'], 'RETIRED_PROFILE')
+        self.assertEqual(result['upstream_sha'], run['head_sha'])
+        for pinned, allow_skip in [('17', True), ('', False)]:
+            with self.assertRaisesRegex(ValueError, 'Retired Patchset'):
+                self.discover(run, '1.5.1', pinned, allow_skip)
 
     def test_immutable_run_source_not_moving_nightly_tag(self):
         d=self.discover(self.run_fixture())
@@ -295,6 +305,28 @@ class NightlyTests(unittest.TestCase):
                 discover.assert_called_once_with(**({'allow_retired_skip': True} if mode == 'route' else {}))
                 save.assert_called_once_with(fixture)
                 self.assertEqual(route.call_count, int(mode == 'route'))
+
+    def test_auto_wayland_and_historical_titles(self):
+        for value in ('auto', 'true', 'false'):
+            title = 'Nightly latest / ' + 'a'*40 + ' / dry-run / wayland=' + value + ' / android-signing=false'
+            self.assertTrue(nightly.is_dry_run(dict(display_title=title)))
+            self.assertFalse(nightly.is_dry_run(dict(display_title=title.replace('dry-run','draft'))))
+        for generation in ('LEGACY', 'UNIFIED'):
+            with patch.object(nightly, 'wayland_generation', return_value=generation), patch.object(nightly,'write_discovery') as write:
+                nightly.save(dict(upstream_sha='a'*40))
+                self.assertEqual(write.call_args.args[0]['separate_wayland'], generation=='LEGACY')
+
+    def test_retired_manual_dry_run_stops_before_build(self):
+        data = dict(dedup_state='RETIRED_PROFILE', build_needed=False, skip_reason='Retired Patchset v2')
+        with patch.dict(os.environ, RELEASE_MODE='dry-run', OFFICIAL_RUN_ID='', UPSTREAM_EXPECTED_SHA='',
+                        NIGHTLY_DISPLAY_LABEL='', MAIN_ROUTE_PLAN='', GITHUB_STEP_SUMMARY=''), patch.object(
+                nightly,'discover',return_value=data) as discover, patch.object(nightly,'write_discovery') as write, patch.object(
+                nightly,'save') as save, patch.object(nightly,'require_nightly_build_profile') as admit:
+            nightly.main(['resolve'])
+            discover.assert_called_once_with(allow_retired_skip=True)
+            write.assert_called_once_with(data)
+            save.assert_not_called()
+            admit.assert_not_called()
 
     def test_unknown_nightly_version_only_schedules_exact_source_compatibility(self):
         from scripts.upstream.patchsets import profile_for_version
@@ -557,7 +589,7 @@ class NightlyTests(unittest.TestCase):
         self.assertTrue(w['run-name'].startswith('Nightly ${{ inputs.display_label'))
         self.assertIn("format('latest / {0}', github.sha)", w['run-name'])
         self.assertEqual(set(w['on']['workflow_dispatch']['inputs']), {
-            'release_mode', 'include_wayland', 'force_retry', 'display_label',
+            'release_mode', 'force_retry', 'display_label',
             'official_run_id', 'expected_sha', 'formal_source_sha', 'main_route_plan'})
         self.assertEqual(w['on']['workflow_dispatch']['inputs']['main_route_plan']['default'], '')
         self.assertNotIn('main-route-handoff', w['jobs'])
@@ -585,7 +617,7 @@ class NightlyTests(unittest.TestCase):
         self.assertIn('require_router_source_authority(run_id)', (ROOT/'scripts/release/nightly.py').read_text())
         resolve = next(s for s in w['jobs']['resolve']['steps'] if s.get('id') == 'resolve')
         self.assertEqual(resolve['run'], 'python3 scripts/release/nightly.py resolve')
-        self.assertEqual(w['jobs']['resolve']['outputs']['dedup_skip'],'${{ steps.dedup.outputs.skip }}')
+        self.assertEqual(w['jobs']['resolve']['outputs']['dedup_skip'],"${{ steps.resolve.outputs.dedup_state == 'RETIRED_PROFILE' && 'true' || steps.dedup.outputs.skip }}")
         self.assertIn('dedup',w['jobs']['resolve']['steps'][next(i for i,s in enumerate(w['jobs']['resolve']['steps']) if s.get('id')=='dedup')]['run'])
         discovery_upload=next(s for s in w['jobs']['resolve']['steps'] if s.get('uses','').startswith('actions/upload-artifact@') and s.get('with',{}).get('path')=='.work/nightly-discovery.json')
         self.assertEqual(discovery_upload['if'],'always()')

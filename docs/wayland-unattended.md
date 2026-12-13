@@ -1,16 +1,10 @@
-# Wayland unattended builds inside Tag and Nightly
+# Legacy Nightly Wayland builds
 
-`wayland.yml` is now a **reusable internal workflow**, without a separate manual
-entry point. `tag.yml` and `nightly.yml` call it with their own locked upstream
-SHA, version, channel, patchset and same-run prepared Standard and SOS artifacts. Common
-patch policy, including forced-off software rendering, is shared with the normal
-builds. No second resolve/fetch/prepare occurs in the Wayland lane.
+Only reviewed legacy Nightly sources use `wayland.yml`. The resolver checks the official SHA against the unified DRM boundary. Unknown ancestry or an unreviewed unified recipe blocks the build. Stable and unified Nightly never schedule this lane. The title reports `wayland=auto`. See `separate_wayland` in the discovery artifact for the decision.
 
-Both parent workflows expose `include_wayland` (boolean, default **true**).
-It builds Standard and SOS DEBs on native amd64 (`ubuntu-22.04`) and ARM64
-(`ubuntu-22.04-arm`) runners, for four targets in total. To build
-an older unsupported source such as 1.4.9, explicitly disable this option. A
-missing or unreviewed DRM interface fails before bridge dependencies are installed.
+Legacy builds reuse prepared Standard and SOS sources for four DEBs on native amd64 and ARM64 runners.
+
+A missing or unreviewed DRM interface fails before bridge dependencies are installed.
 
 The matrix rows remain experimental and `enabled: false` for the ordinary matrix;
 `workflow_enabled: true` selects only the reusable Wayland lane. They are not
@@ -48,14 +42,6 @@ their source-manifest identity, prepare run, Common patch hash and configuration
 fingerprint to the ordinary Linux build with the same source variant and architecture,
 including its SOS patch hash when applicable. Missing, duplicate, stale, cross-channel
 or mismatched-source packages block aggregation.
-
-Tag draft/release jobs download and revalidate the Wayland set again in the
-publication job, add all four DEBs to the normal asset directory, and regenerate the
-public SHA256SUMS. Release metadata records the Wayland policy digest and its
-experimental scope. Existing immutable releases/drafts are never appended to or
-overwritten: requesting Wayland while reusing an older revision without matching
-Wayland evidence fails. Disable the option to reuse that old revision, or build a
-new patch identity through the existing revision mechanism.
 
 Nightly includes all four DEBs in its aggregated Actions package artifact and, in
 protected-main draft mode, its prerelease Draft. Android signing in that mode uses

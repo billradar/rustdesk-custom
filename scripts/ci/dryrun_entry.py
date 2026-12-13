@@ -47,7 +47,7 @@ def dispatch_kind(env, event):
         routes = {'main_route_plan', 'display_label', 'official_run_id', 'expected_sha'}
         if (set(inputs) <= common | routes | {'include_wayland'}
                 and all(inputs.get(k, '') == '' for k in routes)
-                and false_input(inputs.get('include_wayland'))):
+                and false_input(inputs.get('include_wayland', False))):
             return FORMAL['nightly.yml']
     return None
 

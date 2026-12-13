@@ -30,7 +30,7 @@ ASSETS = ROOT / '.work/qualification-aggregate/assets'
 DISPLAY_RUN_TITLE = re.compile(
     r'Nightly (?P<label>[0-9]+\.[0-9]+\.[0-9]+ / upstream=[0-9a-f]{8} / '
     r'patchset=v[1-9][0-9]*@[0-9a-f]{8} / build=[0-9a-f]{8})'
-    r' / (?P<mode>dry-run|draft|release) / wayland=(?P<wayland>true|false)'
+    r' / (?P<mode>dry-run|draft|release) / wayland=(?P<wayland>true|false|auto)'
     r' / android-signing=(?P<signing>true|false)'
 )
 
@@ -183,8 +183,8 @@ def discover(run_id='', allow_retired_skip=False):
     except ValueError as error:
         # Match Stable's distinction between historical mappings and new-build
         # admission: an archived profile is valid history, not buildable input.
-        # Only the router may skip it; downstream resolve must still fail closed.
-        if not allow_retired_skip or not str(error).startswith('Retired Patchset '):
+        # Only discovery-only callers may skip it. Pinned runs must fail closed.
+        if run_id or not allow_retired_skip or not str(error).startswith('Retired Patchset '):
             raise
         return dict(channel='nightly', upstream_repository=OFFICIAL,
                     upstream_sha=sha, upstream_ref=sha, upstream_tag='',
@@ -280,7 +280,7 @@ def is_dry_run(row):
         return new.group('mode') == 'dry-run'
     parts = title.split(' / ')
     return (len(parts) >= 4 and parts[0].startswith('Nightly ')
-            and parts[2] == 'dry-run' and parts[3] in ('wayland=true', 'wayland=false'))
+            and parts[2] == 'dry-run' and parts[3] in ('wayland=true', 'wayland=false', 'wayland=auto'))
 
 
 def route_state(rows, identity, release_mode='draft', wayland='true', current_run_id='', signing='false', upstream_sha=''):
@@ -330,10 +330,10 @@ def prior_history(rows, current_run_id=''):
 def source_sha_from_run(row):
     """Recover source identity for historical titles while migrating to SHA-based names."""
     title = row.get('display_title', '')
-    match = re.fullmatch(r'Nightly ([0-9a-f]{40}) / [0-9a-f]{40} / (?:dry-run|draft|release) / wayland=(?:true|false)(?: / android-signing=(?:true|false))?', title)
+    match = re.fullmatch(r'Nightly ([0-9a-f]{40}) / [0-9a-f]{40} / (?:dry-run|draft|release) / wayland=(?:true|false|auto)(?: / android-signing=(?:true|false))?', title)
     if match:
         return match.group(1)
-    match = re.fullmatch(r'Nightly ([1-9][0-9]*) / [0-9a-f]{40} / (?:dry-run|draft|release) / wayland=(?:true|false)(?: / android-signing=(?:true|false))?', title)
+    match = re.fullmatch(r'Nightly ([1-9][0-9]*) / [0-9a-f]{40} / (?:dry-run|draft|release) / wayland=(?:true|false|auto)(?: / android-signing=(?:true|false))?', title)
     if match:
         try:
             return discover(match.group(1))['upstream_sha']
@@ -384,7 +384,7 @@ def annotate_history(rows, upstream_sha=None):
         if (upstream_sha and row['_upstream_sha'] != upstream_sha
                 and not title.startswith('Nightly latest /') and not new):
             continue
-        legacy = re.fullmatch(r'Nightly (?:[0-9a-f]{40}|[1-9][0-9]*|latest) / [0-9a-f]{40} / (dry-run|draft|release) / wayland=(true|false)(?: / android-signing=(true|false))?', title)
+        legacy = re.fullmatch(r'Nightly (?:[0-9a-f]{40}|[1-9][0-9]*|latest) / [0-9a-f]{40} / (dry-run|draft|release) / wayland=(true|false|auto)(?: / android-signing=(true|false))?', title)
         if not legacy and not new:
             continue
         data = discovery_from_run(row)
@@ -456,7 +456,6 @@ def route(data):
             raise ValueError('Router requires a full immutable upstream SHA')
         subprocess.run(['gh', 'workflow', 'run', 'nightly.yml', '--repo', repo, '--ref', 'main',
                         '-f', 'release_mode=draft',
-                        '-f', f'include_wayland={str(separate).lower()}',
                         '-f', f'force_retry={str(force_retry).lower()}',
                         '-f', f'display_label={display_label(data)}',
                         '-f', f'official_run_id={official_run_id}',
@@ -593,12 +592,9 @@ def require_reviewed_wayland_generation(upstream_sha):
 
 def save(data):
     Path('.work').mkdir(exist_ok=True)
-    requested = os.environ.get('INCLUDE_WAYLAND', 'true').lower()
-    if requested not in ('true','false'):
-        raise ValueError('Invalid Wayland option')
     generation = wayland_generation(data['upstream_sha'])
     data['wayland_generation'] = generation
-    data['separate_wayland'] = generation == 'LEGACY' and requested=='true'
+    data['separate_wayland'] = generation == 'LEGACY'
     data['wayland_policy_sha256'] = wayland_policy_hash(data['separate_wayland'])
     write_discovery(data)
 
@@ -975,7 +971,21 @@ def main(argv=None):
             require_router_source_authority(run_id)
             if expected_sha and not re.fullmatch(r'[0-9a-f]{40}', expected_sha):
                 raise ValueError('Invalid router-pinned upstream SHA')
-            data = discover(run_id) if run_id else discover()
+            if run_id:
+                data = discover(run_id)
+            elif os.environ.get('RELEASE_MODE') == 'dry-run':
+                data = discover(allow_retired_skip=True)
+                if data.get('dedup_state') == 'RETIRED_PROFILE':
+                    verify_display_label(data, os.environ.get('NIGHTLY_DISPLAY_LABEL', ''))
+                    write_discovery(data)
+                    notice = 'Nightly skipped (RETIRED_PROFILE). No build or qualification. ' + data['skip_reason']
+                    print('::warning::' + notice)
+                    if os.environ.get('GITHUB_STEP_SUMMARY'):
+                        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                            print('### ' + notice, file=summary)
+                    return
+            else:
+                data = discover()
             try:
                 if expected_sha and data['upstream_sha'] != expected_sha:
                     raise ValueError('Official run SHA disagrees with router-pinned expected SHA')

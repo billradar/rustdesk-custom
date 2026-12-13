@@ -62,7 +62,7 @@ python3 scripts/validation/repository_contract.py
 
 1. 打开 **Stable Release Pipeline**（`.github/workflows/tag.yml`）。
 2. `upstream_ref` 填官方 Stable tag（例如当前已准入的 `1.5.3`）；留空表示自动解析当前官方 Stable。以工作流解析结果中的版本和 SHA 为准。
-3. `include_wayland` 默认开启；启用时两个 Wayland DEB 会参与验证并随发布附加。该变体仍是实验性构建。
+3. Stable 不提供独立 Wayland 包。1.5.5 的 DRM 与 DRM Wake 随普通 Linux 目标构建。
 4. 初次验证使用 `dry-run`。确认来源 SHA、patchset、revision、必需平台和聚合资格均匹配后，选择 `draft` 创建 GitHub Draft Release；构建流没有 `release` 模式。
 5. 正式发布由你手动触发独立的 `publish-stable.yml`，填写准确 Draft ID、Tag 和 manifest SHA256；它会重新校验准确身份和远端资产。若已有完整、身份完全匹配的 Draft，流程会复核后发布该 Draft；不匹配或不完整时会停止，不能通过删 Release、改身份字段或手动覆盖资产来绕过。
 
@@ -75,14 +75,14 @@ Stable router（`.github/workflows/upstream-stable.yml`）每小时发现官方�
 2. Nightly 自动 Router 的构建标题展示官方版本、上游 SHA 前 8 位、Patchset 名称与组合 SHA-256 前 8 位、Coordinator Lite Build Identity 前 8 位。它们只用于显示；去重始终使用完整身份。手动直接运行 `nightly.yml` 时 `display_label` 留空，保留 `Nightly latest / 定制仓库 SHA` 形式；若 Router 传来的展示标签与实际解析结果不符，构建会在解析阶段停止。
 
 2. 手动构建时运行 **Nightly Build Pipeline**（`.github/workflows/nightly.yml`），选择 `main` 分支。手动和自动均选择启动时最新获准的官方 `flutter-nightly.yml` 运行，不再提供 `official_run_id`、`expected_sha` 输入。解析阶段记录运行 ID 并锁定完整源码 SHA，后续各阶段共用该 SHA。
-3. `release_mode` 选 `dry-run` 做无发布验证，`draft` 创建私有 prerelease Draft；Nightly 的公开发布已屏蔽。生产模式要求所有平台与 Android 生产签名门禁通过。`include_wayland` 默认开启。
+3. 选择 `dry-run` 做无发布验证，或选择 `draft` 创建预发布草稿。手动 latest 试跑遇到已退役补丁时，摘要标注 `RETIRED_PROFILE`，仅保存发现记录，不生成打包验收回执。指定来源与生产构建仍拒绝退役补丁。
 4. development 分支只允许 `dry-run`，用于开发验证；不得把 development 的构建结果当作 main 的发布资格。
 5. 上游 SHA、按上游版本选择的 patchset 及 Common/SOS 补丁哈希、模式、Wayland 策略和签名模式都相同时，重复 Nightly 会跳过；自定义提交 SHA 和官方运行 ID 只作来源记录。自动失败最多尝试三次；达到上限后先读日志并定位首个失败步骤，再决定是否修复后重跑。不要为了强制重建而更改历史记录或伪造 SHA。
 6. Nightly 只生成私有 Draft，不进入原生证明发布流程。已有公开 Nightly 不会被隐藏、删除或替换。
 
 ### Wayland 变体
 
-`wayland.yml` 是被 Stable/Nightly 调用的 reusable workflow，不能作为独立手动发布入口。通过父工作流的 `include_wayland` 开关控制。启用时 x86_64 与 aarch64 两个 DEB 都必须完成来源、包内容及聚合检查；任一目标失败则父流程不能发布完整批次。见 [Wayland 操作和门禁](wayland-unattended.md)。
+Nightly 标题中的 `wayland=auto` 表示按上游 SHA 自动判定。查看发现记录中的 `separate_wayland` 获取实际决策。仅已审核的旧版源码使用独立的四个 DEB 目标。统一 DRM 版本只构建普通 Linux 包。见 [Wayland 操作和门禁](wayland-unattended.md)。
 
 ### 检查结果与重试
 

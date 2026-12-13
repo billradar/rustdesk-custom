@@ -91,7 +91,7 @@ Wayland 开关和启用时的策略 SHA-256，以及 Android 签名策略。自�
 
 ## Wayland unattended build
 
-`wayland.yml` is an internal reusable amd64/ARM64 experimental build, enabled by default through `include_wayland` in Tag and Nightly. Tag draft/release revalidates and attaches both DEBs; Nightly includes them in its aggregate. The flavor remains separately qualified. See [contracts and usage](wayland-unattended.md).
+Only legacy Nightly sources use the internal four-target [Wayland workflow](wayland-unattended.md). Stable and unified Nightly use ordinary Linux targets.
 
 ## Unknown-interface review automation
 
@@ -178,7 +178,7 @@ GitHub 定时任务可能延迟，因此使用官方运行状态而非猜测完�
 构建复用 Tag 的 `prepare-source.yml`、Windows/Linux/macOS/Android 构建核心，
 从同批 Common 补丁源码分出 Standard/SOS；目标及 ARM64/amd64 范围来自同一平台矩阵。
 Android 仍仅 Standard。Windows ARM64 作为实验性目标由平台矩阵默认加入 Tag/Nightly，安装包通过架构与来源校验后随发布资产附带；普通 CI 仍不自动构建它，运行时资格待补充。
-DRM/Wayland 实验构建已作为默认开启的子流程接入，保留独立审核策略和资格结果，不冒充普通 Standard 目标。
+只有旧版 Nightly 会单独验证四个 Wayland 目标。
 v1/v2 的强制关闭软件渲染策略由 Common 层继承。未知构建接口继续阻断。
 
 自动路由仅从本仓库 main 执行，按官方上游 SHA、所选 patchset 的 Common/SOS 补丁哈希
@@ -227,7 +227,7 @@ Nightly refuses to hide/delete an already public canonical Release. Verified out
 lock prevents overlapping builds from replacing each other's assets. Windows/macOS
 signing status remains the same as Tag (not enabled).
 
-Run titles include the upstream SHA, custom SHA, mode and Wayland selection. The
+Nightly titles report `wayland=auto`. The discovery record stores the resolved selection. The
 workflow serializes matching upstream/mode/Wayland batches, and the resolve job checks
 prior runs before source preparation. A successful dry-run cannot suppress a signed
 Draft batch. This workflow must be merged to main before production signing/Draft

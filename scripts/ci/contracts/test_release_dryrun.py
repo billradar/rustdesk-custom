@@ -120,7 +120,13 @@ class ReleasePlanTests(unittest.TestCase):
             self.assertEqual(len(found),1)
             i,step=found[0]
             self.assertLess(i,next(j for j,s in enumerate(steps) if s.get('id')=='dedup'))
-            self.assertEqual(step['if'],"inputs.release_mode == 'dry-run'")
+            condition = "inputs.release_mode == 'dry-run'"
+            if channel == 'nightly':
+                guard = "steps.resolve.outputs.dedup_state != 'RETIRED_PROFILE'"
+                condition += ' && ' + guard
+                self.assertEqual(next(s for s in steps if s.get('id')=='dedup')['if'], guard)
+                self.assertIn("== 'RETIRED_PROFILE' && 'true'",workflow['jobs']['resolve']['outputs']['dedup_skip'])
+            self.assertEqual(step['if'],condition)
             self.assertNotIn('secrets.',json.dumps(step))
             self.assertNotIn('GH_TOKEN',step['env'])
             self.assertEqual(steps[i+1]['with']['path'],'.work/drf-release-plan.json')

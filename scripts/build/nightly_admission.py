@@ -45,7 +45,7 @@ def require_context(sha):
             re.fullmatch(r'[1-9][0-9]*',str(inputs.get('official_run_id',''))) and
             inputs.get('formal_source_sha','')=='' and
             inputs.get('force_retry','false') in ('false',False) and
-            inputs.get('include_wayland') in ('false',False),
+            inputs.get('include_wayland', False) in ('false',False),
             'explicit pinned dry-run only, no separate Wayland or force retry')
     require(os.environ.get('RELEASE_MODE','dry-run')=='dry-run' and
             os.environ.get('UPSTREAM_EXPECTED_SHA',SOURCE) in ('',SOURCE) and

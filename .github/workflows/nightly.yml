@@ -1,5 +1,5 @@
 name: Nightly Build Pipeline
-run-name: Nightly ${{ inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / wayland=${{ inputs.include_wayland && 'true' || 'false' }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
+run-name: Nightly ${{ inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / wayland=auto / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
 env:
   PYTHONPATH: .
 'on':
@@ -18,10 +18,6 @@ env:
         default: draft
         description: dry-run builds only; draft creates a private prerelease; public publication is disabled
         options: [dry-run, draft]
-      include_wayland:
-        type: boolean
-        default: true
-        description: Include legacy separate Wayland DEBs where applicable; unified Linux always includes DRM
       force_retry:
         type: boolean
         default: false
@@ -85,7 +81,7 @@ jobs:
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
     runs-on: ubuntu-22.04
     outputs:
-      dedup_skip: ${{ steps.dedup.outputs.skip }}
+      dedup_skip: ${{ steps.resolve.outputs.dedup_state == 'RETIRED_PROFILE' && 'true' || steps.dedup.outputs.skip }}
       upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
       upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
       upstream_version: ${{ steps.resolve.outputs.upstream_version }}
@@ -123,14 +119,14 @@ jobs:
         ROUTER_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
         RELEASE_MODE: ${{ inputs.release_mode }}
         GH_TOKEN: ${{ github.token }}
-        INCLUDE_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+        MAIN_ROUTE_INPUT_WAYLAND: 'false'
         NIGHTLY_DISPLAY_LABEL: ${{ inputs.display_label || '' }}
         OFFICIAL_RUN_ID: ${{ inputs.official_run_id || '' }}
         UPSTREAM_EXPECTED_SHA: ${{ inputs.expected_sha || '' }}
       run: python3 scripts/release/nightly.py resolve
     - id: drf-plan
       name: Plan ordinary Release Dry-run without build credentials
-      if: inputs.release_mode == 'dry-run'
+      if: inputs.release_mode == 'dry-run' && steps.resolve.outputs.dedup_state != 'RETIRED_PROFILE'
       env:
         DRF_EXPECTED_UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
         DRF_EXPECTED_VERSION: ${{ steps.resolve.outputs.upstream_version }}
@@ -138,13 +134,14 @@ jobs:
         DRF_EXPECTED_WAYLAND: ${{ steps.resolve.outputs.separate_wayland }}
       run: python3 -m scripts.ci.release_dryrun --channel nightly --resolved .work/nightly-discovery.json --output .work/drf-release-plan.json
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: inputs.release_mode == 'dry-run'
+      if: inputs.release_mode == 'dry-run' && steps.resolve.outputs.dedup_state != 'RETIRED_PROFILE'
       with:
         name: drf-release-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
         path: .work/drf-release-plan.json
         if-no-files-found: error
         retention-days: 14
     - id: dedup
+      if: steps.resolve.outputs.dedup_state != 'RETIRED_PROFILE'
       name: Skip an active or completed identical Nightly batch
       env:
         GH_TOKEN: ${{ github.token }}
@@ -345,7 +342,7 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       MAIN_ROUTE_PLAN: ${{ inputs.main_route_plan }}
-      MAIN_ROUTE_INPUT_WAYLAND: ${{ inputs.include_wayland && 'true' || 'false' }}
+      MAIN_ROUTE_INPUT_WAYLAND: 'false'
       FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
       FORMAL_SOURCE_SHA: ${{ inputs.formal_source_sha }}
       OFFICIAL_RUN_ID: ${{ inputs.official_run_id || '' }}

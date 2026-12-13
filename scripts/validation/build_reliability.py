@@ -104,7 +104,8 @@ def verify_run(run, repo):
         raise ValueError('Untrusted build recovery context')
     # Publication mode must always be explicitly handled by a human.
     title = run.get('display_title', '')
-    return bool(re.search(r' / (?:dry-run|draft) / wayland=(?:true|false) / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
+    policy = 'true|false|auto' if run['path'].split('@')[0] == '.github/workflows/nightly.yml' else 'true|false'
+    return bool(re.search(r' / (?:dry-run|draft) / wayland=(?:' + policy + r') / android-signing=(?:true|false)(?: / identity=(?:auto|manual|[0-9a-f]{64}))?$', title))
 
 
 def recovery_snapshot(repo, run, jobs, candidates):
