@@ -109,9 +109,10 @@ def audit(repo, run, jobs, candidates, api, target_job):
     require(type(separate) is bool, 'INVALID_WAYLAND_POLICY')
     targets = planned_targets(channel, separate)
     from scripts.build import stable_dryrun_admission as admission
-    if channel == 'stable' and lock.get('nightly_proof'):
-        from scripts.release.compat_proof import verify_record
-        verify_record(lock['nightly_proof'],sha,version,head)
+    from scripts.release.compat_proof import recorded_proof, verify_record
+    token = recorded_proof(lock) if channel == 'stable' else ''
+    if token:
+        verify_record(token,sha,version,head)
         patchsets.require_selection(version, patch, channel='nightly', source_sha=sha)
     elif channel == 'stable' and sha == admission.SOURCE:
         require(version == admission.TAG and patch == 'v4' and ' / dry-run / ' in run['display_title']
