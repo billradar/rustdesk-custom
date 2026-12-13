@@ -32,15 +32,15 @@ Main 锁定 rustdesk/rustdesk 默认分支并并行记录差异、调度 Nightly
 
 Nightly 和 Stable 分别重建各自的私有 Draft。Main 通过 workflow_dispatch 调度签名，ANDROID_PRODUCTION_SIGNING_ENABLED 为 true 时由原有 YubiKey 任务完成。任何补测仅允许 dry-run。正式发布仍由所有者手动操作。
 
-Stable 路由优先查找成功的 Stable、Nightly 或手动 DRF dry-run 完整矩阵证据，以上游官方 SHA 和版本为兼容性准入键。历史自定义仓库 SHA、补丁哈希和 Recipe Digest 用于核对原任务的证据完整性，不要求与新 Draft 相同；非 main 证据仍需可信 Git 来源。旧版 Nightly Compatibility 任务保留为后备验证。证明缺失时按官方 Stable 标签补测，通过后下次轮询进入 Stable。
+Stable 路由优先查找成功的 Stable Dry-run、Nightly Dry-run、Nightly Draft（验证同次尝试的签名证明与完整矩阵），以及可信手动/Formal DRF 完整矩阵证据，以上游官方 SHA 和版本为兼容性准入键。历史自定义仓库 SHA、补丁哈希和 Recipe Digest 用于核对原任务的证据完整性，不要求与新 Draft 相同；非 main 证据仍需可信 Git 来源。旧版 Nightly Compatibility 任务保留为后备验证。证明缺失时按官方 Stable 标签补测，通过后下次轮询进入 Stable。
 
-手动选择 `draft` 时，`nightly_proof` 可以留空，`upstream_ref` 留空则选择最新官方 Stable。受保护 main 上的 admission-only 任务自动检索并验证历史 dry-run 证据，冻结官方 tag 与 Proof 后派发真正的 Draft 构建。不需要手工填写 Proof，不会再次运行 dry-run。无有效证据则停止，定时路由负责补测。admission-only 不计入构建重试，也不会创建或发布 Draft。
+手动选择 `draft` 时，`compatibility_proof` 可以留空，`upstream_ref` 留空则选择最新官方 Stable。受保护 main 上的 admission-only 任务自动检索并验证历史兼容性证据，冻结官方 tag 与 Proof 后派发真正的 Draft 构建。不需要手工填写 Proof，不会再次运行 dry-run。无有效证据则停止，定时路由负责补测。admission-only 不计入构建重试，也不会创建或发布 Draft。
 
 ## 4. Stable 资格验证与发布
 
 历史 Stable 锁通过 `stable_router._historical_patchset` 校验记录中的精确版本映射；退役状态不应阻止读取旧记录。该历史解析器不提供未知版本回退，也不参与新构建准入。新发现、源码准备和 worker 准入仍使用 active-only Profile API，继续禁止 v1/v2；锁缺失、来源或身份不符仍停止路由；唯一例外是可从 GitHub API 核实的首次尝试 Source Resolver 失败、Source Lock 步骤及所有后续任务均跳过的记录，该记录未开始构建，不计入构建重试。
 
-Stable 跨任务兼容性准入以**准确的官方上游 Stable 版本/SHA + 完整矩阵验证**为约束；进入 Draft 后独立生成 Source Lock，锁定当前自定义提交、当前补丁集和签名策略。历史 dry-run 仅提供兼容性证据，不复用历史二进制。
+Stable 跨任务兼容性准入以**准确的官方上游 Stable 版本/SHA + 完整矩阵验证**为约束；进入 Draft 后独立生成 Source Lock，锁定当前自定义提交、当前补丁集和签名策略。历史兼容性任务仅提供兼容性证据，不复用历史二进制。
 
 ~~~text
 发现官方 Stable Release
@@ -64,7 +64,7 @@ Dry-run / Draft / Release
 
 重要规则：
 
-1. 历史 dry-run 的兼容性证据可跨自定义仓库提交复用，但必须匹配官方上游 SHA、完整矩阵及原任务证据；不得将原任务的资格记录或构建产物冒充当前 Draft 的产物验证结果。
+1. 历史兼容性证据可跨自定义仓库提交复用，但必须匹配官方上游 SHA、完整矩阵及原任务证据；不得将原任务的资格记录或构建产物冒充当前 Draft 的产物验证结果。
 2. 预检发现同版本/同 revision 的既有产物时，按门禁结果处理；不要手动覆盖或删除以绕过防重。
 3. Dry-run 不代表 Release 已创建或发布。
 4. Draft 和正式 Release 是不同操作；正式发布必须明确请求并通过完整聚合门禁。
