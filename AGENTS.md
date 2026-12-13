@@ -232,12 +232,12 @@ Workflow names and interfaces are live contracts. Read the YAML and the scripts 
 - `.github/workflows/prepare-source.yml`: prepares the locked patched source artifact for downstream builds.
 - `.github/workflows/build.yml` and `.github/workflows/build-platform.yml`: build orchestration and target-level platform execution.
 - `.github/workflows/build-stable-windows.yml`, `build-stable-platforms.yml`, and `build-stable-android.yml`: Stable target-build entry points.
-- `.github/workflows/publish-stable.yml`: manual main-only promotion of an exact verified Stable Draft and post-publication native proof verification; never rebuild, sign, upload or enable settings.
+- `.github/workflows/publish-stable.yml`: manual main-only promotion of a verified Stable or explicitly pinned Nightly Draft and post-publication native proof verification; never rebuild, sign, upload or enable settings.
 - `.github/workflows/tag.yml`: Stable resolve/preflight/build/aggregate/qualification and private Draft creation. Only `dry-run` and `draft` are supported; legacy `release` admission is rejected. Default is `dry-run`.
-- Nightly was explicitly restored and then requested to match Tag signing/Draft behavior by the user on 2026-10-25. `nightly.yml` reuses the Tag build cores; protected-main `draft` mode uses the same direct Environment-bound YubiKey signer and creates a validated prerelease Draft. `dry-run` stays build-only. Nightly public publication/promotion is disabled; it never enters GitHub native Release attestation. `nightly_contract.py` enforces these boundaries.
+- Nightly was explicitly restored and then requested to match Tag signing/Draft behavior by the user on 2026-10-25. `nightly.yml` reuses the Tag build cores; protected-main `draft` mode uses the same direct Environment-bound YubiKey signer and creates a validated prerelease Draft. `dry-run` stays build-only. The build workflow cannot publish. The separate owner-only publisher verifies GitHub native Release attestations. `nightly_contract.py` enforces these boundaries.
 - `.github/workflows/upstream-main-compatibility.yml` owns the shared upstream schedule, read-only change history, and parallel Draft dispatch. Keep signing on the protected downstream jobs. Stable requires matching protected-main Nightly proof for automatic admission. Missing proof triggers an unsigned exact-tag test. Public publication stays manual.
 - Nightly resolves the official default branch HEAD, pins its full SHA and deduplicates by build identity. Never wait for an upstream workflow or a reviewed recipe fingerprint on this path. Historical run IDs are dry-run only.
-- Keep Stable and Formal policy separate. Verify actual tools, patches, same-run provenance, package integrity and signing identity before refreshing a private Nightly Draft. Never publish Nightly.
+- Keep Stable and Formal policy separate. Verify actual tools, patches, same-run provenance, package integrity and signing identity before refreshing a private Nightly Draft. Never publish Nightly from build automation.
 - `build-reliability.yml` observes protected-main Tag/Nightly completion from trusted workflow code, records per-job scheduling/capacity evidence for 30 days, and retries one failed leaf build with explicit SDK-download/runner-capacity/shutdown evidence per completion, at most three run attempts. It uses the original job rerun API and preserves successful outputs/source locks. No source preparation, signing, publication, public-release-mode or generic compiler failure is directly retried. Normal dependent gates may resume with their existing protections. `BUILD_INFRA_AUTO_RETRY_ENABLED=false` disables recovery while retaining reports. No raw logs or artifact content are executed or persisted by the observer.
 - `scripts/validation/summary.py` owns presentation-only Markdown cards, escaping, folded evidence and idempotent sections; `summary_dashboard.py` reads same-run API/Artifacts without executing downloaded content. Compatibility cards must not promote absent/probe-only evidence to full build PASS. `build_reliability_contract` isolates mock scenarios from the real Summary and emits only actual unittest counts. CI completion is also observed by a separate read-only dashboard job, explicitly excluded from the unchanged protected Tag/Nightly recovery job. Existing gates, JSON, signing sparse checkout and authorization remain authoritative. See `docs/actions-summary.md`; run `summary_contract` alongside all existing domain contracts.
 - Android platform jobs run `scripts/platform/android_sdk.py` after prepared-source/profile verification and Flutter setup, before Rust/vcpkg/native compilation. SDK platform requirements combine the app/Flutter compile SDK and reviewed desktop_drop API 33, with up to three installs and 10/20-second backoff plus jar/metadata verification. Failure remains fatal. Diagnostic artifact names include run attempt to avoid partial-rerun collisions.
@@ -260,7 +260,7 @@ Never assume a file exists because an old guide mentions it. Nightly is owned by
 - **Nightly** follows completed official Nightly runs, prepares independent Standard/SOS sources, builds the supported Tag matrix, and aggregates exact-run artifact evidence. Use exactly one moving Git tag `nightly` (create it explicitly for the first Draft and update it in place for later builds), not daily immutable tags; refresh only the latest workflow-owned private Nightly Draft; never clean up published records. Never delete and recreate the moving tag when an update suffices. Do not publish a Draft to work around GitHub's `untagged-*` URL; unsuccessful gates must not begin tag/release mutation. Nightly `dry-run` is excluded from Lite historical accounting and incoming suppression on both main and development, without suppressing later production Drafts. It is not Stable qualification. Protected-main draft mode requires production-signed Android artifacts (both v2 and v3); the write-permission job revalidates the complete package set. Draft mode creates a prerelease Draft. Public prerelease mode is disabled, including direct script calls. Generic `channel.py resolve` remains CI/Stable-only; use `nightly.py` for verified-run resolution.
 - **Upstream default-branch compatibility** is a compatibility signal only. It does not automatically mean Stable publication.
 - Nightly Router must use the canonical `compatibility_test_only` Patch Profile decision before deduplicating or dispatching Draft builds. An unknown-version fallback or an exact non-Stable candidate is routed only to same-run, exact-SHA, read-only `compat-check.yml` (`channel: ci`); archived versions skip entirely. Direct Nightly resolve/dedup/aggregate must independently reject test-only Profiles, even for dry-run. A passing compatibility check does not promote Profile eligibility. The router records `COMPATIBILITY_TEST_ONLY` without consuming the Nightly build retry budget.
-- A router-triggered Nightly batch is not authorization for public publication. Public Nightly release is disabled; only private Draft preparation is supported. A successful build or qualification by itself is not publication authorization.
+- A router-triggered Nightly batch is not authorization for public publication. Only the owner can explicitly select a signed Nightly Draft for prerelease publication. A successful build or qualification by itself is not publication authorization.
 - Preserve duplicate suppression and safe retry behavior. Do not weaken freshness checks, SHA revalidation, run matching, or downstream provenance checks just because the upstream router already performed validation.
 
 `force_rebuild` is a current input of `ci.yml`; do not assume it exists in `tag.yml`. `promote_stable` is not a current workflow interface. Never document or add an input based on memory rather than the live YAML.
@@ -277,7 +277,7 @@ The shared Linux/macOS/Android and Wayland build-target jobs perform a **statele
 
 Stable source locks, reviewed Patchset content revisions (`patchsets/vN/patchset.json.revision`), and Nightly's exact successful official-run discovery and conservative active/unknown/failed-run deduplication remain authoritative. Keep both Standard/SOS patch hashes, Wayland policy selection, Android signing toggle, exact prepared-source validation and immutable build/release provenance. Ordinary routing requires no Coordinator journal write; GitHub Actions dispatch and release-draft reads use only their necessary permissions.
 
-Production YubiKey PIV signing remains gated by protected-main context, dedicated self-hosted runner, Environment and v2/v3 APK checks. Only the manually dispatched `publish-stable.yml` workflow may publish Stable; build automation creates drafts. Preserve no-overwrite, exact SHA256SUMS/asset digest checks and release App isolation. The retired Coordinator Git-ref namespaces are not production admission sources; their administrative retirement is independent of the signed Release and Tag lifecycle. Never change historical signed releases, tags, signing evidence or verified Patchset revision histories as part of coordinator cleanup. Use validated Patchset content revision for new `vX.Y.Z-custom.vP.R` tags; do not re-enable historical Content Identity v2 admission or cutover guards.
+Production YubiKey PIV signing remains gated by protected-main context, dedicated self-hosted runner, Environment and v2/v3 APK checks. Only the manually dispatched `publish-stable.yml` workflow may publish Stable or a pinned Nightly prerelease; build automation creates drafts. Preserve no-overwrite, exact SHA256SUMS/asset digest checks and release App isolation. The retired Coordinator Git-ref namespaces are not production admission sources; their administrative retirement is independent of the signed Release and Tag lifecycle. Never change historical signed releases, tags, signing evidence or verified Patchset revision histories as part of coordinator cleanup. Use validated Patchset content revision for new `vX.Y.Z-custom.vP.R` tags; do not re-enable historical Content Identity v2 admission or cutover guards.
 
 ## 7. CI classification and contracts
 
@@ -489,6 +489,28 @@ Stable and Nightly recovery shares BRF inventory, job identity, failure classifi
 
 ### Shared native execution
 Both CI and CD enter scripts/platform/run_platform.py for standard native builds. scripts/build/worker.py selects the same compiler command for each target. Keep the fixture reports in CI and signing, packaging authority and publication gates in CD. Shared worker-sdk and worker-pool actions select separate channel admission and cache namespaces. Pair scheduling projects the original target list onto runners without removing required evidence. Update the shared recipes and their contracts whenever platform setup changes.
+
+### Nightly patch source
+
+On main, live Nightly resolves development once in the source job. Propagate its
+patch_pin to every patch-consuming worker and recheck the SHA in discovery,
+source manifests and attested metadata. scripts/upstream/nightly_snapshot.py
+reads only v4 patch data, never development workflows, scripts or signing files.
+Keep the YubiKey job on its sparse main checkout. Stable, Stable probes,
+Formal and legacy pinned replays keep the coordinator checkout. The router
+samples development for deduplication. The dispatched resolver pins the
+actual build snapshot. Never use a branch name as a worker pin.
+
+For official versions newer than 1.5.5, the main Stable router stages an
+updated v4 candidate only after a successful compatibility proof for that
+exact upstream, main revision, patch hashes and target matrix. The router
+may request an unsigned dry-run against the pinned development SHA. A staged
+patch-promotion artifact contains candidate.patch and receipt.json. Apply
+only against its recorded main_base in a reviewed main PR. It carries no
+production or merge permission. Recheck the upstream tag and run the existing
+Stable proof path after integration. Keep metadata/promotions/ history. A
+diverging hotfix must be carried forward first. To roll back content create
+a new reviewed revision using the prior main_base, never rewrite old history.
 
 ### P46 · Dry-run compatibility for Stable Draft
 
