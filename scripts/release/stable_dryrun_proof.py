@@ -186,13 +186,66 @@ UNAVAILABLE = (ValueError, KeyError, TypeError, AttributeError, OSError, zipfile
 
 
 def is_dry_run(run):
-    return run['path'] == MANUAL or bool(re.search(
-        r' / dry-run / android-signing=(true|false)( / formal-v4-test-only)?$', run['display_title']))
+    return run.get('path') == MANUAL or bool(re.search(
+        r' / dry-run / android-signing=(true|false)( / formal-v4-test-only)?
 
 
 def is_nightly_draft(run):
     return run.get('path') == NIGHTLY and bool(re.search(
-        r' / draft / android-signing=(true|false)
+        r' / draft / android-signing=(true|false)$', run.get('display_title', '')))
+
+
+def is_eligible(run):
+    return is_dry_run(run) or is_nightly_draft(run)
+
+
+def validate_nightly_draft(run, manifest, sha, version):
+    from scripts.release import attestation
+    value = attestation.validate(manifest)
+    require(value['channel'] == 'nightly' and value['upstream_sha'] == sha
+            and value['upstream_version'] == version
+            and str(value['build_run']) == str(run['id'])
+            and value['custom_repository_sha'] == run['head_sha'],
+            'NIGHTLY_DRAFT_SOURCE_OR_RUN_MISMATCH')
+    required = {(t['platform'], t['arch'], t['variant'])
+                for t in planned_targets('stable', False)}
+    actual = {(a['os'], a['arch'], a['variant']) for a in value['assets']
+              if a['flavor'] == 'ordinary'}
+    require(required <= actual, 'INCOMPLETE_NIGHTLY_DRAFT_MATRIX')
+    require(value['android_signing_enabled'] ==
+            run['display_title'].endswith('android-signing=true'), 'NIGHTLY_DRAFT_MODE_MISMATCH')
+    attestation.require_production_signing(value, enforce_current=False)
+    return value
+
+
+def verify_nightly_draft(run, sha, version, now):
+    """Verify the attempt-bound small manifest handoff, never download packages."""
+    from scripts.release import attestation
+    require(run['head_branch'] == 'main', 'UNTRUSTED_NIGHTLY_DRAFT_BRANCH')
+    name = f"release-attestation-nightly-{run['id']}-attempt-{run['run_attempt']}"
+    rows = api(f"repos/{REPO}/actions/runs/{run['id']}/artifacts?name={name}&per_page=100")['artifacts']
+    art = evidence.artifact_identity(rows, run, name, now)
+    blob = evidence.gh(f"repos/{REPO}/actions/artifacts/{art['id']}/zip")
+    require(len(blob) == art['size_in_bytes'] and
+            'sha256:'+hashlib.sha256(blob).hexdigest() == art['digest'], 'ARCHIVE_DIGEST_MISMATCH')
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        require(sorted(archive.namelist()) == sorted([attestation.MANIFEST, attestation.BUNDLE])
+                and all(0 < info.file_size <= evidence.LIMIT for info in archive.infolist()),
+                'INVALID_NIGHTLY_DRAFT_PROOF_ARCHIVE')
+        raw = archive.read(attestation.MANIFEST)
+        bundle = archive.read(attestation.BUNDLE)
+    value = validate_nightly_draft(run, attestation.loads(raw), sha, version)
+    with tempfile.TemporaryDirectory(prefix='nightly-compatibility-') as tmp:
+        from pathlib import Path
+        manifest = Path(tmp) / attestation.MANIFEST
+        proof = Path(tmp) / attestation.BUNDLE
+        manifest.write_bytes(raw)
+        proof.write_bytes(bundle)
+        attestation.verify_signature(manifest, proof, value)
+
+
+
+def native_identity(run, sha, attempt):
     from scripts.ci.dryrun_entry import make_plan
     from scripts.ci.dryrun_evidence import configured_identity
     ref = 'refs/heads/'+run['head_branch']
@@ -223,7 +276,7 @@ def validate_native(run, receipt, sha, version):
 
 def verify(run, sha, version, revision):
     rid = run['id']
-    require(run['path'] in (PATH, NIGHTLY, MANUAL) and is_eligible(run)
+    require(run['path'] in (PATH, NIGHTLY, MANUAL) and is_dry_run(run)
             and run['event'] == 'workflow_dispatch' and run['head_branch']
             and all(run[k]['full_name'] == REPO for k in ('head_repository', 'repository'))
             and type(rid) is int and rid > 0 and type(run['run_attempt']) is int and run['run_attempt'] > 0
@@ -237,9 +290,7 @@ def verify(run, sha, version, revision):
         return read(rows, run, key, filename, now)
 
     suffix = f"{rid}-attempt-{run['run_attempt']}"
-    if is_nightly_draft(run):
-        verify_nightly_draft(run, sha, version, now)
-    elif run['path'] == MANUAL or run['display_title'].endswith(' / formal-v4-test-only'):
+    if run['path'] == MANUAL or run['display_title'].endswith(' / formal-v4-test-only'):
         receipt = json.loads(load('drf-ci-evidence-'+suffix, 'drf-ci-evidence.json'))
         validate_native(run, receipt, sha, version)
     else:
@@ -253,7 +304,7 @@ def verify(run, sha, version, revision):
     latest = api(prefix)
     require(all(latest[k] == run[k] for k in ('id','head_sha','run_attempt','status','conclusion')),
             'RUN_CHANGED_DURING_VERIFICATION')
-    print(f"Compatibility verified: {rid} attempt {run['run_attempt']}. Rebuild and production gates required.")
+    print(f"Dry-run verified: {rid} attempt {run['run_attempt']}. Rebuild and production gates required.")
 
 
 def find(data):
@@ -265,15 +316,20 @@ def find(data):
             continue
         for run in rows:
             try:
-                if run['path'] != path or not is_eligible(run):
+                if run['path'] != path or not is_dry_run(run):
                     continue
                 verify(run, data['upstream_sha'], data['version'], os.environ['GITHUB_SHA'])
             except UNAVAILABLE as error:
-                print('Skipping compatibility run', run.get('id'), type(error).__name__)
+                print('Skipping dry-run', run.get('id'), type(error).__name__)
                 continue
             return f"{run['id']}:{run['run_attempt']}:{data['upstream_sha']}"
     return None
 , run.get('display_title', '')))
+
+
+def is_nightly_draft(run):
+    return run.get('path') == NIGHTLY and bool(re.search(
+        r' / draft / android-signing=(true|false)$', run.get('display_title', '')))
 
 
 def is_eligible(run):
