@@ -41,7 +41,8 @@ def context(env, event):
     require(valid_sha(env.get('GITHUB_SHA')) and positive(env.get('GITHUB_RUN_ID'))
             and positive(env.get('GITHUB_RUN_ATTEMPT')), 'missing run identity')
     inputs = event.get('inputs') if isinstance(event, dict) else None
-    require(isinstance(inputs, dict) and set(inputs) <= INPUTS | {'nightly_proof'} and inputs.get('nightly_proof','') == ''
+    require(isinstance(inputs, dict) and set(inputs) <= INPUTS | {'compatibility_proof','nightly_proof'}
+            and not (inputs.get('compatibility_proof') or inputs.get('nightly_proof'))
             and inputs.get('upstream_ref') == TAG and inputs.get('release_mode') == 'dry-run'
             and inputs.get('formal_source_sha', '') == ''
             and (inputs.get('force_retry', False) is False or inputs.get('force_retry') == 'false'),
