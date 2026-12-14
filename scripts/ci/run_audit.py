@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from scripts.ci.brf_recovery import CI, worker_names
+from scripts.ci.worker_labels import CI, worker_names
 from scripts.ci.planner import enabled_targets
 from scripts.ci.workflow import canonical_matrix
 from scripts.ci.worker_timing import timing

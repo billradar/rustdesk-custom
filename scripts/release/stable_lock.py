@@ -29,9 +29,9 @@ def plan(data, patchset):
         raise ValueError('Invalid Stable discovery for identity lock')
     from scripts.build import stable_dryrun_admission as admission
     marker = None
-    from scripts.release.compat_proof import dispatch_proof
+    from scripts.release.compat_proof import dispatch_proof, recorded_proof
     proof = dispatch_proof(sha)
-    if proof != data.get('nightly_proof',''):
+    if proof != recorded_proof(data):
         raise ValueError('Stable lock proof mismatch')
     if sha == admission.SOURCE and not proof:
         marker = admission.lock_marker(sha)
@@ -59,7 +59,7 @@ def plan(data, patchset):
                 wayland_included=included, wayland_policy_sha256=policy,
                 android_signing_enabled=signing, build_identity=identity)
     if proof:
-        lock['nightly_proof'] = proof
+        lock['proof'] = proof
     if marker is not None:
         lock['dry_run_admission'] = marker
     return lock

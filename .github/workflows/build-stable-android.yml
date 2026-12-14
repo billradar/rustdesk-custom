@@ -5,6 +5,7 @@ env:
 'on':
   workflow_call:
     inputs:
+      patch_pin: {type: string, default: ''}
       upstream_ref: {type: string, required: true}
       upstream_sha: {type: string, required: true}
       channel: {type: string, required: true}
@@ -29,6 +30,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - id: plan
       env:
         CHANNEL: ${{ inputs.channel }}
@@ -59,6 +70,7 @@ jobs:
       upstream_sha: ${{ inputs.upstream_sha }}
       upstream_version: ${{ inputs.upstream_version }}
       patchset: ${{ inputs.patchset }}
+      patch_pin: ${{ inputs.patch_pin }}
       channel: ${{ inputs.channel }}
       source_artifact: ${{ matrix.variant == 'standard' && inputs.standard_artifact || inputs.sos_artifact }}
     secrets:

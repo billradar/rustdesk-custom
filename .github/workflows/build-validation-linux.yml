@@ -75,6 +75,16 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Require fresh release or DRF run
+        if: >-
+          github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+          (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+        shell: bash
+        run: |
+          echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+          exit 1
       - name: Require complete shared source pair for reusable invocation
         if: inputs.reuse_prepared
         env:

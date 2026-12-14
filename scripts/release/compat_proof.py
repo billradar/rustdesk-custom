@@ -1,4 +1,4 @@
-"""Use GitHub's successful, same-revision Nightly job as the proof index."""
+"""Resolve verified upstream compatibility by immutable run selector."""
 import hashlib
 import json
 import os
@@ -71,6 +71,15 @@ def emit():
 
 
 
+def recorded_proof(record):
+    """Read the canonical field or the immutable legacy lock/manifest field."""
+    token = record.get('proof', '')
+    legacy = record.get('nightly_proof', '')
+    if token and legacy and token != legacy:
+        raise ValueError('Conflicting compatibility proof fields')
+    return token or legacy
+
+
 def dispatch_proof(sha=None):
     """Read the immutable selector checked in tag.yml resolve before any worker.
     No worker can choose a different ref or inherit this from a PR or dry-run.
@@ -81,7 +90,7 @@ def dispatch_proof(sha=None):
             or e.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or not e.get('GITHUB_EVENT_PATH')):
         return ''
     inputs = json.loads(Path(e['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))['inputs']
-    token = inputs.get('nightly_proof','')
+    token = recorded_proof(inputs)
     if not token:
         return ''
     if (not re.fullmatch('[1-9][0-9]*:[1-9][0-9]*:[a-f0-9]{40}',token)
@@ -109,18 +118,29 @@ def verify_record(token,sha,version,revision):
         raise ValueError('Invalid proof token')
     run_id, attempt, source = token.split(':')
     run = api(f'repos/{REPO}/actions/runs/{run_id}')
-    if (sha != source or run.get('id') != int(run_id)
-            or run.get('run_attempt') != int(attempt)
-            or not proven(run, revision, identity(sha,version,revision))):
+    if sha != source or run.get('id') != int(run_id) or run.get('run_attempt') != int(attempt):
+        raise ValueError('Stable compatibility proof mismatch')
+    # Proof kind is determined by the trusted Actions path and mode, not the field name.
+    from scripts.release import stable_dryrun_proof as stable
+    if run.get('path') in (stable.PATH, stable.MANUAL) or (
+            run.get('path') == PATH and stable.is_eligible(run)):
+        try:
+            stable.verify(run, sha, version, revision)
+            return
+        except stable.UNAVAILABLE:
+            if run.get('path') != PATH:
+                raise
+            # Preserve the existing independently verified Nightly job proof.
+    if not proven(run, revision, identity(sha,version,revision)):
         raise ValueError('Stable compatibility proof mismatch')
 
 
-def find_or_probe(data):
+def find_or_probe(data, *, candidate=None):
     from scripts.release.router_retry_policy import decide
     import subprocess
     sha, revision = data['upstream_sha'], os.environ['GITHUB_SHA']
     digest = identity(sha, data['version'], revision)
-    label = 'Stable probe ' + sha
+    label = 'Stable probe ' + sha + (' candidate '+candidate if candidate else '')
     probes = []
     for run in history(revision):
         if proven(run, revision, digest):
@@ -149,7 +169,7 @@ def find_or_probe(data):
     if state == 'RETRY':
         subprocess.run(['gh','workflow','run','nightly.yml','--repo',REPO,'--ref','main',
                         '-f','release_mode=dry-run','-f','stable_probe='+data['upstream_tag'],
-                        '-f','expected_sha='+sha],check=True)
+                        '-f','expected_sha='+sha, *(['-f','candidate_pin='+candidate] if candidate else [])],check=True)
     print('Stable compatibility probe:',state,sha)
     return None
 

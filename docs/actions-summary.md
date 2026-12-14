@@ -27,9 +27,9 @@ Rust Compile 指已有的真实配置 Rust probe，不代表完整客户端编�
 
 CI 快照等待 CIF Required Gate 完成，门禁不依赖快照。CI 和发布观察器按构建任务显示 GitHub 结果、执行轮次和耗时。配对构建只显示一个任务，任务状态不能替代产物验收。
 
-CI 原运行最后的 Dashboard Job 提供运行中快照。这个新增的纯展示 Job 是 advisory，失败仍可在日志中查看，但不改变已有构建和资格门禁；原有检查 Job 不使用该豁免。Workflow 完成后的最终 Dashboard 由 `build-reliability.yml` 的只读 `ci-dashboard` Job 展示；它从 main 检出代码，只有 contents/actions read，无恢复或签名权限。该 Job 不进入原有 Tag/Nightly 恢复路径。观察 Workflow 必须先存在于 main，新增后不会主动扫描历史运行。
+CI 原运行最后的 Dashboard Job 提供运行中快照。这个新增的纯展示 Job 是 advisory，失败仍可在日志中查看，但不改变已有构建和资格门禁；原有检查 Job 不使用该豁免。Workflow 完成后的最终 Dashboard 由 `build-reliability.yml` 的只读 `ci-dashboard` Job 展示；它从 main 检出代码，只有 contents/actions/checks read，无重跑或签名权限。该 Job 与 Tag/Nightly 及独立 DRF 共用诊断代码。观察 Workflow 必须先存在于 main，新增后不会主动扫描历史运行。
 
-Stable/Nightly 的实际恢复任务继续使用原来的受保护来源与权限。其原始 `report.json` 保持保留，补充的 dashboard evidence 单独保存。现有兼容性 JSON、MD、log 与诊断 Artifact 均保留。专用硬件签名 smoke Workflow 的授权、稀疏检出和签名执行边界不变。
+Stable/Nightly 和独立 DRF 的完成观察均使用受保护来源及只读权限。其原始 `report.json` 保持保留，补充的 dashboard evidence 单独保存。现有兼容性 JSON、MD、log 与诊断 Artifact 均保留。专用硬件签名 smoke Workflow 的授权、稀疏检出和签名执行边界不变。
 
 ## 安全与兼容性
 
@@ -53,7 +53,7 @@ python3 scripts/validation/repository_contract.py
 
 历史查询最多读取一页 100 条记录，从相同仓库、工作流、分支和事件中选取最多二十次更早且首轮成功的运行。每个候选最多额外查询一页 100 个任务。排除跳过项后，仅保留任务名称集合相同且清单完整的样本。时间从创建算到最后更新，包含等待。只有本次也是首轮成功且基线非零时才显示相对中位数的变化。构建范围、发布模式和输入可能不同，不能据此直接推算加速比例。至少三个可比样本且耗时比中位数同时增加至少 25% 和 5 分钟时，面板显示提示，不改变门禁。无样本或历史查询失败时省略趋势表。
 
-同一次运行内按任务全名对照较早失败和最新结果。恢复比例包含手动和自动重跑，不能作为 BRF 独立成功率。矩阵按任务标签分列，只有明确标注双变体的任务进入 Paired 列。签名、验收与草稿状态仅代表对应任务的 GitHub 结果。
+同一次运行内按任务全名对照较早失败和最新结果。历史恢复比例只表示曾经发生的 Attempt 变化，不是当前 BRF 的恢复能力。矩阵按任务标签分列，只有明确标注双变体的任务进入 Paired 列。签名、验收与草稿状态仅代表对应任务的 GitHub 结果。
 
 ## 发布优先与依赖复用
 
@@ -71,7 +71,7 @@ Stable 和 Nightly 草稿及 Stable 正式发布在整个运行期间持有同�
 
 ## 重跑与产物对比
 
-只读观察器在第二轮起，从仓库最近 300 个 Artifact 中查找前一轮在 main 上生成的 BRF 报告。仅在运行、提交、轮次、已接受的请求和唯一任务对全部匹配时展示后续结果。目标恢复与整轮成功分别显示。报告过期、手工重跑或信息不全时不推断发起人。此关联不能排除同一时刻的人工请求。
+已退役旧 BRF 请求与下一 Attempt 的关联逻辑。面板仍可展示历史任务耗时和实际结果，不将历史成功产物或重跑记录视为可复用证据。
 
 耗时策略集中在 scripts/validation/summary.py。对照查询约 30 秒后停止发起新请求。至少 10 个匹配样本时显示 P90，时间提示仅出现在 Summary 中。
 

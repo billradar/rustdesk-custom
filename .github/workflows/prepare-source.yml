@@ -4,6 +4,7 @@ env:
 'on':
   workflow_call:
     inputs:
+      patch_pin: {type: string, default: ''}
       formal_validation:
         type: boolean
         default: false
@@ -62,6 +63,21 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
+    - name: Load pinned Nightly patch data
+      if: inputs.channel == 'nightly' && inputs.patch_pin != ''
+      env:
+        PATCH_PIN: ${{ inputs.patch_pin }}
+      run: python3 -m scripts.upstream.nightly_snapshot
     - name: Install reviewed workflow parser
       run: python3 -m pip install -r requirements.txt
     - name: Validate isolated formal source preparation

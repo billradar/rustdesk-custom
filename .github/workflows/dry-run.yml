@@ -35,6 +35,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Require fresh release or DRF run
+        if: >-
+          github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+          (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+        shell: bash
+        run: |
+          echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+          exit 1
       - run: python3 -m pip install -r requirements.txt
       - id: plan
         env:
@@ -81,6 +91,16 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Require fresh release or DRF run
+        if: >-
+          github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+          (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+        shell: bash
+        run: |
+          echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+          exit 1
       - run: python3 -m pip install -r requirements.txt
       - name: Fetch and check exact official dedicated Bridge recipe
         id: profile
@@ -166,6 +186,16 @@ jobs:
       EXPECTED_RUNNER: ${{ matrix.runner }}
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
     steps:
+      - name: Require fresh release or DRF run
+        if: >-
+          github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+          (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+        shell: bash
+        run: |
+          echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+          exit 1
       - name: Require a successful dedicated Mac ARM64 Bridge
         if: matrix.platform == 'macos' && matrix.arch == 'aarch64' && needs.macos-arm64-bridge.result != 'success'
         env:
@@ -501,6 +531,16 @@ jobs:
       BUILD_CONFIGURATION: 'TEST ONLY'
       UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
     steps:
+      - name: Require fresh release or DRF run
+        if: >-
+          github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+          (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+        shell: bash
+        run: |
+          echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+          exit 1
       - name: Reject incomplete target execution
         env:
           COMPAT: ${{ needs.compatibility.result }}
@@ -580,6 +620,16 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Require fresh release or DRF run
+        if: >-
+          github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+          (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+        shell: bash
+        run: |
+          echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+          exit 1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
@@ -798,6 +848,16 @@ jobs:
       BUILD_CONFIGURATION: 'TEST ONLY'
       UPSTREAM_EXPECTED_SHA: ${{ fromJSON(inputs.cif_plan).native_source.sha }}
     steps:
+      - name: Require fresh release or DRF run
+        if: >-
+          github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+          (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+        shell: bash
+        run: |
+          echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+          exit 1
       - name: Require planned native workers
         env:
           WORKERS: ${{ needs.windows-arm64-fixture.result }}
@@ -832,6 +892,16 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Require fresh release or DRF run
+        if: >-
+          github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+          (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+          contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+        shell: bash
+        run: |
+          echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+          exit 1
       - run: python3 -m pip install -r requirements.txt
       - id: gate
         env:

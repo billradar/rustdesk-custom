@@ -104,23 +104,6 @@ class GraphContract(unittest.TestCase):
         self.assertEqual(matrix.count('success'), 1)
         self.assertIn('Release stages', summary.insights(run, [dict(name='07 · Stable draft', conclusion='skipped')], None, [], 'a/b'))
 
-    def test_p90_and_brf(self):
-        from scripts.validation.retry_outcomes import correlate
+    def test_p90(self):
         data = [dict(id=i, seconds=i) for i in range(1, 21)]
         self.assertIn('P90 18 s', summary.insights({}, [], None, data, 'a/b'))
-        run = dict(id=42, head_sha='a'*40, run_attempt=2, path='.github/workflows/tag.yml', conclusion='failure')
-        jobs = [dict(id=5, name='worker', run_attempt=1, conclusion='failure'),
-                dict(id=6, name='worker', run_attempt=2, conclusion='success')]
-        report = dict(run_id=42, attempt=1, custom_sha='a'*40, schema='build-reliability-v1',
-                      retry_job_id=5, recovery='REQUESTED', jobs=[dict(id=5, reason='RUNNER_CAPACITY')])
-        rows = dict(correlate(run, jobs, report))
-        self.assertEqual(rows['Target outcome'], 'success')
-        self.assertEqual(rows['Workflow outcome'], 'failure')
-        for override in (dict(run_id=41), dict(attempt=2), dict(custom_sha='b'*40),
-                         dict(recovery='REQUEST_UNCONFIRMED'), dict(retry_job_id=6)):
-            self.assertIsNone(correlate(run, jobs, dict(report, **override)))
-        self.assertIsNone(correlate(run, jobs + jobs, report))
-        run['path'] = '.github/workflows/dry-run-manual.yml'
-        report.update(schema='brf-ci-recovery-v1', candidate_job_id=5, result='REQUEST_ACCEPTED',
-                      failed_targets=[dict(job_id=5, reason='RUNNER_CAPACITY')])
-        self.assertEqual(dict(correlate(run, jobs, report))['Next job'], 6)

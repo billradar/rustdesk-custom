@@ -61,7 +61,7 @@ python3 scripts/validation/repository_contract.py
 ### Stable
 
 1. 打开 **Stable Release Pipeline**（`.github/workflows/tag.yml`）。
-2. 自动构建请使用 **Upstream · Main / Nightly / Stable**。Tag 的 nightly_proof 由协调器生成，手工验证仍可使用 dry-run。
+2. 自动构建请使用 **Upstream · Main / Nightly / Stable**。Tag 的 proof 自动获取，用户无需填写。Stable Dry-run、Nightly Dry-run、Nightly Draft 的同源完整矩阵证据均可准入；历史 nightly_proof 字段仅兼容旧记录。
 3. Stable 不提供独立 Wayland 包。1.5.5 的 DRM 与 DRM Wake 随普通 Linux 目标构建。
 4. 初次验证使用 `dry-run`。确认来源 SHA、patchset、revision、必需平台和聚合资格均匹配后，选择 `draft` 创建 GitHub Draft Release；构建流没有 `release` 模式。
 5. 正式发布由你手动触发独立的 `publish-stable.yml`，填写准确 Draft ID、Tag 和 manifest SHA256；它会重新校验准确身份和远端资产。若已有完整、身份完全匹配的 Draft，流程会复核后发布该 Draft；不匹配或不完整时会停止，不能通过删 Release、改身份字段或手动覆盖资产来绕过。
@@ -107,9 +107,8 @@ Main 每小时第 41 分钟检查上游，另在 UTC 07:17 和 19:17 补查。�
 ### 构建稳定性与单目标恢复
 
 - Android 在原生编译前安装应用/Flutter 的 compile SDK 和 `desktop_drop` 所需 API 33。平台目录必须有匹配的 API 元数据和可校验的 `android.jar`；显式声明的 build-tools 也会准备。每次安装超时为 5 分钟，最多 3 次，间隔 10/20 秒。每次下载使用独立临时目录，校验成功后才放入 SDK；只清理精确定位的无效组件，不删除整个 SDK 或缓存；失败仍阻止构建。
-- `Build reliability and targeted recovery` 在 main 的 Stable/Nightly 运行结束后生成 `build-reliability-*` Actions artifact，保留 30 天。记录各 Job 的创建、启动、完成时间、runner 标签、执行/排队时间和失败分类。未获得 runner 的任务不伪造 0 秒排队，单独记录未分配时长。成功 Job 的 API 时间用于估算排队，不是云平台资源监控。
-- 仅有明确 SDK 安装下载异常、runner 关闭或容量不足证据的失败构建目标可自动恢复；普通编译错误、未知故障、来源准备/校验任务、签名和发布任务不直接重试。public `release` 模式及整个运行被取消时不自动恢复。已上传有效产物的失败目标也交由人工处理，避免重传冲突。
-- 每次结束最多请求重跑一个受影响的叶子 Job，以及 GitHub 定义的依赖任务；整个运行最多 3 个 attempt（初次 + 2 次恢复）。成功的其他目标、固定源码和来源锁沿用原运行；依赖的签名、聚合和 Draft 仍执行原有保护和校验。多个目标同时故障或次数耗尽时，查看报告并人工决定后续操作。
-- 仓库变量 `BUILD_INFRA_AUTO_RETRY_ENABLED=false` 可关闭自动恢复，继续保留报告。新增 workflow 需合并到 main 后才生效，不会主动重跑历史运行。本次改动不自动派发生产构建、签名或发布。
+- `Build reliability observation` 在同仓库 CI、main 的 Stable/Nightly 及独立 DRF 运行结束后生成只读诊断和耗时报告，保留 30 天。记录创建、启动、完成时间、runner 标签、排队及执行时间、失败分类与首个失败步骤。不伪造未获得 runner 的排队时间。
+- 不再请求重跑失败 Job，不检查历史二进制是否存在，不再使用旧定向重试开关。Stable/Nightly 的完整新 Run 重试仍由原 Router 负责；独立 DRF 失败需手工新建 Run。普通编译错误、签名或发布错误仍需审查。
+- SDK、Cargo 等同一次构建内部的有界依赖下载重试保持不变，不属于历史构建产物复用。BRF 报告和独立 Proof 保留，ACF 独立清理临时二进制；两者无先后依赖。
 
 手动 Stable 发布的权限、精确输入及失败后处理见 [独立发布工作流](manual-stable-publication.md)。

@@ -57,6 +57,9 @@ def validate(value):
                         ('common_patch_hash', 64), ('sos_patch_hash', 64)]:
         if not re.fullmatch('[0-9a-f]{'+str(length)+'}', str(value.get(key, ''))):
             raise ValueError('Invalid release manifest identity: ' + key)
+    if 'patch_source_sha' in value and (value['channel'] != 'nightly'
+            or not re.fullmatch('[0-9a-f]{40}', str(value['patch_source_sha']))):
+        raise ValueError('Invalid Nightly patch source')
     if not valid_version(value.get('upstream_version'), value['channel']):
         raise ValueError('Invalid release manifest version')
     if not re.fullmatch(r'v[1-9][0-9]*', str(value.get('patchset', ''))):
@@ -176,6 +179,8 @@ def write(directory, channel, entries, info, report):
                  qualification='PASS', runtime_ui='NOT TESTED', real_remote_session='NOT TESTED',
                  assets=sorted(entries, key=lambda x: x['name']))
     from scripts.upstream.patchset_version import current
+    if channel == 'nightly' and os.environ.get('NIGHTLY_PATCH_SHA'):
+        value['patch_source_sha'] = os.environ['NIGHTLY_PATCH_SHA']
     value.update(repository_id=os.environ.get('GITHUB_REPOSITORY_ID',REPOSITORY_ID),repository_owner_id=os.environ.get('GITHUB_REPOSITORY_OWNER_ID',OWNER_ID),version_semantics='patchset-content-v1',patchset_version=info.get('patch_revision') if channel=='stable' else f'{info["patchset"]}.{current(info["patchset"])["revision"]}',
                  upstream_repository='rustdesk/rustdesk',upstream_tag=(info.get('upstream_tag') or info['upstream_version']) if channel=='stable' else None,
                  wayland_included=bool(report.get('wayland')),wayland_policy_sha256=report.get('wayland',{}).get('policy_sha256',''),
@@ -194,7 +199,7 @@ def write(directory, channel, entries, info, report):
         from scripts.release.compat_proof import dispatch_proof
         token = dispatch_proof(value['upstream_sha'])
         if token:
-            value['nightly_proof'] = token
+            value['proof'] = token
     value['build_identity']=build_identity(value)
     validate(value)
     directory = Path(directory)
@@ -321,6 +326,8 @@ def read_remote(tag, assets, expected_identity=None, repo=REPOSITORY, channel="s
         value = loads((root / MANIFEST).read_bytes())
         require_production_signing(value,enforce_current=enforce_current_signing)
         expected_tag='nightly' if channel=='nightly' else 'v'+value['upstream_version']+'-custom.'+value.get('patch_revision', '')
+        if channel == 'nightly' and tag == 'nightly-'+str(value['build_run']):
+            expected_tag = tag
         if value['channel'] != channel or tag != expected_tag:
             raise ValueError('Release manifest tag/channel mismatch')
         for key, expected_value in (expected_identity or {}).items():

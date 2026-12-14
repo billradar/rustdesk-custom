@@ -47,7 +47,7 @@ def inputs(patchset):
 
 def notes(patchset, *, nightly=False):
     data = current(patchset)
-    return render_notes(data,nightly=nightly)
+    return render_notes(data,nightly=nightly,source_ref=os.environ.get('NIGHTLY_PATCH_SHA') if nightly else None)
 
 
 def render_notes(data, *, nightly=False, repository=None, source_ref=None):

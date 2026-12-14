@@ -1,0 +1,49 @@
+{
+  "schema": "acf-policy-v1",
+  "workflows": {
+    ".github/workflows/tag.yml": "Stable Release Pipeline",
+    ".github/workflows/nightly.yml": "Nightly Build Pipeline",
+    ".github/workflows/dry-run-manual.yml": "Unified Dry-run (native CI only)"
+  },
+  "delete_patterns": [
+    "rustdesk-(?:stable|nightly)-[A-Za-z0-9.+_-]+-[0-9a-f]{40}-(?:standard|sos)-(?:windows|linux|macos|android)-(?:x86_64|aarch64|armv7)",
+    "android-build-input-(?:stable|nightly)-[A-Za-z0-9.+_-]+-[0-9a-f]{40}-standard-android-(?:x86_64|aarch64|armv7)",
+    "rustdesk-wayland-[A-Za-z0-9.+_-]+-[0-9a-f]{40}-(?:standard|sos)-(?:x86_64|aarch64)",
+    "prepared-(?:standard|sos)-[0-9a-f]{40}-[0-9a-f]{64}",
+    "windows-helper-{run}(?:-[0-9a-f]{40})?",
+    "(?:windows|macos)-arm64(?:-ci|-formal)?-bridge-{run}",
+    "test-bridge-{run}(?:-[0-9a-f]{40})?"
+  ],
+  "keep_prefixes": [
+    "stable-build-lock-",
+    "nightly-discovery-",
+    "drf-",
+    "release-attestation-",
+    "target-plan-",
+    "diagnostic-",
+    "release-preflight-",
+    "platform-aggregate-report-",
+    "nightly-qualification-report-",
+    "channel-validation-report-",
+    "wayland-qualification-",
+    "v4-",
+    "supplemental-windows-arm64-",
+    "cif-",
+    "patchset-selection-",
+    "preflight-",
+    "flutter-",
+    "generation-compatibility-",
+    "source-sbom-",
+    "acf-cleanup-receipt-",
+    "build-reliability-",
+    "brf-cif-recovery-",
+    "brf-drf-recovery-",
+    "ci-dashboard-",
+    "acf-history-plan-",
+    "acf-history-cleanup-receipts-"
+  ],
+  "legacy_mixed_patterns": [
+    "(?:platform-aggregate|nightly-qualification)-{run}-attempt-[1-9][0-9]*",
+    "channel-validation(?:-arm64)?-{run}"
+  ]
+}

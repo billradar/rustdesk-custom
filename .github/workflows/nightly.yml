@@ -1,10 +1,14 @@
 name: Nightly Build Pipeline
-run-name: Nightly ${{ inputs.stable_probe && format('Stable probe {0}', inputs.expected_sha) || inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
+run-name: Nightly ${{ inputs.stable_probe && format('Stable probe {0}{1}', inputs.expected_sha, inputs.candidate_pin && format(' candidate {0}', inputs.candidate_pin) || '') || inputs.display_label || format('latest / {0}', github.sha) }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
 env:
   PYTHONPATH: .
 'on':
   workflow_dispatch:
     inputs:
+      candidate_pin:
+        type: string
+        default: ''
+        description: Router-only development snapshot for a Stable compatibility dry-run
       stable_probe:
         type: string
         default: ''
@@ -58,6 +62,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - run: python3 -m pip install -r requirements.txt
     - id: plan
       run: python3 -m scripts.ci.dryrun_entry --output .work/drf-entry-plan.json
@@ -85,6 +99,7 @@ jobs:
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')
     runs-on: ubuntu-22.04
     outputs:
+      patch_pin: ${{ steps.snapshot.outputs.sha }}
       proof_digest: ${{ steps.proof.outputs.digest }}
       dedup_skip: ${{ steps.resolve.outputs.dedup_state == 'RETIRED_PROFILE' && 'true' || steps.dedup.outputs.skip }}
       upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
@@ -99,6 +114,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - name: Require release App configuration before expensive builds
       if: inputs.release_mode != 'dry-run'
       env:
@@ -116,6 +141,15 @@ jobs:
         fi
     - name: Nightly source, matrix and signing isolation contracts
       run: python3 -m scripts.release.nightly_contract
+    - name: Restrict promotion probes to router dry-runs
+      if: inputs.candidate_pin != '' && (github.actor != 'github-actions[bot]' || inputs.stable_probe == '' || inputs.release_mode != 'dry-run' || inputs.main_route_plan != '' || inputs.official_run_id != '')
+      run: exit 1
+    - name: Load pinned Nightly patch data
+      id: snapshot
+      if: github.ref == 'refs/heads/main' && inputs.main_route_plan == '' && (inputs.stable_probe == '' || inputs.candidate_pin != '') && inputs.official_run_id == ''
+      env:
+        PATCH_PIN: ${{ inputs.candidate_pin || 'resolve' }}
+      run: python3 -m scripts.upstream.nightly_snapshot
     - id: resolve
       env:
         STABLE_PROBE: ${{ inputs.stable_probe }}
@@ -177,6 +211,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/release-execution.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       channel: nightly
       release_mode: ${{ inputs.release_mode }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
@@ -192,6 +227,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/prepare-source.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       build_wayland: ${{ needs.resolve.outputs.separate_wayland == 'true' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
@@ -219,6 +255,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-windows.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly
@@ -235,6 +272,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-platforms.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       nightly_unified: ${{ needs.resolve.outputs.separate_wayland == 'false' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
@@ -252,6 +290,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-android.yml
     with:
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly
@@ -299,6 +338,16 @@ jobs:
           .github/actions/android-yubikey-sign/action.yml
         sparse-checkout-cone-mode: false
         fetch-depth: 1
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - name: Validate public YubiKey identity metadata
       shell: bash
       run: |
@@ -377,6 +426,21 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
+    - name: Load pinned Nightly patch data
+      if: needs.resolve.outputs.patch_pin != ''
+      env:
+        PATCH_PIN: ${{ needs.resolve.outputs.patch_pin }}
+      run: python3 -m scripts.upstream.nightly_snapshot
     - run: python3 -m pip install -r requirements.txt
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
@@ -457,8 +521,11 @@ jobs:
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
       with:
-        name: nightly-qualification-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-        path: .work/qualification-aggregate
+        name: nightly-qualification-report-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: |
+          .work/qualification-aggregate/nightly.json
+          .work/qualification-aggregate/SHA256SUMS
+          .work/qualification-aggregate/aggregate.json
         if-no-files-found: error
         retention-days: 30
   draft:
@@ -494,6 +561,21 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
+    - name: Load pinned Nightly patch data
+      if: needs.resolve.outputs.patch_pin != ''
+      env:
+        PATCH_PIN: ${{ needs.resolve.outputs.patch_pin }}
+      run: python3 -m scripts.upstream.nightly_snapshot
     - run: python3 -m pip install -r requirements.txt
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
@@ -546,6 +628,16 @@ jobs:
     permissions: {}
     runs-on: ubuntu-22.04
     steps:
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - name: Record successful matrix
       env:
         DIGEST: ${{ needs.resolve.outputs.proof_digest }}

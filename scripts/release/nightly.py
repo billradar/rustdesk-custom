@@ -657,6 +657,10 @@ def build_generation(data):
 
 
 def save(data):
+    if os.environ.get('NIGHTLY_PATCH_SHA'):
+        if data['patchset'] != 'v4':
+            raise ValueError('Unmapped development patchset')
+        data['patch_source_sha'] = os.environ['NIGHTLY_PATCH_SHA']
     Path('.work').mkdir(exist_ok=True)
     generation = build_generation(data) if data.get('source_kind') in ('upstream-head','stable-probe') else wayland_generation(data['upstream_sha'])
     data['wayland_generation'] = generation
@@ -725,6 +729,8 @@ def aggregate(root, discovery):
     required = dict(channel='nightly', upstream_sha=os.environ['UPSTREAM_EXPECTED_SHA'],
                     upstream_version=os.environ['UPSTREAM_VERSION'], patchset=os.environ['PATCHSET'],
                     upstream_repository=OFFICIAL)
+    if data.get('patch_source_sha') != os.environ.get('NIGHTLY_PATCH_SHA'):
+        raise ValueError('Nightly patch snapshot mismatch')
     if any(data.get(k) != v for k, v in required.items()):
         raise ValueError('Nightly discovery identity mismatch')
     mode = os.environ.get('RELEASE_MODE', 'dry-run')

@@ -62,6 +62,12 @@ head_arm=false
 if [[ "${BUILD_CHANNEL:-}" != ci && "${WINDOWS_ARCH:-}" == aarch64 ]]; then
     head_arm=$(python3 -c 'from scripts.build.nightly_head import active; print(str(active()).lower())')
 fi
+# Resolve once: every production ARM64 route that enforces pubspec.lock
+# must use the same locked native build (including proof-admitted Stable).
+locked_arm=false
+if [[ "${BUILD_CHANNEL:-stable}" != ci && "${WINDOWS_ARCH:-x86_64}" == aarch64 && ( "$head_arm" == true || ( "${BUILD_CHANNEL:-stable}" == nightly && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ) || ( "${BUILD_CHANNEL:-stable}" == stable && "${UPSTREAM_EXPECTED_SHA:-}" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ) ) ]]; then
+    locked_arm=true
+fi
 # The corresponding official build.py owns Rust/Cargo and Flutter compilation.
 if [[ "${WINDOWS_ARCH:-x86_64}" == aarch64 ]]; then
     if [[ "${BUILD_CHANNEL:-stable}" == ci ]]; then
@@ -70,7 +76,7 @@ if [[ "${WINDOWS_ARCH:-x86_64}" == aarch64 ]]; then
         python3 -m scripts.build.windows_arm64_fixture verify "$workspace"
     else
         python3 -m scripts.build.windows_arm64 transform "$workspace" --bridge "${RUSTDESK_ARM64_BRIDGE_DIR:?Dedicated ARM64 bridge required}"
-        if [[ "$head_arm" == true || ( "${BUILD_CHANNEL:-stable}" == nightly && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ) || ( "${BUILD_CHANNEL:-stable}" == stable && "${UPSTREAM_EXPECTED_SHA:-}" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ) ]]; then
+        if [[ "$locked_arm" == true ]]; then
             (cd "$workspace/flutter" && flutter pub get --enforce-lockfile)
             python3 -m scripts.build.windows_arm64 verify "$workspace"
         fi
@@ -83,14 +89,11 @@ if [[ "${BUILD_CHANNEL:-stable}" == ci && "${WINDOWS_ARCH:-x86_64}" == aarch64 ]
     # Return to the repository root for isolated fixture context checks.
     popd >/dev/null
     python3 -m scripts.build.windows_arm64_fixture build "$workspace"
-elif [[ "$head_arm" != true && "${WINDOWS_ARCH:-x86_64}" == aarch64 && ( ( "${BUILD_CHANNEL:-stable}" == nightly && "${UPSTREAM_EXPECTED_SHA:-}" == 7c980dfa24fedfc700df196adfe2d6db1912a7d8 ) || ( "${BUILD_CHANNEL:-stable}" == stable && "${UPSTREAM_EXPECTED_SHA:-}" == c8fcee54fa301850cbe22190e0c2dc38ba4f67bf ) ) ]]; then
+elif [[ "$locked_arm" == true ]]; then
     popd >/dev/null
     python3 -m scripts.build.windows_arm64 build-locked "$workspace"
 else
     python3 build.py "${flags[@]}"
     popd >/dev/null
-fi
-if [[ "$head_arm" == true ]]; then
-    python3 -m scripts.build.windows_arm64 verify "$workspace"
 fi
 python3 "$root/scripts/release/package.py" package "$workspace" "$variant" "$ref" "$root/artifacts" "$root"

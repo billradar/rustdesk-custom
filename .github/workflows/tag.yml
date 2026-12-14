@@ -1,14 +1,14 @@
 name: Stable Release Pipeline
-run-name: Stable ${{ inputs.upstream_ref || 'latest' }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}
+run-name: Stable ${{ inputs.upstream_ref || 'latest' }} / ${{ inputs.release_mode }} / android-signing=${{ vars.ANDROID_PRODUCTION_SIGNING_ENABLED || 'false' }}${{ inputs.formal_source_sha != '' && ' / formal-v4-test-only' || '' }}${{ inputs.release_mode == 'draft' && inputs.proof == '' && inputs.formal_source_sha == '' && ' / admission-only' || '' }}
 env:
   PYTHONPATH: .
 'on':
   workflow_dispatch:
     inputs:
-      nightly_proof:
+      proof:
         type: string
         default: ''
-        description: Verified Nightly run, attempt and official SHA from the coordinator
+        description: Optional verified run, attempt and official SHA; blank discovers compatibility automatically
       formal_source_sha:
         type: string
         default: ''
@@ -36,6 +36,33 @@ concurrency:
   queue: max
   cancel-in-progress: false
 jobs:
+  manual-admission:
+    name: 01 · Automatic Draft admission (no build)
+    if: github.ref == 'refs/heads/main' && inputs.formal_source_sha == '' && inputs.release_mode == 'draft' && inputs.proof == ''
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
+    - run: python3 -m pip install -r requirements.txt
+    - name: Discover trusted compatibility evidence and dispatch exact-tag Draft
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FORCE_RETRY: ${{ inputs.force_retry && 'true' || 'false' }}
+      run: python3 -m scripts.release.stable_router manual-admission
   formal-gate:
     name: 01 · DRF policy (CI only)
     if: inputs.formal_source_sha != ''
@@ -48,6 +75,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - run: python3 -m pip install -r requirements.txt
     - id: plan
       run: python3 -m scripts.ci.dryrun_entry --output .work/drf-entry-plan.json
@@ -69,7 +106,7 @@ jobs:
       group: ${{ inputs.release_mode == 'dry-run' && vars.RELEASE_PRIORITY != 'off' && 'rustdesk-production-v1' || format('admit-tag-{0}', github.run_id) }}
       queue: max
     name: 01 · Source
-    if: inputs.formal_source_sha == ''
+    if: inputs.formal_source_sha == '' && (github.ref != 'refs/heads/main' || inputs.release_mode != 'draft' || inputs.proof != '')
     runs-on: ubuntu-22.04
     outputs:
       upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
@@ -88,6 +125,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - name: Validate Stable branch and mode boundary
       env:
         RELEASE_MODE: ${{ inputs.release_mode }}
@@ -104,7 +151,7 @@ jobs:
         RELEASE_APP_KEY_PRESENT: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
       run: python3 scripts/release/app_credentials.py
     - name: Install proof matrix parser
-      if: inputs.nightly_proof != ''
+      if: inputs.proof != ''
       run: python3 -m pip install -r requirements.txt
     - id: resolve
       env:
@@ -198,6 +245,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
         name: ${{ needs.resolve.outputs.lock_artifact }}
@@ -341,6 +398,16 @@ jobs:
           .github/actions/android-yubikey-sign/action.yml
         sparse-checkout-cone-mode: false
         fetch-depth: 1
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - name: Validate public YubiKey identity metadata
       shell: bash
       run: |
@@ -432,6 +499,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
         name: ${{ needs.resolve.outputs.lock_artifact }}
@@ -502,8 +579,10 @@ jobs:
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
       with:
-        name: platform-aggregate-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-        path: .work/qualification-aggregate/
+        name: platform-aggregate-report-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: |
+          .work/qualification-aggregate/aggregate.json
+          .work/qualification-aggregate/SHA256SUMS
         if-no-files-found: warn
   draft:
     name: 07 · Stable draft
@@ -538,6 +617,16 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
         persist-credentials: false
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
     - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
       with:
         name: ${{ needs.aggregate.outputs.lock_artifact }}

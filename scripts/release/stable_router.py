@@ -79,6 +79,38 @@ def _historical_patchset(version):
     return selected
 
 
+def failed_before_lock(row):
+    """Ignore only proven first-attempt Source resolver failures, never builds."""
+    rid = row.get('id')
+    if (type(rid) is not int or rid < 1 or row.get('run_attempt') != 1
+            or row.get('path') != '.github/workflows/tag.yml'
+            or row.get('head_branch') != 'main' or row.get('event') != 'workflow_dispatch'
+            or row.get('status') != 'completed' or row.get('conclusion') != 'failure'
+            or not re.fullmatch(r'[0-9a-f]{40}', str(row.get('head_sha', '')))
+            or not all((row.get(k) or {}).get('full_name') == REPOSITORY
+                       for k in ('repository','head_repository'))):
+        return False
+    jobs = api(f'repos/{REPOSITORY}/actions/runs/{rid}/attempts/1/jobs?per_page=100')
+    rows = jobs['jobs']
+    if (not rows or jobs.get('total_count') != len(rows) or len(rows) >= 100
+            or any(j.get('run_id') != rid or j.get('run_attempt') != 1
+                   or j.get('head_sha') != row['head_sha'] or j.get('status') != 'completed'
+                   for j in rows)):
+        return False
+    sources = [j for j in rows if j['name'] == '01 · Source']
+    if (len(sources) != 1 or sources[0]['conclusion'] != 'failure'
+            or any(j['conclusion'] != 'skipped' for j in rows if j is not sources[0])):
+        return False
+    steps = sources[0]['steps']
+    resolver = [s for s in steps if s['name'].startswith(
+        'Run python3 scripts/release/channel.py resolve --channel ')]
+    locks = [s for s in steps if s['name'] == 'Automatically freeze Stable build identity']
+    return (len(resolver) == len(locks) == 1
+            and resolver[0]['conclusion'] == 'failure'
+            and locks[0]['conclusion'] == 'skipped'
+            and resolver[0]['number'] < locks[0]['number'])
+
+
 def recorded_identity(row):
     """Recover automatically computed identity from the run's latest lock attempt."""
     run_id = str(row.get('id', ''))
@@ -94,6 +126,9 @@ def recorded_identity(row):
             if match:
                 candidates.append((int(match.group(1)), path))
         if result.returncode != 0 or not candidates:
+            if not candidates and failed_before_lock(row):
+                print('Ignoring verified pre-lock Source failure:', run_id)
+                return None
             raise ValueError('Stable build lock unavailable; manual review required')
         data = json.loads(max(candidates)[1].read_text())
     from scripts.release.stable_lock import SCHEMA
@@ -106,8 +141,10 @@ def recorded_identity(row):
     for key, size in (('upstream_sha', 40), ('common_patch_hash', 64), ('sos_patch_hash', 64)):
         if not re.fullmatch('[0-9a-f]{' + str(size) + '}', str(data.get(key, ''))):
             raise ValueError('Invalid historical Stable source identity')
-    if 'nightly_proof' in data:
-        if not re.fullmatch(r'[1-9][0-9]*:[1-9][0-9]*:'+data['upstream_sha'],str(data['nightly_proof'])):
+    from scripts.release.compat_proof import recorded_proof
+    token = recorded_proof(data)
+    if token:
+        if not re.fullmatch(r'[1-9][0-9]*:[1-9][0-9]*:'+data['upstream_sha'],str(token)):
             raise ValueError('Invalid historical proof identity')
         selected = patchset_for_version(data['version'],'nightly',source_sha=data['upstream_sha'])
     else:
@@ -154,6 +191,9 @@ def workflow_runs(tag, identity, signing_enabled=False, prior_run_number=None):
                 raise ValueError('Historical Stable run number unavailable') from error
             if number >= prior_run_number:
                 continue
+        # Admission-only dispatches never create locks or build artifacts.
+        if row.get('display_title', '').endswith(' / admission-only'):
+            continue
         parts = row.get('display_title', '').split(' / ')
         if len(parts) >= 4 and parts[2] in ('wayland=true', 'wayland=false'):
             del parts[2]  # Historical titles included the Wayland switch.
@@ -181,7 +221,7 @@ def dispatch(tag, force_retry=False, proof=None):
         '--ref', 'main',
         '-f', f'upstream_ref={tag}',
         '-f', 'release_mode=draft',
-        *(['-f','nightly_proof='+proof] if proof else []),
+        *(['-f','proof='+proof] if proof else []),
         '-f', f'force_retry={str(force_retry).lower()}',
     ], check=True)
 
@@ -235,6 +275,29 @@ def dedup():
             output.write('skip=' + str(skip).lower() + '\n')
     print('Stable Lite admission: ' + state + (' / skip' if skip else ' / continue'))
 
+def manual_admission():
+    """Resolve and freeze a proof for a manual Draft without caller-supplied proof."""
+    verify_context()
+    if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
+            or os.environ.get('GITHUB_WORKFLOW_REF') !=
+            f'{REPOSITORY}/.github/workflows/tag.yml@refs/heads/main'):
+        raise ValueError('Manual Stable admission requires protected main Tag dispatch')
+    inputs = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8-sig'))['inputs']
+    from scripts.release.compat_proof import recorded_proof
+    if (inputs.get('release_mode') != 'draft' or recorded_proof(inputs)
+            or inputs.get('formal_source_sha')):
+        raise ValueError('Manual admission requires ordinary Draft without proof')
+    data = choose_stable(inputs.get('upstream_ref', ''))
+    from scripts.release.stable_dryrun_proof import find
+    proof = find(data)
+    if not proof:
+        # This entry is read-only until evidence exists. The scheduled router
+        # owns compatibility probing and retries; never launch an extra build here.
+        raise ValueError('No successful verified same-upstream compatibility run found; waiting for evidence')
+    print('Automatic Stable admission:', data['upstream_tag'], proof)
+    dispatch(data['upstream_tag'], force_retry=requested_force_retry(), proof=proof)
+
+
 def route():
     verify_context()
     force_retry = requested_force_retry()
@@ -253,13 +316,17 @@ def route():
         raise ValueError('Stable retry requires manual review (cancelled, unknown, or exhausted)')
     if data.get('official_release_id'):
         from scripts.release.compat_proof import find_or_probe
-        proof = find_or_probe(data)
+        from scripts.release.stable_dryrun_proof import find
+        proof = find(data)
+        origin = 'Compatibility' if proof else 'Nightly'
+        if not proof:
+            proof = find_or_probe(data)
         if os.environ.get('GITHUB_STEP_SUMMARY'):
             with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
                 print('### Stable ' + data['upstream_tag'], file=out)
                 print('Source `' + data['upstream_sha'] + '`',file=out)
                 if proof:
-                    print(f" · [Nightly proof](https://github.com/{REPOSITORY}/actions/runs/{proof.split(':')[0]})",file=out)
+                    print(f" · [{origin} proof](https://github.com/{REPOSITORY}/actions/runs/{proof.split(':')[0]})",file=out)
                 else:
                     print(' · Waiting for a successful compatibility build.',file=out)
         if proof:
@@ -278,7 +345,9 @@ def route():
 if __name__ == '__main__':
     if sys.argv[1:] == ['dedup']:
         dedup()
+    elif sys.argv[1:] == ['manual-admission']:
+        manual_admission()
     elif not sys.argv[1:]:
         route()
     else:
-        raise SystemExit('Usage: stable_router.py [dedup]')
+        raise SystemExit('Usage: stable_router.py [dedup|manual-admission]')

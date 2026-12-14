@@ -112,17 +112,20 @@ class SummaryContract(unittest.TestCase):
         self.assertEqual(ui.analysis_status('info • lint hint',0),'PASS')
         self.assertEqual(ui.analysis_status('error • undefined name',1),'FAIL')
 
-    def test_recovery_card_uses_real_decision_and_remaining_faults(self):
-        report=dict(attempt=2,recovery='REQUESTED',retry_job_id=7,jobs=[dict(id=7,name='bad|job',reason='RUNNER_SHUTDOWN',retry_eligible=True),dict(id=8,name='compile',reason='BUILD_OR_UNKNOWN',retry_eligible=False)])
+    def test_recovery_card_is_observation_only(self):
+        report=dict(attempt=2,recovery='MANUAL_REVIEW',jobs=[
+            dict(id=7,name='bad|job',reason='RUNNER_SHUTDOWN',infrastructure_failure=True),
+            dict(id=8,name='compile',reason='BUILD_OR_UNKNOWN',infrastructure_failure=False)])
         output=ui.recovery_card(report,3)
-        for expected in ('REQUESTED','RUNNER&#95;SHUTDOWN','bad&#124;job','| Current attempt | 2 |','| Maximum run attempts | 3 |','| Human intervention | YES |'):
+        for expected in ('RUNNER&#95;SHUTDOWN','bad&#124;job','| Current attempt | 2 |',
+                         '| Job replay | DISABLED |','Fresh Run only','| Human intervention | YES |'):
             self.assertIn(expected,output)
-        self.assertIn('MANUAL REVIEW',output)
+        self.assertNotIn('Selected job', output)
 
     def test_missing_recovery_limit_is_not_invented(self):
         output=ui.dashboard({'id':123},recovery={'recovery':'NOT_NEEDED'})
-        self.assertIn('| Maximum run attempts | — |',output)
-        self.assertIn('| Maximum additional retries | — |',output)
+        self.assertNotIn('Maximum run attempts',output)
+        self.assertNotIn('Maximum additional retries',output)
 
     def test_detailed_files_and_json_only_appear_inside_fold(self):
         report={'variants':{'standard':{'Build System':'WARNING','Changed build files':['build.py','Cargo.toml']}}}
@@ -258,14 +261,14 @@ class SummaryContract(unittest.TestCase):
 
     def test_read_only_observer_has_no_recovery_or_signing_privileges(self):
         workflow=yaml.safe_load((ROOT/'.github/workflows/build-reliability.yml').read_text())
-        self.assertEqual(workflow['jobs']['ci-dashboard']['permissions'],{'contents':'read','actions':'read'})
+        self.assertEqual(workflow['jobs']['ci-dashboard']['permissions'],{'contents':'read','actions':'read','checks':'read'})
         self.assertEqual(workflow['jobs']['ci-dashboard']['steps'][0]['with']['ref'],'main')
-        self.assertEqual(workflow['jobs']['observe']['permissions'],{'contents':'read','actions':'write','checks':'read'})
+        self.assertEqual(workflow['jobs']['observe']['permissions'],{'contents':'read','actions':'read','checks':'read'})
         self.assertIn("workflow_run.name != 'CI - Patch and Build compatibility'",workflow['jobs']['observe']['if'])
 
     def test_observer_entrypoint_imports_summaries_without_pythonpath(self):
         workflow=yaml.safe_load((ROOT/'.github/workflows/build-reliability.yml').read_text())
-        command=shlex.split(next(s['run'] for s in workflow['jobs']['observe']['steps'] if s.get('name')=='Record scheduling and recover one infrastructure target'))
+        command=shlex.split(next(s['run'] for s in workflow['jobs']['observe']['steps'] if s.get('name')=='Record scheduling and classify failures (read only)'))
         self.assertEqual(command,['python3','-m','scripts.validation.build_reliability'])
         workspace=Path(self.temp.name)/'workspace with spaces'
         scripts=workspace/'scripts/validation'
@@ -308,7 +311,7 @@ with patch('subprocess.run',side_effect=fake_gh):
         self.assertTrue((workspace/'.work/build-reliability/dashboard-evidence.json').is_file())
         output=self.path.read_text()
         self.assertIn('Run overview',output)
-        self.assertIn('Automatic recovery',output)
+        self.assertIn('BRF reliability observation',output)
         self.assertEqual(output.count('rustdesk-summary:dashboard:begin'),1)
 
     def test_only_new_presentation_job_is_advisory(self):
