@@ -97,13 +97,29 @@ def artifact_identity(row, run):
     return row['id'], row['name'], row['size_in_bytes'], row.get('digest')
 
 
-def classify(name, rid, cfg):
+def classify(name, rid, cfg, run=None):
     # Retention wins even if a new rule would overlap a proof prefix.
     if any(name.startswith(prefix) for prefix in cfg['keep_prefixes']):
         return 'KEEP_METADATA'
     for pattern in cfg['legacy_mixed_patterns']:
         if re.fullmatch(pattern.replace('{run}', str(rid)), name):
-            return 'HOLD_LEGACY_MIXED'
+            # Old aggregate names can also describe a report-only upload.
+            # Use the known producer/mode, never guess from archive size.
+            if run is None:
+                return 'HOLD_UNKNOWN'
+            path = run['path'].split('@')[0]
+            if name.startswith('channel-validation-'):
+                if path == '.github/workflows/nightly.yml':
+                    return 'KEEP_METADATA'
+                if path == '.github/workflows/tag.yml':
+                    return 'DELETE_TRANSIENT'
+            if run.get('conclusion') == 'success':
+                if name.startswith('platform-aggregate-') and path == '.github/workflows/tag.yml':
+                    return 'DELETE_TRANSIENT'
+                if (name.startswith('nightly-qualification-') and path == '.github/workflows/nightly.yml'
+                        and ' / draft / ' in run.get('display_title', '')):
+                    return 'DELETE_TRANSIENT'
+            return 'HOLD_UNKNOWN'
     for pattern in cfg['delete_patterns']:
         if re.fullmatch(pattern.replace('{run}', str(rid)), name):
             return 'DELETE_TRANSIENT'
@@ -143,7 +159,7 @@ def clean(rid, incoming, output, *, delete=False, get=None, remove=None):
         # Validate the entire inventory before the first mutation.
         for a in rows:
             identity = artifact_identity(a, run)
-            decision = classify(a['name'], rid, cfg)
+            decision = classify(a['name'], rid, cfg, run)
             item = dict(id=a['id'], name=a['name'], size=a['size_in_bytes'],
                         decision=decision, result='RETAINED')
             report['artifacts'].append(item)
@@ -219,7 +235,7 @@ def main():
     for row in report['artifacts']:
         if row['decision'].startswith('HOLD_'):
             # Do not print attacker-controlled names as workflow commands.
-            print('Retained unclassified or legacy mixed artifact ID:', row['id'])
+            print('Retained unclassified or ambiguous artifact ID:', row['id'])
 
 
 if __name__ == '__main__':
