@@ -183,6 +183,7 @@ jobs:
       PLATFORM_ARCH: ${{ matrix.arch }}
       VARIANT: ${{ matrix.variant }}
       BFP_DESKTOP_PAIR: ${{ matrix.paired }}
+      BFP_PARALLELISM: ${{ vars.CIF_BFP_PARALLELISM != 'off' && 'balanced' || 'off' }}
       EXPECTED_RUNNER: ${{ matrix.runner }}
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
     steps:
