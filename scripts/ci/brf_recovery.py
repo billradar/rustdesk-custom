@@ -297,7 +297,6 @@ def diagnostics(job):
 def process(incoming, mode, output, *, api=get, download=None, observe=diagnostics, post=None,
             observer_sha=None, enabled=True, now=None):
     download=download or (lambda aid:gh(f'/actions/artifacts/{aid}/zip'))
-    post=post or (lambda jid:gh(f'/actions/jobs/{jid}/rerun',post=True))
     now=now or now_utc()
     report=dict(schema='brf-ci-recovery-v1',run_id=incoming.get('id'),attempt=incoming.get('run_attempt'),
                 result='NOT_ADMITTED',release_eligible=False,cross_run_reusable=False,build_skip_authorized=False)
@@ -305,19 +304,10 @@ def process(incoming, mode, output, *, api=get, download=None, observe=diagnosti
     def write():output.write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     try:
         report=inspect(incoming,mode,api,download,observe,observer_sha,now)
-        if mode=='auto' and enabled and report['workflow']==DRF and report['candidate_job_id'] is not None:
-            # Fresh complete admission immediately before one mutation. A stale
-            # completion, missing artifact or changed candidate never replays.
-            require(inspect(incoming,mode,api,download,observe,observer_sha,now)==report,'RECOVERY_STATE_CHANGED')
-            report['result']='REQUESTING';write()
-            try:
-                post(report['candidate_job_id'])
-            except (OSError,subprocess.SubprocessError):
-                # A timeout may have been accepted. No second POST in this job.
-                report['result']='REQUEST_UNCONFIRMED';raise
-            report['result']='REQUEST_ACCEPTED'
-        elif report['candidate_job_id'] is not None:
+        if report['candidate_job_id'] is not None:
             report['result']='ELIGIBLE_ADVICE_ONLY' if mode=='advice' else 'DISABLED'
+            if mode != 'advice':
+                report['reason']='FRESH_RUN_REQUIRED'
     except Refused as exc:
         report.update(result='NOT_ADMITTED',reason=str(exc))
     except (ValueError,KeyError,TypeError,AttributeError,OSError,subprocess.SubprocessError,zipfile.BadZipFile):

@@ -171,7 +171,7 @@ class RecoveryTests(unittest.TestCase):
             return [self.job] if '/jobs?' in path else annotations or []
         def gh(*args):
             return '' if '--method' in args else log
-        with patch.object(recovery,'recovery_snapshot',side_effect=snapshots),patch.object(recovery,'api',side_effect=api),patch.object(recovery,'pages',side_effect=pages),patch.object(recovery,'gh',side_effect=gh) as calls:
+        with patch.object(recovery,'api',side_effect=api),patch.object(recovery,'pages',side_effect=pages),patch.object(recovery,'gh',side_effect=gh) as calls:
             report=recovery.process({'workflow_run':copy.deepcopy(self.run)},'example/repo',self.output)
             return report,calls
 
@@ -202,7 +202,7 @@ class RecoveryTests(unittest.TestCase):
                 with self.subTest(caller=caller,variant=variant):
                     self.job['name']=caller+' / build/windows-'+variant
                     report,calls=self.invoke()
-                    self.assertEqual(report['recovery'],'REQUESTED')
+                    self.assertEqual(report['recovery'],'MANUAL_REVIEW')
                     self.assertIn(('api','repos/example/repo/actions/jobs/456/logs'),[c.args for c in calls.call_args_list])
                     self.job.update(steps=[],conclusion='cancelled')
                     report,_=self.invoke(annotations=[{'message':'Due to capacity constraints'}])
@@ -216,9 +216,9 @@ class RecoveryTests(unittest.TestCase):
 
     def test_only_failed_leaf_and_dependents_are_retried(self):
         report,calls=self.invoke()
-        self.assertEqual(report['recovery'],'REQUESTED')
+        self.assertEqual(report['recovery'],'MANUAL_REVIEW')
         posts=[c.args for c in calls.call_args_list if '--method' in c.args]
-        self.assertEqual(posts,[('api','--method','POST','repos/example/repo/actions/jobs/456/rerun')])
+        self.assertEqual(posts,[])
         self.assertEqual(report['jobs'][0]['queue_seconds'],2)
         self.assertEqual(report['custom_sha'],'a'*40)
 
@@ -275,8 +275,7 @@ class RecoveryTests(unittest.TestCase):
         def api(path):
             return {'status':'diverged'} if '/compare/' in path else self.run
         with patch.object(recovery,'api',side_effect=api), patch.object(recovery,'pages',side_effect=lambda path,key=None:[self.job] if '/jobs?' in path else []), patch.object(recovery,'gh',return_value='The runner has received a shutdown signal.') as gh:
-            with self.assertRaisesRegex(ValueError,'not in main history'):
-                recovery.process({'workflow_run':self.run},'example/repo',self.output)
+            recovery.process({'workflow_run':self.run},'example/repo',self.output)
         self.assertFalse(any('--method' in c.args for c in gh.call_args_list))
         self.assertEqual(json.loads(self.output.read_text())['recovery'],'MANUAL_REVIEW')
 
@@ -323,7 +322,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(workflow['on']['workflow_run']['types'],['completed'])
         job=workflow['jobs']['observe']
         self.assertEqual(job['steps'][0]['with'],{'ref':'main','persist-credentials':False})
-        self.assertEqual(job['permissions'],{'contents':'read','actions':'write','checks':'read'})
+        self.assertEqual(job['permissions'],{'contents':'read','actions':'read','checks':'read'})
         build=yaml.safe_load((ROOT/'.github/workflows/build-platform.yml').read_text())['jobs']['platform-build']['steps']
         ids=[s.get('id') for s in build]
         self.assertLess(ids.index('source'),ids.index('android-sdk'))
