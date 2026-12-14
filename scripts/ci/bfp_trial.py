@@ -13,7 +13,11 @@ REPO = "billradar/rustdesk-custom"
 WORKFLOW = "bfp-compiler-pilot.yml"
 KIND = "bfp-compiler-pilot"
 PURPOSE = "compiler-measurement-only"
-TARGETS = {"macos-x86_64"}
+HOSTS = {"macos-x86_64": ("macOS", "X64"), "macos-aarch64": ("macOS", "ARM64"),
+         "windows-x86_64": ("Windows", "X64"), "windows-aarch64": ("Windows", "ARM64"),
+         "android-x86_64": ("Linux", "X64"), "android-aarch64": ("Linux", "X64"),
+         "android-armv7": ("Linux", "X64")}
+TARGETS = set(HOSTS)
 PROFILES = {"off", "balanced", "thin-lto", "codegen-16"}
 FLAGS = {
     "thin-lto": {"CARGO_PROFILE_RELEASE_LTO": "thin"},
@@ -39,7 +43,8 @@ def context(env, event):
             and bool(re.fullmatch(r"[1-9][0-9]*", env.get("GITHUB_RUN_ID", "")))
             and isinstance(inputs, dict) and set(inputs) == {"source_sha", "target", "profile"}
             and inputs["source_sha"] == read(POLICY)["native_source"]["sha"]
-            and inputs["target"] in TARGETS and inputs["profile"] in PROFILES)
+            and inputs["target"] in TARGETS and inputs["profile"] in PROFILES
+            and (inputs["target"] == "macos-x86_64" or inputs["profile"] in ("off", "balanced")))
 
 
 def make_plan(env, event):
@@ -69,9 +74,9 @@ def worker(env, event):
     require(env.get("BUILD_CHANNEL") == "ci" and env.get("BUILD_CONFIGURATION") == "TEST ONLY"
             and env.get("FORMAL_VALIDATION") == "true" and env.get("PATCHSET") == "v4"
             and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
-            and env.get("RUNNER_OS") == "macOS" and env.get("RUNNER_ARCH") == "X64"
-            and env.get("PLATFORM") + "-" + env.get("PLATFORM_ARCH") == i["target"]
-            and env.get("VARIANT") in ("standard", "sos")
+            and (env.get("RUNNER_OS"), env.get("RUNNER_ARCH")) == HOSTS[i["target"]]
+            and "-".join((env.get("PLATFORM", ""), env.get("PLATFORM_ARCH", ""))) == i["target"]
+            and env.get("VARIANT") in (("standard",) if i["target"].startswith("android-") else ("standard", "sos"))
             and env.get("UPSTREAM_EXPECTED_SHA") == i["source_sha"]
             and env.get("BFP_TRIAL") == i["profile"]
             and env.get("BFP_DESKTOP_PAIR") != "true"
@@ -91,6 +96,7 @@ def configure(env, event=None):
     require(not any(k in env for k in KEYS), "preexisting concurrency override")
     env["BFP_PARALLELISM"] = "off" if i["profile"] == "off" else "balanced"
     env["BFP_TIMINGS"] = "on"
+    env["BFP_TRIAL_ACTIVE"] = "true"
     env.update(FLAGS.get(i["profile"], {}))
     print("BFP trial requested: " + i["profile"], flush=True)
 
