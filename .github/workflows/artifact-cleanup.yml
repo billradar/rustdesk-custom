@@ -1,0 +1,51 @@
+name: ACF completed build artifact cleanup
+run-name: ACF cleanup of run ${{ github.event.workflow_run.id || inputs.run_id }}
+'on':
+  workflow_run:
+    workflows: [Stable Release Pipeline, Nightly Build Pipeline, Unified Dry-run (native CI only)]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        type: string
+        required: true
+        description: Completed Stable, Nightly or DRF run ID
+      delete:
+        type: boolean
+        default: false
+        description: Delete transient artifacts (false previews only)
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: acf-cleanup-${{ github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    name: Verify completed run and remove transient artifacts
+    if: >-
+      github.repository == 'billradar/rustdesk-custom' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Verify and clean completed Actions run
+      run: python3 -m scripts.ci.artifact_cleanup --output .work/acf/receipt.json
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: acf-cleanup-receipt-${{ github.event.workflow_run.id || inputs.run_id }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/acf/receipt.json
+        if-no-files-found: warn
+        retention-days: 30
