@@ -184,6 +184,7 @@ jobs:
       VARIANT: ${{ matrix.variant }}
       BFP_DESKTOP_PAIR: ${{ matrix.paired }}
       BFP_PARALLELISM: ${{ vars.CIF_BFP_PARALLELISM != 'off' && 'balanced' || 'off' }}
+      BFP_TIMINGS: ${{ vars.CIF_BFP_TIMINGS != 'off' && 'on' || 'off' }}
       EXPECTED_RUNNER: ${{ matrix.runner }}
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
     steps:
