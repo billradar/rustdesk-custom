@@ -96,7 +96,8 @@ class PoolTests(unittest.TestCase):
             self.assertTrue(item['uses'].startswith('actions/cache/save@'))
             self.assertTrue(item['continue-on-error'])
             self.assertIn('success()', item['if'])
-        for name in ('dry-run.yml','build-validation-linux.yml','build-platform.yml','build-stable-windows.yml'):
+        for name in ('dry-run.yml','build-validation-linux.yml','build-platform.yml',
+                     'build-stable-windows.yml','build-wayland-target.yml'):
             w = yaml.safe_load((ROOT/'.github/workflows'/name).read_text())
             for job in w['jobs'].values():
                 steps = job.get('steps', [])
