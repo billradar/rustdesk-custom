@@ -73,7 +73,7 @@ class PoolTests(unittest.TestCase):
                 self.assertEqual(plan['uses'],'./.github/actions/worker-pool')
                 steps=yaml.safe_load((ROOT/'.github/actions/worker-pool/action.yml').read_text())['runs']['steps']
                 self.assertIn("env.PLATFORM == 'android'",steps[-1]['if'])
-                caches=[s for s in steps if s.get('uses','').startswith('actions/cache@')]
+                caches=[s for s in steps if s.get('uses','').startswith('actions/cache/restore@')]
                 expected={'${{ steps.bfp-pool.outputs.cargo_path }}','${{ steps.bfp-pool.outputs.vcpkg_path }}'}
                 expected.add('${{ steps.bfp-pool.outputs.gradle_path }}')
                 self.assertEqual(len(caches),len(expected))
@@ -81,3 +81,27 @@ class PoolTests(unittest.TestCase):
                 self.assertEqual({s['with']['path'] for s in caches},expected)
         for f in ('build-platform.yml','build-stable-windows.yml','build-stable-android.yml','tag.yml','nightly.yml'):
             self.assertNotIn('scripts.ci.bfp_pool',(ROOT/'.github/workflows'/f).read_text())
+
+    def test_explicit_cache_save_lifecycle(self):
+        actions = ROOT/'.github/actions'
+        restore = yaml.safe_load((actions/'worker-pool/action.yml').read_text())
+        save = yaml.safe_load((actions/'worker-pool-save/action.yml').read_text())
+        release = yaml.safe_load((actions/'cd-dependencies/action.yml').read_text())
+        for kind, step in (('cargo','crates'), ('vcpkg','native'), ('gradle','gradle')):
+            key = kind + '_save_key'
+            self.assertIn("outcome == 'success'", restore['outputs'][key]['value'])
+            self.assertIn("outputs.cache-hit != 'true'", restore['outputs'][key]['value'])
+            self.assertIn(key, release['outputs'])
+            item = next(s for s in save['runs']['steps'] if s['with']['key'] == '${{ inputs.' + key + ' }}')
+            self.assertTrue(item['uses'].startswith('actions/cache/save@'))
+            self.assertTrue(item['continue-on-error'])
+            self.assertIn('success()', item['if'])
+        for name in ('dry-run.yml','build-validation-linux.yml','build-platform.yml','build-stable-windows.yml'):
+            w = yaml.safe_load((ROOT/'.github/workflows'/name).read_text())
+            for job in w['jobs'].values():
+                steps = job.get('steps', [])
+                for i, step in enumerate(steps):
+                    if step.get('uses') in ('./.github/actions/worker-pool','./.github/actions/cd-dependencies'):
+                        after = [s for s in steps[i+1:] if s.get('uses') == './.github/actions/worker-pool-save']
+                        self.assertEqual(len(after), 1)
+                        self.assertIn('success()', after[0]['if'])
