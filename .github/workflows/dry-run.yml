@@ -183,6 +183,8 @@ jobs:
       PLATFORM_ARCH: ${{ matrix.arch }}
       VARIANT: ${{ matrix.variant }}
       BFP_DESKTOP_PAIR: ${{ matrix.paired }}
+      BFP_PARALLELISM: ${{ vars.CIF_BFP_PARALLELISM != 'off' && 'balanced' || 'off' }}
+      BFP_TIMINGS: ${{ vars.CIF_BFP_TIMINGS != 'off' && 'on' || 'off' }}
       EXPECTED_RUNNER: ${{ matrix.runner }}
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
     steps:
@@ -488,6 +490,16 @@ jobs:
       - name: Remove paired source and all installable SOS packages
         if: always() && matrix.paired
         run: rm -rf -- .work/native .work/formal-mac .work/formal-bundle artifacts .work/bfp-desktop
+      - name: Save admitted third-party dependency archives
+        if: success() && steps.worker-pool.outcome == 'success'
+        uses: ./.github/actions/worker-pool-save
+        with:
+          cargo_path: ${{ steps.worker-pool.outputs.cargo_path }}
+          cargo_save_key: ${{ steps.worker-pool.outputs.cargo_save_key }}
+          vcpkg_path: ${{ steps.worker-pool.outputs.vcpkg_path }}
+          vcpkg_save_key: ${{ steps.worker-pool.outputs.vcpkg_save_key }}
+          gradle_path: ${{ steps.worker-pool.outputs.gradle_path }}
+          gradle_save_key: ${{ steps.worker-pool.outputs.gradle_save_key }}
       - name: Record observed BFP cache and setup metrics (not qualification)
         if: always()
         env:
@@ -821,6 +833,16 @@ jobs:
       - name: Remove paired source and all installable SOS packages
         if: always() && matrix.paired
         run: rm -rf -- .work/native .work/formal-mac .work/formal-bundle artifacts .work/bfp-desktop
+      - name: Save admitted third-party dependency archives
+        if: success() && steps.worker-pool.outcome == 'success'
+        uses: ./.github/actions/worker-pool-save
+        with:
+          cargo_path: ${{ steps.worker-pool.outputs.cargo_path }}
+          cargo_save_key: ${{ steps.worker-pool.outputs.cargo_save_key }}
+          vcpkg_path: ${{ steps.worker-pool.outputs.vcpkg_path }}
+          vcpkg_save_key: ${{ steps.worker-pool.outputs.vcpkg_save_key }}
+          gradle_path: ${{ steps.worker-pool.outputs.gradle_path }}
+          gradle_save_key: ${{ steps.worker-pool.outputs.gradle_save_key }}
       - name: Record observed BFP cache and setup metrics (not qualification)
         if: always()
         env:

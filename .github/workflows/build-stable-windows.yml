@@ -280,6 +280,16 @@ jobs:
         path: artifacts/rustdesk-*-sos-windows-x86_64/
         if-no-files-found: error
         retention-days: 14
+    - name: Save admitted third-party dependency archives
+      if: success() && steps.cd-deps.outcome == 'success'
+      uses: ./.github/actions/worker-pool-save
+      with:
+        cargo_path: ${{ steps.cd-deps.outputs.cargo_path }}
+        cargo_save_key: ${{ steps.cd-deps.outputs.cargo_save_key }}
+        vcpkg_path: ${{ steps.cd-deps.outputs.vcpkg_path }}
+        vcpkg_save_key: ${{ steps.cd-deps.outputs.vcpkg_save_key }}
+        gradle_path: ${{ steps.cd-deps.outputs.gradle_path }}
+        gradle_save_key: ${{ steps.cd-deps.outputs.gradle_save_key }}
     needs: windows-helper
   validate:
     name: Verify x64
@@ -619,6 +629,16 @@ jobs:
         path: artifacts/rustdesk-*-sos-windows-aarch64/
         if-no-files-found: error
         retention-days: 14
+    - name: Save admitted third-party dependency archives
+      if: success() && steps.cd-deps.outcome == 'success'
+      uses: ./.github/actions/worker-pool-save
+      with:
+        cargo_path: ${{ steps.cd-deps.outputs.cargo_path }}
+        cargo_save_key: ${{ steps.cd-deps.outputs.cargo_save_key }}
+        vcpkg_path: ${{ steps.cd-deps.outputs.vcpkg_path }}
+        vcpkg_save_key: ${{ steps.cd-deps.outputs.vcpkg_save_key }}
+        gradle_path: ${{ steps.cd-deps.outputs.gradle_path }}
+        gradle_save_key: ${{ steps.cd-deps.outputs.gradle_save_key }}
     needs: arm64-bridge
   validate-arm64:
     name: Verify ARM64

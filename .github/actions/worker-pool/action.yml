@@ -3,13 +3,31 @@ description: Shared dependency setup with isolated channel admission
 outputs:
   crates:
     description: Worker observation for crates
-    value: ${{ steps.bfp-crates-cache.outputs.cache-hit }}
+    value: ${{ steps.bfp-crates-cache.outcome == 'success' && (steps.bfp-crates-cache.outputs.cache-hit == 'true' && 'true' || 'false') || '' }}
   native:
     description: Worker observation for native
-    value: ${{ steps.bfp-native-cache.outputs.cache-hit }}
+    value: ${{ steps.bfp-native-cache.outcome == 'success' && (steps.bfp-native-cache.outputs.cache-hit == 'true' && 'true' || 'false') || '' }}
   gradle:
     description: Worker observation for gradle
-    value: ${{ steps.bfp-gradle-cache.outputs.cache-hit }}
+    value: ${{ steps.bfp-gradle-cache.outcome == 'success' && (steps.bfp-gradle-cache.outputs.cache-hit == 'true' && 'true' || 'false') || '' }}
+  cargo_path:
+    description: Admitted dependency archive path
+    value: ${{ steps.bfp-pool.outputs.cargo_path }}
+  cargo_save_key:
+    description: Exact key for successful restore miss only
+    value: ${{ steps.bfp-crates-cache.outcome == 'success' && steps.bfp-crates-cache.outputs.cache-hit != 'true' && steps.bfp-pool.outputs.cargo_key || '' }}
+  vcpkg_path:
+    description: Admitted dependency archive path
+    value: ${{ steps.bfp-pool.outputs.vcpkg_path }}
+  vcpkg_save_key:
+    description: Exact key for successful restore miss only
+    value: ${{ steps.bfp-native-cache.outcome == 'success' && steps.bfp-native-cache.outputs.cache-hit != 'true' && steps.bfp-pool.outputs.vcpkg_key || '' }}
+  gradle_path:
+    description: Admitted dependency archive path
+    value: ${{ steps.bfp-pool.outputs.gradle_path }}
+  gradle_save_key:
+    description: Exact key for successful restore miss only
+    value: ${{ steps.bfp-gradle-cache.outcome == 'success' && steps.bfp-gradle-cache.outputs.cache-hit != 'true' && steps.bfp-pool.outputs.gradle_key || '' }}
 runs:
   using: composite
   steps:
@@ -24,7 +42,7 @@ runs:
       id: bfp-crates-cache
       if: steps.bfp-pool.outputs.cargo_key != ''
       continue-on-error: true
-      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
       with:
         path: ${{ steps.bfp-pool.outputs.cargo_path }}
         key: ${{ steps.bfp-pool.outputs.cargo_key }}
@@ -32,7 +50,7 @@ runs:
       id: bfp-native-cache
       if: steps.bfp-pool.outputs.vcpkg_key != ''
       continue-on-error: true
-      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
       with:
         path: ${{ steps.bfp-pool.outputs.vcpkg_path }}
         key: ${{ steps.bfp-pool.outputs.vcpkg_key }}
@@ -40,7 +58,7 @@ runs:
       id: bfp-gradle-cache
       if: env.PLATFORM == 'android' && steps.bfp-pool.outputs.gradle_key != ''
       continue-on-error: true
-      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
       with:
         path: ${{ steps.bfp-pool.outputs.gradle_path }}
         key: ${{ steps.bfp-pool.outputs.gradle_key }}
