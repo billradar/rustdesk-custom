@@ -11,6 +11,10 @@ from tempfile import TemporaryDirectory
 import time
 
 DURATION = re.compile(r"(?:(\d+)h\s*)?(?:(\d+)m\s*)?(\d+(?:\.\d+)?)s")
+VCPKG_DURATION = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|s|min|h)")
+ANSI_CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+VCPKG_TOTAL = re.compile(r"^(?:Total install time|All requested installations completed successfully in):\s*(.+)$")
+FLUTTER_MACOS_DONE = re.compile(r"^(?:✓\s*)?Built build/macos/Build/Products/Release/[^/\r\n]+\.app(?:\s|$)")
 CARGO_FINISHED = re.compile(r"^\s*Finished .*? in (.+)$")
 CACHE_RESTORED = re.compile(r"^Restored (\d+) package\(s\)")
 XCODE = re.compile(r"Xcode build done\.\s+([0-9]+(?:\.[0-9]+)?)s")
@@ -19,6 +23,8 @@ def duration(text):
     m = DURATION.fullmatch(text.strip())
     if m:
         return round(int(m[1] or 0)*3600 + int(m[2] or 0)*60 + float(m[3]), 3)
+    if m := VCPKG_DURATION.fullmatch(text.strip()):
+        return round(float(m[1]) * {"ms": 0.001, "s": 1, "min": 60, "h": 3600}[m[2]], 3)
     return None
 
 def child_usage():
@@ -113,22 +119,30 @@ class Metrics:
         self.platform = env["PLATFORM"]
         self.cargo, self.vcpkg, self.xcode, self.restored = [], [], [], []
         self.compiling = 0
+        self.flutter_macos_started = None
+        self.flutter_macos = []
 
     def line(self, line):
         # Fixed patterns, numeric fields only. Unobserved stages remain absent.
-        line = line.strip()
+        line = ANSI_CSI.sub("", line).strip()
         if line.startswith("Compiling "):
             self.compiling += 1
         if m := CARGO_FINISHED.match(line):
             if (v := duration(m[1])) is not None:
                 self.cargo.append(v)
-        if line.startswith("Total install time:"):
-            if (v := duration(line.split(":", 1)[1])) is not None:
+        if m := VCPKG_TOTAL.match(line):
+            if (v := duration(m[1])) is not None:
                 self.vcpkg.append(v)
         if m := CACHE_RESTORED.match(line):
             self.restored.append(int(m[1]))
         if m := XCODE.search(line):
             self.xcode.append(float(m[1]))
+        if self.platform == "macos":
+            if line.startswith("Building macOS application..."):
+                self.flutter_macos_started = time.monotonic()
+            elif self.flutter_macos_started is not None and FLUTTER_MACOS_DONE.match(line):
+                self.flutter_macos.append(round(time.monotonic() - self.flutter_macos_started, 3))
+                self.flutter_macos_started = None
 
     def finish(self, code, env):
         elapsed = round(time.monotonic() - self.started, 3)
@@ -147,6 +161,7 @@ class Metrics:
                   "vcpkg_install_seconds": self.vcpkg,
                   "vcpkg_restored_packages": self.restored,
                   "xcode_reported_seconds": self.xcode,
+                  "flutter_macos_observed_wall_seconds": self.flutter_macos,
                   "cargo_unit_timings": crate_summary(env),
                   "host_resources": self.resources,
                   "requested_jobs": {k: int(env[k]) if env.get(k, "").isdigit() else None
