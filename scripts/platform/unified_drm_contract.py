@@ -120,6 +120,100 @@ class UnifiedDrmContract(unittest.TestCase):
                 drm.dependency_pin(td)
             self.assertIsNone(drm.dependency_pin(td,optional=True))
 
+    def test_live_version_declaration_and_future_versions(self):
+        for version in ('0.6.4','0.6.5','0.7.0'):
+            text="project('libdrmtap', 'c',\n    version: '"+version+"',\n)\n"
+            self.assertEqual(drm.meson_version(text),version)
+        for bad in ("project('other', 'c',\n version: '0.6.4',\n)\n",
+                    "project('libdrmtap', 'c',\n version: '1.0.0',\n)\n",
+                    "project('libdrmtap', 'c',\n version: '0.6.4',\n version: '0.6.5',\n)\n",
+                    "project('libdrmtap', 'c',\n version: unknown,\n)\n"):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                drm.meson_version(bad)
+
+    def test_local_version_requires_exact_commit_and_clean_declaration(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            tree=Path(td)
+            subprocess.run(['git','init','-q',td],check=True)
+            f=tree/'meson.build'
+            f.write_bytes(b"project('libdrmtap', 'c',\n version: '0.6.4',\n)\n")
+            subprocess.run(['git','-C',td,'add','meson.build'],check=True)
+            subprocess.run(['git','-C',td,'-c','user.name=Fixture','-c',
+                            'user.email=fixture@example.invalid','commit','-qm','fixture'],check=True)
+            pin=drm.source(tree)
+            self.assertEqual(drm.version_for(pin,tree),'0.6.4')
+            with self.assertRaisesRegex(ValueError,'source drift'):
+                drm.version_for('f'*40,tree)
+            f.write_bytes(f.read_bytes().replace(b'0.6.4',b'0.6.5'))
+            with self.assertRaisesRegex(ValueError,'version file drift'):
+                drm.version_for(pin,tree)
+
+    def test_remote_resolution_is_pinned_and_fail_closed(self):
+        pin='bea9bafe4a87a2aa6b9b80c3e0eceb5e8ae5da3b'
+        text="project('libdrmtap', 'c',\n version: '0.6.4',\n)\n"
+        commands=[]
+        def git(tree,*args):
+            commands.append(args)
+            if args==('rev-parse','FETCH_HEAD'):return pin+'\n'
+            if args==('ls-tree',pin,'--','meson.build'):
+                return '100644 blob '+'a'*40+'\tmeson.build\n'
+            if args==('show',pin+':meson.build'):return text
+            return ''
+        drm.remote_version.cache_clear()
+        self.addCleanup(drm.remote_version.cache_clear)
+        with patch.object(drm,'git_text',side_effect=git):
+            self.assertEqual(drm.version_for(pin),'0.6.4')
+            self.assertEqual(drm.version_for(pin),'0.6.4')
+        self.assertEqual(commands.count(('fetch','--quiet','--depth=1','--no-tags',drm.REPOSITORY,pin)),1)
+        drm.remote_version.cache_clear()
+        with patch.object(drm,'git_text',side_effect=['','','f'*40]):
+            with self.assertRaisesRegex(ValueError,'fetch drift'):
+                drm.version_for(pin)
+        with patch.object(drm,'git_text',side_effect=['','',pin,'120000 blob '+'a'*40+'\tmeson.build']):
+            with self.assertRaisesRegex(ValueError,'unsafe libdrmtap'):
+                drm.version_for(pin)
+        with patch.object(drm,'remote_version') as fetch:
+            for invalid in ('HEAD','latest','--help',None):
+                with self.assertRaises(ValueError):drm.version_for(invalid)
+            self.assertEqual(drm.version_for(drm.PIN),'0.6.1')
+            self.assertEqual(drm.version_for(drm.HDR_PIN),'0.6.3')
+            fetch.assert_not_called()
+
+    def test_live_manifest_evidence_and_package_version_agree(self):
+        import os
+        pin='bea9bafe4a87a2aa6b9b80c3e0eceb5e8ae5da3b'
+        source='db75331268219adedc271704aab150f109ed751c'
+        m=dict(upstream_sha=source,libdrmtap_sha=pin,
+               client_update_identity={'channel':'nightly'})
+        d=dict(mode='UNIFIED_DRM',libdrmtap_sha=pin,libdrmtap_version='0.6.4',
+               test_groups=len(drm.TEST_GROUPS)+1,test_count=len(drm.TEST_GROUPS)+1)
+        i=dict(upstream_sha=source,channel='nightly',drm=d)
+        with patch.dict(os.environ,{'BUILD_CHANNEL':'nightly'}), \
+             patch.object(drm.nightly_head,'unified',return_value=True), \
+             patch.object(drm,'remote_version',return_value='0.6.4'):
+            drm.validate_source_evidence(i,m)
+            for bad in (dict(d,libdrmtap_version='0.6.1'),
+                        dict(d,libdrmtap_sha='f'*40),dict(d,test_count=0)):
+                with self.assertRaises(ValueError):drm.validate_source_evidence(dict(i,drm=bad),m)
+            with self.assertRaisesRegex(ValueError,'missing prepared DRM pin'):
+                drm.validate_source_evidence(i,dict(m,libdrmtap_sha=None))
+            with tempfile.TemporaryDirectory() as td, \
+                 patch('scripts.platform.platform_package.architecture'):
+                root=Path(td)
+                directory=root/'usr/lib/rustdesk'
+                directory.mkdir(parents=True)
+                (root/'librustdesk.so').write_bytes(b'/usr/lib/rustdesk/libdrmtap.so.0 enable-drm-display-wake')
+                real=directory/'libdrmtap.so.0.6.4'
+                real.write_bytes(b'libEGL.so.1 eglCreateImageKHR')
+                link=directory/'libdrmtap.so.0'
+                link.symlink_to(real.name)
+                self.assertEqual(drm.payload(root,'x86_64',pin),drm.sha(real))
+                link.unlink()
+                link.symlink_to('libdrmtap.so.0.6.1')
+                with self.assertRaisesRegex(ValueError,'SONAME inventory'):
+                    drm.payload(root,'x86_64',pin)
+
     def test_missing_native_payload_fails(self):
         with tempfile.TemporaryDirectory() as td:
             with self.assertRaisesRegex(ValueError,'ambiguous native library'):
