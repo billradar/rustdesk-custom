@@ -2,7 +2,7 @@
 
 ## Policy
 - Stable and Nightly Draft/Dry-run and explicit native DRF accept only the first attempt of a new workflow run. A job or full workflow rerun of a release/DRF is rejected; dispatch a new run instead.
-- BRF no longer sends job-rerun API requests. Existing Stable/Nightly router retry budgets and cooldowns remain; explicit manual DRF failures require a new dispatch. Historical read-only recovery/diagnostic code and receipt schemas remain for old evidence and ordinary CIF.
+- BRF no longer sends job-rerun API requests. Existing Stable/Nightly router retry budgets and cooldowns remain; explicit manual DRF failures require a new dispatch. Historical reports remain readable as diagnostic records; the obsolete BRF job replay modules and next-attempt correlation are removed.
 - Same-attempt worker handoff is required. Third-party SDK/dependency caches and the independently verified Standard/SOS pair optimizations are unchanged. No historical package can authorize signing or release.
 - Existing qualified historical Proof/Source Locks remain admissible under their original metadata format. No binary download is necessary for the new Draft compatibility gate.
 
@@ -32,7 +32,11 @@ The read-only preparation job lists artifact metadata only; it never downloads h
 
 Plan and cleanup receipts are metadata-only and retained for 90 days. Failed deletes are confirmed against a fresh inventory, and a fresh dispatch can compensate. An incomplete result or hold requires review. No historic deletion before the stack is deployed and reviewed.
 
-## Cumulative acceptance (Stack 7)
+## BRF retirement (Stack 8)
+
+BRF only records job scheduling, failure categories and first failed step. It no longer checks retained source/bridge/client packages, selects replay candidates or requests Actions mutations. The observer works before or after ACF cleanup. Old BRF reports and new observation reports are metadata and remain retained. In-job dependency download retries and the independent Stable/Nightly router fresh-run policy are unchanged. The worker label mapping is isolated in worker_labels.py; same-run historical timing is not evidence of reusable bytes.
+
+## Cumulative acceptance (Stack 7–8)
 
 CIF discovers the ACF unit contracts in scripts/ci/contracts. The lifecycle tests use mocked GitHub APIs and real compatibility verification of a historical multi-attempt Stable receipt both before and after removal of a binary artifact; check retention for the Nightly Dry-run and Draft proof sources; check fresh dispatch, retry budgets, worker guards, metadata-only aggregate paths, and publication/signing privilege separation. These are offline acceptance contracts, not real hosted build, hardware signing or publication results.
 

@@ -132,6 +132,13 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(acf.classify('nightly-qualification-42-attempt-1',42,cfg),'HOLD_UNKNOWN')
         self.assertEqual(acf.classify('nightly-qualification-report-42-attempt-1',42,cfg),'KEEP_METADATA')
 
+    def test_brf_reports_are_explicitly_retained(self):
+        cfg=acf.policy()
+        for name in ('build-reliability-42-1-77','brf-cif-recovery-42-attempt-1-77',
+                     'brf-drf-recovery-42-attempt-1-77','drf-historical-observation-42-1-77',
+                     'ci-dashboard-42-1-77','acf-history-plan-77-attempt-1'):
+            self.assertEqual(acf.classify(name,42,cfg),'KEEP_METADATA')
+
     def test_workflow_is_privileged_only_for_cleanup_and_checks_out_trusted_code(self):
         w = yaml.safe_load((acf.ROOT/'.github/workflows/artifact-cleanup.yml').read_text())
         self.assertEqual(w['on']['workflow_run']['types'], ['completed'])

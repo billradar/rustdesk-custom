@@ -73,4 +73,4 @@ class EvidenceAdmission(unittest.TestCase):
         j=w['jobs']['drf-observe']
         self.assertEqual(j['permissions'],{'contents':'read','actions':'read'})
         self.assertEqual(j['steps'][0]['with'],{'ref':'main','persist-credentials':False})
-        self.assertIn("workflow_run.name != 'Unified Dry-run (native CI only)'",w['jobs']['observe']['if'])
+        self.assertNotIn("workflow_run.name != 'Unified Dry-run (native CI only)'",w['jobs']['observe']['if'])

@@ -1,4 +1,4 @@
-name: Build reliability and targeted recovery
+name: Build reliability observation
 'on':
   workflow_run:
     workflows: [Stable Release Pipeline, Nightly Build Pipeline, CI - Patch and Build compatibility, Unified Dry-run (native CI only)]
@@ -13,7 +13,6 @@ jobs:
   observe:
     if: >-
       github.event.workflow_run.name != 'CI - Patch and Build compatibility' &&
-      github.event.workflow_run.name != 'Unified Dry-run (native CI only)' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event == 'workflow_dispatch' &&
       github.event.workflow_run.head_repository.full_name == github.repository
@@ -30,7 +29,7 @@ jobs:
       with:
         ref: main
         persist-credentials: false
-    - name: Record scheduling and recommend a fresh run
+    - name: Record scheduling and classify failures (read only)
       run: python3 -m scripts.validation.build_reliability
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
@@ -47,6 +46,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
     env:
       PYTHONPATH: .
       GH_TOKEN: ${{ github.token }}
@@ -55,13 +55,13 @@ jobs:
       with:
         ref: main
         persist-credentials: false
-    - name: Render completed CI dashboard without recovery permissions
-      run: python3 -m scripts.validation.summary_dashboard
+    - name: Record CI scheduling and failure diagnostics (read only)
+      run: python3 -m scripts.validation.build_reliability
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: always()
       with:
         name: ci-dashboard-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}-${{ github.run_id }}
-        path: .work/dashboard/
+        path: .work/build-reliability/
         if-no-files-found: warn
         retention-days: 30
   drf-observe:
@@ -80,11 +80,6 @@ jobs:
       with:
         ref: main
         persist-credentials: false
-    - name: Compare accepted BRF request with the next attempt
-      if: github.event.workflow_run.run_attempt > 1
-      continue-on-error: true
-      timeout-minutes: 2
-      run: python3 -m scripts.validation.retry_outcomes
     - name: Inspect historical DRF metadata without build reuse
       run: python3 -m scripts.ci.evidence_admission --output .work/drf-observation/report.json
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -93,64 +88,3 @@ jobs:
         path: .work/drf-observation/report.json
         if-no-files-found: error
         retention-days: 14
-  cif-recovery-advice:
-    if: >-
-      github.repository == 'billradar/rustdesk-custom' &&
-      github.event.workflow_run.name == 'CI - Patch and Build compatibility' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.conclusion == 'failure'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
-      checks: read
-      pull-requests: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with:
-        ref: ${{ github.sha }}
-        persist-credentials: false
-    - run: python3 -m pip install -r requirements.txt
-    - name: Assess exact current CIF target failures without rerunning branch CI
-      run: python3 -m scripts.ci.brf_recovery advice --output .work/brf-ci-recovery/report.json
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: always()
-      with:
-        name: brf-cif-recovery-${{ github.event.workflow_run.id }}-attempt-${{ github.event.workflow_run.run_attempt }}-${{ github.run_id }}
-        path: .work/brf-ci-recovery/report.json
-        if-no-files-found: error
-        retention-days: 30
-  drf-target-recovery:
-    if: >-
-      github.repository == 'billradar/rustdesk-custom' &&
-      github.event.workflow_run.name == 'Unified Dry-run (native CI only)' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.event == 'workflow_dispatch' &&
-      github.event.workflow_run.conclusion == 'failure'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
-      checks: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with:
-        ref: ${{ github.sha }}
-        persist-credentials: false
-    - run: python3 -m pip install -r requirements.txt
-    - name: Inspect failed native leaf without rerun
-      run: python3 -m scripts.ci.brf_recovery advice --output .work/brf-ci-recovery/report.json
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: always()
-      with:
-        name: brf-drf-recovery-${{ github.event.workflow_run.id }}-attempt-${{ github.event.workflow_run.run_attempt }}-${{ github.run_id }}
-        path: .work/brf-ci-recovery/report.json
-        if-no-files-found: error
-        retention-days: 30
