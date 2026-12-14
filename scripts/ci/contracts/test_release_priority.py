@@ -37,9 +37,11 @@ class Priority(unittest.TestCase):
         for file, key in [('dry-run', 'package'), ('dry-run', 'windows-arm64-fixture'),
                           ('build-stable-windows', 'build'), ('build-stable-windows', 'build-arm64')]:
             chain = local(jobs(file)[key]['steps'])
-            self.assertEqual(chain, ['install-llvm'] + (shared if file == 'dry-run' else ['cd-dependencies']))
-        for file, expected in [('build-platform', ['cd-dependencies']), ('build-wayland-target', ['cd-dependencies']),
-                               ('build-validation-linux', ['worker-pool'])]:
+            self.assertEqual(chain, ['install-llvm'] + (shared if file == 'dry-run' else ['cd-dependencies'])
+                             + ['worker-pool-save'])
+        for file, expected in [('build-platform', ['cd-dependencies', 'worker-pool-save']),
+                               ('build-wayland-target', ['cd-dependencies', 'worker-pool-save']),
+                               ('build-validation-linux', ['worker-pool', 'worker-pool-save'])]:
             self.assertEqual(local([s for v in jobs(file).values() for s in v.get('steps', [])]), expected)
 
     def test_bridge_cache(self):
