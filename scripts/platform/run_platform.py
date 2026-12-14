@@ -14,6 +14,8 @@ def redact(text):
     for value in values:text=text.replace(value,'[REDACTED]')
     scan_bytes(text.encode());return text
 steps=commands(os.environ)
+from scripts.build.bfp_resources import report as report_resources
+resources=report_resources()
 if platform=='windows':
     windows_helper(os.environ)
 lines=[]
