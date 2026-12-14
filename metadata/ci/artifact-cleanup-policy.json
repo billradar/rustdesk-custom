@@ -45,5 +45,10 @@
   "legacy_mixed_patterns": [
     "(?:platform-aggregate|nightly-qualification)-{run}-attempt-[1-9][0-9]*",
     "channel-validation(?:-arm64)?-{run}"
-  ]
+  ],
+  "workflow_ids": {
+    ".github/workflows/tag.yml": 372148585,
+    ".github/workflows/nightly.yml": 372148583,
+    ".github/workflows/dry-run-manual.yml": 450766350
+  }
 }
