@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
+from functools import lru_cache
 from scripts.build import nightly_head
 
 SOURCE = '7c980dfa24fedfc700df196adfe2d6db1912a7d8'
@@ -21,8 +23,57 @@ VERSION = '0.6.1'
 HDR_PIN = 'd31b23421681002b4877a2f62bffbe2f915de099'
 
 
-def version_for(pin):
-    return '0.6.3' if pin == HDR_PIN else VERSION
+def git_text(tree, *args):
+    return subprocess.check_output(['git', '-C', str(tree), *args],
+                                   timeout=120, env={**os.environ, 'GIT_TERMINAL_PROMPT':'0'}).decode('utf-8')
+
+
+def meson_version(text):
+    """Read only the pinned project's declared numeric version, not generated output."""
+    projects = re.findall(r"(?ms)^project\(\s*['\"]libdrmtap['\"]\s*,(.*?)^\s*\)", text)
+    require(len(projects)==1, 'missing or ambiguous libdrmtap project declaration')
+    versions = re.findall(r"\bversion\s*:\s*['\"]([0-9]+\.[0-9]+\.[0-9]+)['\"]", projects[0])
+    require(len(versions)==1, 'missing or ambiguous libdrmtap version declaration')
+    require(versions[0].split('.')[0]=='0', 'unsupported libdrmtap ABI major')
+    return versions[0]
+
+
+def checkout_version(tree, pin):
+    require(git_text(tree,'rev-parse','HEAD').strip()==pin, 'dependency source drift')
+    entry=git_text(tree,'ls-tree',pin,'--','meson.build').strip()
+    require(re.fullmatch(r'100644 blob [a-f0-9]{40}\tmeson\.build',entry),
+            'unsafe libdrmtap version source')
+    committed=git_text(tree,'show',pin+':meson.build')
+    path=Path(tree)/'meson.build'
+    require(path.is_file() and not path.is_symlink() and path.read_bytes().decode('utf-8')==committed,
+            'libdrmtap version file drift')
+    return meson_version(committed)
+
+
+@lru_cache(maxsize=32)
+def remote_version(pin):
+    # Validators do not possess a dependency checkout. Fetch only the immutable
+    # commit from the fixed official repository; never trust a package's version.
+    with tempfile.TemporaryDirectory(prefix='drmtap-version-') as directory:
+        git_text(directory,'init','--bare','--quiet')
+        git_text(directory,'fetch','--quiet','--depth=1','--no-tags',REPOSITORY,pin)
+        require(git_text(directory,'rev-parse','FETCH_HEAD').strip()==pin,
+                'dependency version fetch drift')
+        entry=git_text(directory,'ls-tree',pin,'--','meson.build').strip()
+        require(re.fullmatch(r'100644 blob [a-f0-9]{40}\tmeson\.build',entry),
+                'unsafe libdrmtap version source')
+        return meson_version(git_text(directory,'show',pin+':meson.build'))
+
+
+def version_for(pin, checkout=None):
+    require(isinstance(pin,str) and re.fullmatch('[a-f0-9]{40}',pin),
+            'invalid libdrmtap version pin')
+    known={PIN:VERSION,HDR_PIN:'0.6.3'}.get(pin)
+    if checkout is not None:
+        actual=checkout_version(checkout,pin)
+        require(known is None or actual==known, 'fixed dependency version drift')
+        return actual
+    return known if known is not None else remote_version(pin)
 
 
 def target_pin(upstream_sha):
@@ -181,7 +232,8 @@ def prepare_dependency(tree):
     sys.argv=['build.py']
     spec.loader.exec_module(module)
     output=Path(module.build_libdrmtap_so())
-    require(output.name=='libdrmtap.so.'+version_for(pin) and output.is_file()
+    version=version_for(pin, tree/'third_party/libdrmtap')
+    require(output.name=='libdrmtap.so.'+version and output.is_file()
             and not output.is_symlink(),'unexpected built dependency')
     require(source(tree/'third_party/libdrmtap')==pin,'dependency source drift')
     module.assert_so_satisfies_the_runtime_abi_gate(str(output))
@@ -197,7 +249,7 @@ def test_evidence(tree):
     require(set(result)=={'groups','tests'} and result['groups']==groups
             and type(result['tests']) is int and result['tests']>=groups,
             'missing nonzero DRM test execution evidence')
-    return dict(mode='UNIFIED_DRM',libdrmtap_sha=pin,libdrmtap_version=version_for(pin),
+    return dict(mode='UNIFIED_DRM',libdrmtap_sha=pin,libdrmtap_version=version_for(pin, Path(tree)/'third_party/libdrmtap'),
                 test_groups=groups,test_count=result['tests'])
 
 
@@ -232,7 +284,7 @@ def validate_source_evidence(info, manifest):
                 and manifest.get('client_update_identity',{}).get('channel') == os.environ['BUILD_CHANNEL']
                 and not info.get('build_flavor'), 'Nightly unified source mismatch')
         pin=manifest.get('libdrmtap_sha','')
-        require(re.fullmatch('[0-9a-f]{40}',pin), 'missing prepared DRM pin')
+        require(isinstance(pin,str) and re.fullmatch('[0-9a-f]{40}',pin), 'missing prepared DRM pin')
         verify_evidence(info.get('drm',{}),HDR_PIN if actual==CI_STABLE_SOURCE else pin)
         return
     if actual==CI_STABLE_SOURCE:

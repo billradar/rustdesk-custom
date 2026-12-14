@@ -149,7 +149,7 @@ def render(data):
 def current(name, root=ROOT):
     data = validate(manifest(name, root), hashes(name, root))
     path = root / location(name, root) / 'CHANGELOG.md'
-    if path.is_symlink() or not path.is_file() or path.read_text() != render(data):
+    if path.is_symlink() or not path.is_file() or path.read_text(encoding='utf-8') != render(data):
         raise ValueError('Missing or stale generated Changelog: ' + name)
     return data
 
@@ -231,8 +231,8 @@ def bump(name, base='origin/main', check=False, root=ROOT):
     result = dict(patchset=name, patchset_version=f'{name}.{revision}', base_sha=base_sha,
                   hashes=after, written=not check, review_status=entry['review_status'])
     if not check:
-        (root / f'patchsets/{name}/patchset.json').write_text(json.dumps(data, indent=2) + '\n')
-        (root / location(name, root) / 'CHANGELOG.md').write_text(render(data))
+        (root / f'patchsets/{name}/patchset.json').write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+        (root / location(name, root) / 'CHANGELOG.md').write_text(render(data), encoding='utf-8')
     return result
 
 
@@ -261,7 +261,7 @@ def main():
                 if args.check:
                     current(name)
                 else:
-                    target.write_text(render(data))
+                    target.write_text(render(data), encoding='utf-8')
                 results.append(dict(patchset=name, result='PASS'))
         print(json.dumps(dict(result='PASS', patchsets=results), sort_keys=True))
         return 0

@@ -128,6 +128,12 @@ The shared macOS setup uses the upstream Xcode libclang approach on both archite
 
 For c8fcee54fa301850cbe22190e0c2dc38ba4f67bf only, the v4 preparation step checks the original and resulting Cargo.lock hashes before applying common patches. The overlay imports the upstream openssl, openssl-src, openssl-sys, zstd-safe and zstd-sys lock entries. The Linux worker also substitutes the reviewed libdrmtap 0.6.3 commit after verifying the stock build.py. Package reports record the actual library revision. Other upstream commits keep their own dependencies. These overlays are tracked by the custom repository SHA and file inventory, separate from the shared v4.2 patch series. Rebuild and validate both variants before release.
 
+### Nightly live dependency and patch snapshot contracts
+
+Nightly imports only the exact development v4 patch snapshot and validates the generated changelog using explicit UTF-8 on every platform. Never bypass stale content or hash checks.
+
+Unified Linux DRM follows the immutable official RustDesk dependency pin. Known reviewed pins keep their fixed versions (0.6.1 and 0.6.3); for a new pin, derive the version from the committed libdrmtap Meson project declaration, not the package filename or a default version. The build verifies the dependency checkout and its unchanged declaration; fan-in independently resolves the same immutable commit from the fixed official repository, with only a bounded process-local cache. Prepared-source pin, build report, DEB/RPM library name, SONAME link, architecture, upstream ABI gate and test evidence must agree. Unsupported ABI major, unavailable or ambiguous declaration, mismatched commit and modified version file fail closed. No new release or signing authority is granted. This includes upstream libdrmtap 0.6.4 and future compatible 0.x versions, subject to all existing native tests and package gates.
+
 ### Post-run observations (#293)
 
 The CI dashboard includes observation.json when API data is available. With

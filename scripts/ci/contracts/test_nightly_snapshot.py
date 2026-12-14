@@ -35,6 +35,21 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(ns.current('v4', self.out), ns.install(self.repo, self.sha, self.out))
         self.assertFalse((self.out/'evil.py').exists())
 
+    def test_snapshot_changelog_uses_utf8_independent_of_locale(self):
+        from scripts.upstream import patchset_version as pv
+        original = Path.read_text
+        def windows_default(path, *args, **kwargs):
+            if path.name == 'CHANGELOG.md' and not args and not kwargs.get('encoding'):
+                return original(path, encoding='cp1252')
+            return original(path, *args, **kwargs)
+        with patch.object(Path, 'read_text', windows_default):
+            data = ns.install(self.repo, self.sha, self.out)
+            self.assertEqual(pv.current('v4', self.out), data)
+        path = self.out/ns.PREFIX/'CHANGELOG.md'
+        path.write_bytes(path.read_bytes()+b'\nchanged')
+        with self.assertRaisesRegex(ValueError, 'stale generated Changelog'):
+            pv.current('v4', self.out)
+
     def test_unexpected_file(self):
         (self.repo/ns.PREFIX/'run.sh').write_text('exit 1')
         with self.assertRaisesRegex(ValueError, 'Unsafe'):
