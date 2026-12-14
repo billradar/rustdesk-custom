@@ -1,0 +1,41 @@
+name: BFP compiler pilot (CI only)
+'on':
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+        default: c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
+        description: Exact reviewed CI candidate
+      target:
+        type: choice
+        options: [macos-x86_64]
+        default: macos-x86_64
+      profile:
+        type: choice
+        options: ['off', balanced, thin-lto, codegen-16]
+        default: 'off'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bfp-compiler-pilot
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+    - run: python3 -m pip install -r requirements.txt
+    - id: plan
+      run: python3 -m scripts.ci.bfp_trial plan
+  native:
+    needs: plan
+    uses: ./.github/workflows/dry-run.yml
+    with:
+      cif_plan: ${{ needs.plan.outputs.plan }}

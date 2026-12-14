@@ -174,4 +174,6 @@ class Metrics:
                 out.write("\n### BFP build measurements\n\n```json\n" + text + "\n```\n")
                 out.write("\nChild CPU/RSS are partial host accounting, not whole-tree peak or billed time. "
                           "Reported phase times can overlap; do not sum them.\n")
+        from scripts.ci.bfp_trial import observation
+        observation(env, report)
         return report

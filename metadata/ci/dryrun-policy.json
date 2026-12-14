@@ -39,6 +39,12 @@
     "scripts/build/bfp_linux_pair.sh",
     "scripts/ci/bfp_pool.py",
     "scripts/ci/bfp_sdk.py",
-    "scripts/ci/bfp_desktop.py"
+    "scripts/ci/bfp_desktop.py",
+    "scripts/ci/bfp_trial.py",
+    "scripts/build/bfp_build_metrics.py",
+    "scripts/build/bfp_parallelism.py",
+    "scripts/build/bfp_resources.py",
+    "scripts/platform/run_platform.py",
+    ".github/workflows/bfp-compiler-pilot.yml"
   ]
 }

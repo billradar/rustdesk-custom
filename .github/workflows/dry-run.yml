@@ -185,6 +185,7 @@ jobs:
       BFP_DESKTOP_PAIR: ${{ matrix.paired }}
       BFP_PARALLELISM: ${{ vars.CIF_BFP_PARALLELISM != 'off' && 'balanced' || 'off' }}
       BFP_TIMINGS: ${{ vars.CIF_BFP_TIMINGS != 'off' && 'on' || 'off' }}
+      BFP_TRIAL: ${{ fromJSON(inputs.cif_plan).bfp_trial || '' }}
       EXPECTED_RUNNER: ${{ matrix.runner }}
       PREPARED_SOURCE_DIR: ${{ github.workspace }}/.work/native/source
     steps:
@@ -365,6 +366,10 @@ jobs:
         run: bash scripts/ci/paired_cache.sh setup
       - name: Shared Stable build core with fictional fixture only
         env:
+          BFP_TRIAL_SDK: ${{ steps.worker-sdk.outputs.archive_reused }}
+          BFP_TRIAL_CRATES: ${{ steps.worker-pool.outputs.crates }}
+          BFP_TRIAL_NATIVE: ${{ steps.worker-pool.outputs.native }}
+          BFP_TRIAL_GRADLE: ${{ steps.worker-pool.outputs.gradle }}
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
@@ -379,6 +384,17 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: python3 -m scripts.ci.native_completion .work/native/package-report.json "$PLATFORM" "$PLATFORM_ARCH" "$VARIANT"
+      - name: Bind compiler trial metadata to checked package
+        if: success() && env.BFP_TRIAL != ''
+        run: python3 -m scripts.ci.bfp_trial sample --report .work/native/package-report.json
+      - name: Retain compiler trial metadata only
+        if: success() && env.BFP_TRIAL != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: bfp-trial-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.variant }}-${{ github.run_id }}
+          path: .work/target-diagnostic/bfp-trial.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Remove installable fixture packages and source from runner
         if: always()
         run: rm -rf -- .work/native/source .work/formal-bundle .work/native/mac-arm-bridge artifacts
