@@ -73,6 +73,10 @@ def verify_tree(tree,variant,sha,patchset,custom_sha,run_id,*,formal_validation=
     if (formal_validation or nightly_head.active(sha) or update_identity['channel']=='nightly' or
             (manifest.get('upstream_sha')==admission.SOURCE and update_identity['channel']=='stable')) and profile['signature']!=manifest['build_adapter_signature']:
         raise ValueError('Formal prepared source build signature mismatch')
+    if profile.get('nightly_head'):
+        from scripts.platform.unified_drm import dependency_pin
+        if manifest.get('libdrmtap_sha') != dependency_pin(tree, optional=True):
+            raise ValueError('Prepared DRM dependency pin mismatch')
     return manifest
 
 # Public upstream TLS integration-test key, never a deployment credential.

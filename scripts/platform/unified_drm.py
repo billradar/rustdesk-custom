@@ -34,6 +34,7 @@ def meson_version(text):
     require(len(projects)==1, 'missing or ambiguous libdrmtap project declaration')
     versions = re.findall(r"\bversion\s*:\s*['\"]([0-9]+\.[0-9]+\.[0-9]+)['\"]", projects[0])
     require(len(versions)==1, 'missing or ambiguous libdrmtap version declaration')
+    require(versions[0].split('.')[0]=='0', 'unsupported libdrmtap ABI major')
     return versions[0]
 
 
@@ -42,7 +43,11 @@ def checkout_version(tree, pin):
     entry=git_text(tree,'ls-tree',pin,'--','meson.build').strip()
     require(re.fullmatch(r'100644 blob [a-f0-9]{40}\tmeson\.build',entry),
             'unsafe libdrmtap version source')
-    return meson_version(git_text(tree,'show',pin+':meson.build'))
+    committed=git_text(tree,'show',pin+':meson.build')
+    path=Path(tree)/'meson.build'
+    require(path.is_file() and not path.is_symlink() and path.read_bytes().decode('utf-8')==committed,
+            'libdrmtap version file drift')
+    return meson_version(committed)
 
 
 @lru_cache(maxsize=32)
@@ -279,7 +284,7 @@ def validate_source_evidence(info, manifest):
                 and manifest.get('client_update_identity',{}).get('channel') == os.environ['BUILD_CHANNEL']
                 and not info.get('build_flavor'), 'Nightly unified source mismatch')
         pin=manifest.get('libdrmtap_sha','')
-        require(re.fullmatch('[0-9a-f]{40}',pin), 'missing prepared DRM pin')
+        require(isinstance(pin,str) and re.fullmatch('[0-9a-f]{40}',pin), 'missing prepared DRM pin')
         verify_evidence(info.get('drm',{}),HDR_PIN if actual==CI_STABLE_SOURCE else pin)
         return
     if actual==CI_STABLE_SOURCE:
