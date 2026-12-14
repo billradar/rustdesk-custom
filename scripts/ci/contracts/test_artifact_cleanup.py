@@ -12,7 +12,8 @@ from scripts.ci import artifact_cleanup as acf
 class Fixture:
     def __init__(self):
         repo = dict(full_name=acf.REPO, id=acf.REPO_ID)
-        self.run = dict(id=42, name='Stable Release Pipeline',
+        self.run = dict(id=42, name='Stable 1.5.5 / draft / android-signing=true',
+                        workflow_id=372148585,
                         path='.github/workflows/tag.yml', event='workflow_dispatch',
                         status='completed', conclusion='success', run_attempt=1,
                         head_branch='main', head_sha='a'*40,
@@ -79,6 +80,30 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(len(f.rows), 5)
         f.run_cleanup()
         self.assertEqual(f.removed, [100, 101, 106])
+
+    def test_dynamic_run_name_and_verified_workflow_id(self):
+        f = Fixture()
+        f.run['display_title'] = f.event['display_title'] = f.run['name']
+        self.assertEqual(f.run_cleanup(delete=False)['result'], 'PREVIEW')
+        for path, workflow_id, title in (
+            ('.github/workflows/tag.yml', 372148585,
+             'Stable 1.5.5 / draft / android-signing=true'),
+            ('.github/workflows/nightly.yml', 372148583,
+             'Nightly latest / dry-run / android-signing=false'),
+            ('.github/workflows/dry-run-manual.yml', 450766350,
+             'DRF native validation'),
+        ):
+            run = dict(f.run, path=path, workflow_id=workflow_id,
+                       name=title, display_title=title)
+            acf.run_identity(run, 42, acf.policy())
+            for bad in (None, True, str(workflow_id), 1):
+                with self.assertRaisesRegex(ValueError, 'UNTRUSTED_OR_ACTIVE_RUN'):
+                    acf.run_identity(dict(run, workflow_id=bad), 42, acf.policy())
+        f = Fixture()
+        f.event['workflow_id'] = 372148583
+        with self.assertRaises(ValueError):
+            f.run_cleanup()
+        self.assertEqual(f.removed, [])
 
     def test_failure_and_cancelled_are_terminal(self):
         for conclusion in ('failure', 'cancelled', 'timed_out'):
