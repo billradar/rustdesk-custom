@@ -1,0 +1,81 @@
+name: ACF historical artifact scan and cleanup
+run-name: ACF historical scan / delete=${{ inputs.delete }}
+'on':
+  workflow_dispatch:
+    inputs:
+      run_ids:
+        description: Exact comma-separated completed run IDs (up to 20); empty previews recent runs
+        type: string
+        required: false
+      scan_limit:
+        description: Recent completed run preview limit (1-20)
+        type: string
+        default: '10'
+      delete:
+        description: Delete only confirmed plan candidates; requires explicit run IDs
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: acf-historical-batch
+  cancel-in-progress: false
+jobs:
+  prepare:
+    name: Preview historical inventory
+    if: github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - id: plan
+      name: Prepare read-only historical plan
+      run: python3 -m scripts.ci.artifact_batch prepare --stage .work/acf-history/stage
+    - id: upload
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: acf-history-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/acf-history/stage/
+        if-no-files-found: error
+        retention-days: 90
+  apply:
+    name: Verify inventory and apply exact cleanup plan
+    needs: prepare
+    if: github.repository == 'billradar/rustdesk-custom' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.delete
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      with:
+        name: acf-history-plan-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/acf-history/stage
+    - name: Revalidate staged upload and remove exact candidates
+      env:
+        ACF_STAGE_ID: ${{ needs.prepare.outputs.artifact_id }}
+        ACF_PLAN_SHA256: ${{ needs.prepare.outputs.plan_sha256 }}
+      run: python3 -m scripts.ci.artifact_batch apply --stage .work/acf-history/stage --output .work/acf-history/receipts --artifact-id "$ACF_STAGE_ID" --plan-sha256 "$ACF_PLAN_SHA256"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: acf-history-cleanup-receipts-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: .work/acf-history/receipts/
+        if-no-files-found: warn
+        retention-days: 90
