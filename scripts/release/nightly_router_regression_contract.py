@@ -61,6 +61,26 @@ class NightlyRouterRegression(unittest.TestCase):
         self.assertIn('inputs.force_retry', route_step['env']['FORCE_RETRY'])
         self.assertIn('inputs.force_retry', dedup_step['env']['FORCE_RETRY'])
 
+    def test_daily_nightly_schedule_is_separate_from_stable_polling(self):
+        import yaml
+        root = Path(__file__).resolve().parents[2]
+        router = yaml.safe_load((root/'.github/workflows/upstream-main-compatibility.yml').read_text())
+        self.assertEqual({item['cron'] for item in router['on']['schedule']},
+                         {'0 6 * * *', '41 * * * *', '17 7,19 * * *'})
+        nightly_gate = router['jobs']['nightly']['if']
+        stable_gate = router['jobs']['stable']['if']
+        self.assertIn("github.event_name == 'schedule' && github.event.schedule == '0 6 * * *'", nightly_gate)
+        self.assertNotIn('41 * * * *', nightly_gate)
+        self.assertNotIn('17 7,19 * * *', nightly_gate)
+        self.assertNotIn('0 6 * * *', stable_gate)
+        for cron in ('41 * * * *', '17 7,19 * * *'):
+            self.assertIn("github.event.schedule == '" + cron + "'", stable_gate)
+        for gate, target in ((nightly_gate, 'nightly'), (stable_gate, 'stable')):
+            self.assertIn("github.event_name == 'workflow_dispatch'", gate)
+            self.assertIn("inputs.targets == 'both'", gate)
+            self.assertIn("inputs.targets == '" + target + "'", gate)
+            self.assertIn("github.ref == 'refs/heads/main'", gate)
+
     def test_main_dry_run_never_queries_lite_history(self):
         import tempfile
         from pathlib import Path
