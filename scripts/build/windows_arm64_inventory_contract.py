@@ -154,6 +154,157 @@ class WindowsArm64InventoryContract(unittest.TestCase):
                     arm.build_locked(tree)
                 build.assert_not_called()
 
+    def test_stable_proof_draft_uses_locked_production_build(self):
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from scripts.build import windows_arm64_native as native
+        from scripts.build import stable_dryrun_admission
+        from scripts.release.compat_proof import REPO
+        with tempfile.TemporaryDirectory() as tmp:
+            tree=Path(tmp)
+            event=tree/'event.json'
+            event.write_text(json.dumps({'inputs':dict(release_mode='draft',
+                upstream_ref='1.5.5',proof='123:2:'+arm.CI_STABLE_SOURCE)}))
+            env=dict(BUILD_CHANNEL='stable',BUILD_CONFIGURATION='PRODUCTION',
+                     RUNNER_OS='Windows',RUNNER_ARCH='ARM64',WINDOWS_ARCH='aarch64',
+                     UPSTREAM_EXPECTED_SHA=arm.CI_STABLE_SOURCE,GITHUB_SHA='b'*40,
+                     GITHUB_RUN_ID='456',GITHUB_REPOSITORY=REPO,
+                     GITHUB_REF='refs/heads/main',GITHUB_EVENT_NAME='workflow_dispatch',
+                     GITHUB_WORKFLOW_REF=REPO+'/.github/workflows/tag.yml@refs/heads/main',
+                     GITHUB_EVENT_PATH=str(event))
+            profile={'nightly_head':True,'signature':'c'*64}
+            for variant in ('standard','sos'):
+                manifest=dict(upstream_sha=arm.CI_STABLE_SOURCE,custom_repository_sha='b'*40,
+                              prepare_workflow_run='456',client_update_identity={'channel':'stable'},
+                              build_adapter_signature='c'*64,variant=variant)
+                (tree/'source-manifest.json').write_text(json.dumps(manifest))
+                expected={'flutter/pubspec.lock':'a'*64}
+                (tree/'windows-arm64-transform.json').write_text(json.dumps({'after':expected}))
+                with self.subTest(variant=variant),patch.dict(os.environ,env,clear=True), \
+                        patch.object(arm,'verify_transform',return_value=profile) as gate, \
+                        patch.object(native,'build') as build, \
+                        patch.object(stable_dryrun_admission,'manifest_context',
+                                     side_effect=AssertionError('Draft is not dry-run-only admission')):
+                    arm.build_locked(tree)
+                    self.assertEqual(gate.call_count,2)
+                    build.assert_called_once_with(tree.resolve(),manifest,expected)
+                    for key,value in [('GITHUB_RUN_ID','457'),('RUNNER_ARCH','X64'),
+                                      ('BUILD_CONFIGURATION','TEST ONLY'),
+                                      ('UPSTREAM_EXPECTED_SHA','d'*40)]:
+                        with patch.dict(os.environ,{key:value}), self.assertRaises(ValueError):
+                            arm.build_locked(tree)
+                    gate.return_value=dict(profile,signature='e'*64)
+                    with self.assertRaisesRegex(ValueError,'live recipe provenance'):
+                        arm.build_locked(tree)
+                    self.assertEqual(build.call_count,1)
+
+    def test_live_nightly_uses_same_locked_sequence_for_new_source(self):
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from scripts.build import windows_arm64_native as native
+        from scripts.release.compat_proof import REPO
+        with tempfile.TemporaryDirectory() as tmp:
+            tree=Path(tmp)
+            source='f'*40
+            event=tree/'event.json'
+            event.write_text(json.dumps({'inputs':{'release_mode':'draft','expected_sha':source}}))
+            manifest=dict(upstream_sha=source,custom_repository_sha='b'*40,
+                          prepare_workflow_run='456',client_update_identity={'channel':'nightly'},
+                          build_adapter_signature='c'*64)
+            (tree/'source-manifest.json').write_text(json.dumps(manifest))
+            expected={'flutter/pubspec.lock':'a'*64}
+            (tree/'windows-arm64-transform.json').write_text(json.dumps({'after':expected}))
+            env=dict(BUILD_CHANNEL='nightly',BUILD_CONFIGURATION='PRODUCTION',
+                     RUNNER_OS='Windows',RUNNER_ARCH='ARM64',WINDOWS_ARCH='aarch64',
+                     UPSTREAM_EXPECTED_SHA=source,GITHUB_SHA='b'*40,GITHUB_RUN_ID='456',
+                     GITHUB_REPOSITORY=REPO,GITHUB_REF='refs/heads/main',
+                     GITHUB_EVENT_NAME='workflow_dispatch',
+                     GITHUB_WORKFLOW_REF=REPO+'/.github/workflows/nightly.yml@refs/heads/main',
+                     GITHUB_EVENT_PATH=str(event))
+            with patch.dict(os.environ,env,clear=True), \
+                    patch.object(arm,'verify_transform',return_value={'nightly_head':True,'signature':'c'*64}), \
+                    patch.object(native,'build') as build:
+                arm.build_locked(tree)
+                build.assert_called_once_with(tree.resolve(),manifest,expected,live_recipe=True)
+                with patch.dict(os.environ,{'GITHUB_EVENT_NAME':'pull_request'}), self.assertRaises(ValueError):
+                    arm.build_locked(tree)
+                self.assertEqual(build.call_count,1)
+
+    def test_shell_lock_resolution_matches_build_route(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        script=(arm.ROOT/'scripts/build/windows.sh').read_text()
+        # Execute the actual routing/command block with inert command stubs.
+        block=script[script.index('head_arm=false'):script.index('python3 "$root/scripts/release/package.py" package')]
+        stub=r'''
+python3() {
+    if [[ "$1" == -c ]]; then printf '%s\n' "$LIVE"; else printf 'python3 %s\n' "$*"; fi
+}
+flutter() { printf 'flutter %s\n' "$*"; }
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            tree=Path(tmp)
+            (tree/'flutter').mkdir()
+            cases=[
+                ('stable','aarch64',arm.CI_STABLE_SOURCE,'true','build-locked',True),
+                ('stable','aarch64',arm.CI_STABLE_SOURCE,'false','build-locked',True),
+                ('nightly','aarch64','f'*40,'true','build-locked',True),
+                ('nightly','aarch64',arm.LOCKED_SOURCE,'false','build-locked',True),
+                ('ci','aarch64',arm.CI_STABLE_SOURCE,'false','windows_arm64_fixture build',True),
+                ('stable','aarch64','f'*40,'false','build.py',False),
+                ('stable','x86_64',arm.CI_STABLE_SOURCE,'true','build.py',False),
+            ]
+            for channel,arch,source,live,wanted,locked in cases:
+                with self.subTest(channel=channel,arch=arch,source=source,live=live):
+                    env=dict(os.environ,BUILD_CHANNEL=channel,WINDOWS_ARCH=arch,
+                             UPSTREAM_EXPECTED_SHA=source,LIVE=live,workspace=str(tree),
+                             RUSTDESK_ARM64_BRIDGE_DIR=str(tree))
+                    out=subprocess.run(['bash','-eu','-c',stub+'\n'+block],env=env,
+                                       text=True,capture_output=True,check=True).stdout
+                    self.assertIn(wanted,out)
+                    self.assertEqual('flutter pub get --enforce-lockfile' in out,locked)
+                    if locked:
+                        self.assertNotIn('python3 build.py',out)
+
+    def test_live_native_script_digest_and_sequence_are_enforced(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build import windows_arm64_native as native
+        with tempfile.TemporaryDirectory() as tmp:
+            tree=Path(tmp)
+            script=tree/'build.py'
+            # This fake upstream script performs no real builds.
+            script.write_text("import os\n"
+                              "def system2(command): pass\n"
+                              "def main():\n"
+                              "    os.chdir('libs/virtual_display/dylib')\n"
+                              "    system2('cargo build --locked --release')\n"
+                              "    os.chdir('../../..')\n"
+                              "    system2('cargo build --locked --features hwcodec,flutter --lib --release')\n"
+                              "    os.chdir('flutter')\n"
+                              "    system2('flutter build windows --release')\n")
+            (tree/'libs/virtual_display/dylib').mkdir(parents=True)
+            (tree/'flutter').mkdir()
+            lock=tree/'flutter/pubspec.lock'
+            lock.write_bytes(b'locked')
+            manifest={'files':{'build.py':native.sha(script)}}
+            expected={'flutter/pubspec.lock':native.sha(lock)}
+            native.build(tree,manifest,expected,live_recipe=True)
+            with self.assertRaisesRegex(ValueError,'unreviewed upstream build script'):
+                native.build(tree,manifest,expected)
+            script.write_text(script.read_text().replace('flutter build windows --release','flutter build windows --debug'))
+            with self.assertRaisesRegex(ValueError,'unreviewed upstream build script'):
+                native.build(tree,manifest,expected,live_recipe=True)
+            manifest['files']['build.py']=native.sha(script)
+            with self.assertRaisesRegex(ValueError,'unexpected Flutter command'):
+                native.build(tree,manifest,expected,live_recipe=True)
+
     def test_legacy_inventory_is_not_silently_expanded(self):
         sha = 'f'*40
         self.assertEqual(arm.transform_inputs(sha), arm.TRANSFORMS)

@@ -56,13 +56,17 @@ def checked_native_command(tree, expected, seen, command, original):
     seen.append(stage)
 
 
-def build(tree, manifest, expected):
-    """Run exact reviewed commands; caller owns admission and receipt verification."""
+def build(tree, manifest, expected, *, live_recipe=False):
+    """Run exact reviewed commands; live callers must verify their source/profile first.
+
+    Fixed-source recipes still require the pinned normalized build.py hash.
+    Live recipes require the prepared-source digest and the same command contract.
+    """
     tree=Path(tree).resolve()
     from scripts.platform.unified_drm import BUILD_SHA256
     raw=(tree/'build.py').read_bytes()
     require(sha(tree/'build.py')==manifest['files'].get('build.py')
-            and hashlib.sha256(raw.replace(b'\r\n',b'\n')).hexdigest()==BUILD_SHA256,
+            and (live_recipe or hashlib.sha256(raw.replace(b'\r\n',b'\n')).hexdigest()==BUILD_SHA256),
             'unreviewed upstream build script')
     cwd=Path.cwd()
     argv=sys.argv[:]

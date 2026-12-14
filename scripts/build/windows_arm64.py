@@ -150,15 +150,15 @@ def verify_transform(tree):
     return p
 
 def build_locked(tree):
-    """Production wrapper for the exact native sequence already exercised by CI."""
+    """Production wrapper for the locked sequence, including trusted live admission."""
     tree=Path(tree).resolve()
     manifest=json.loads((tree/'source-manifest.json').read_text())
     source=manifest.get('upstream_sha')
-    channel='stable' if source==CI_STABLE_SOURCE else 'nightly'
-    if source==CI_STABLE_SOURCE:
-        from scripts.build import stable_dryrun_admission
-        stable_dryrun_admission.manifest_context(manifest)
-    if (source not in LOCKED_TRANSFORM_SOURCES or os.environ.get('BUILD_CHANNEL')!=channel
+    live = nightly_head.active(source)
+    channel = os.environ.get('BUILD_CHANNEL') if live else ('stable' if source == CI_STABLE_SOURCE else 'nightly')
+    if (not isinstance(source, str) or len(source) != 40 or
+            (not live and source not in LOCKED_TRANSFORM_SOURCES) or
+            channel not in ('stable','nightly') or os.environ.get('BUILD_CHANNEL')!=channel
             or os.environ.get('BUILD_CONFIGURATION')!='PRODUCTION'
             or os.environ.get('RUNNER_OS')!='Windows' or os.environ.get('RUNNER_ARCH')!='ARM64'
             or os.environ.get('WINDOWS_ARCH')!='aarch64'
@@ -168,11 +168,24 @@ def build_locked(tree):
             or manifest.get('client_update_identity',{}).get('channel')!=channel
             or 'formal_validation' in manifest):
         raise ValueError('ARM64 locked production worker context mismatch')
-    # Do not substitute the CI fixture receipt or grant a recipe approval here.
-    verify_transform(tree)
+    if not live and source==CI_STABLE_SOURCE:
+        from scripts.build import stable_dryrun_admission
+        stable_dryrun_admission.manifest_context(manifest)
+    # Live admission is still owned by the trusted Nightly/Stable Proof resolver.
+    # Never replace its production transform receipt with CI fixture evidence.
+    profile = verify_transform(tree)
+    if live and (profile.get('nightly_head') is not True
+                 or profile.get('signature') != manifest.get('build_adapter_signature')
+                 or not profile.get('signature')):
+        raise ValueError('ARM64 live recipe provenance mismatch')
     receipt=json.loads((tree/'windows-arm64-transform.json').read_text())
     from scripts.build import windows_arm64_native
-    windows_arm64_native.build(tree,manifest,receipt['after'])
+    if live and source not in LOCKED_TRANSFORM_SOURCES:
+        # A new live source must retain the reviewed native command sequence
+        # and its own verified build.py digest; never relax the fixed pins.
+        windows_arm64_native.build(tree,manifest,receipt['after'],live_recipe=True)
+    else:
+        windows_arm64_native.build(tree,manifest,receipt['after'])
     verify_transform(tree)
 
 
