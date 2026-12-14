@@ -43,6 +43,7 @@ def context(env, event):
             and bool(re.fullmatch(r"[1-9][0-9]*", env.get("GITHUB_RUN_ID", "")))
             and isinstance(inputs, dict) and set(inputs) == {"source_sha", "target", "profile"}
             and inputs["source_sha"] == read(POLICY)["native_source"]["sha"]
+            and isinstance(inputs["target"], str) and isinstance(inputs["profile"], str)
             and inputs["target"] in TARGETS and inputs["profile"] in PROFILES
             and (inputs["target"] == "macos-x86_64" or inputs["profile"] in ("off", "balanced")))
 
