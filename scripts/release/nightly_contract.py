@@ -674,6 +674,17 @@ class NightlyTests(unittest.TestCase):
         self.assertIn("inputs.release_mode == 'dry-run'",unsigned['if'])
         self.assertIn("vars.ANDROID_PRODUCTION_SIGNING_ENABLED != 'true'",unsigned['if'])
         draft=w['jobs']['draft']
+        # Optional skipped ancestors must not suppress a qualified Draft.
+        # Keep explicit direct-dependency success and production mode guards.
+        self.assertIn('!cancelled()',draft['if'])
+        self.assertIn("needs.resolve.result == 'success'",draft['if'])
+        self.assertIn("needs.aggregate.result == 'success'",draft['if'])
+        self.assertIn("inputs.release_mode == 'draft'",draft['if'])
+        stable_draft=yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())['jobs']['draft']
+        self.assertIn('!cancelled()',stable_draft['if'])
+        self.assertIn("needs.aggregate.result == 'success'",stable_draft['if'])
+        self.assertIn("needs.aggregate.outputs.draft_needed == 'true'",stable_draft['if'])
+        self.assertIn("inputs.release_mode == 'draft'",stable_draft['if'])
         self.assertEqual(draft['permissions'],{'contents':'write','actions':'read'})
         self.assertNotIn('propose-interface-review',w['jobs'])
         self.assertNotIn('interface-review',w['jobs'])

@@ -588,6 +588,7 @@ jobs:
     name: 07 · Stable draft
     needs: aggregate
     if: >-
+      !cancelled() &&
       inputs.formal_source_sha == '' &&
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&

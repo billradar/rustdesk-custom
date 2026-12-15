@@ -535,11 +535,13 @@ jobs:
       group: rustdesk-nightly-release-write
       cancel-in-progress: false
     if: >-
+      !cancelled() &&
       inputs.main_route_plan == '' &&
       inputs.formal_source_sha == '' &&
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == format('{0}/.github/workflows/nightly.yml@refs/heads/main', github.repository) &&
       github.event_name == 'workflow_dispatch' && inputs.release_mode == 'draft' &&
+      needs.resolve.result == 'success' &&
       needs.resolve.outputs.dedup_skip != 'true' &&
       needs.aggregate.result == 'success'
     runs-on: ubuntu-22.04
