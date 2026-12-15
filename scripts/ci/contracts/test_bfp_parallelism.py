@@ -23,3 +23,16 @@ class ParallelismTests(unittest.TestCase):
         apply(self.resources, self.env)
         self.assertEqual(self.env["CARGO_BUILD_JOBS"], "2")
         self.assertEqual(self.env["VCPKG_MAX_CONCURRENCY"], "4")
+
+    def test_cross_platform_only_in_explicit_trial(self):
+        for platform, arch, host in (("macos", "aarch64", "Darwin"),
+                                     ("windows", "x86_64", "Windows"),
+                                     ("windows", "aarch64", "Windows"),
+                                     ("android", "aarch64", "Linux")):
+            env = dict(self.env, PLATFORM=platform, PLATFORM_ARCH=arch)
+            resources = dict(self.resources, os=host, logical_cpu=4, memory_mib=7168)
+            self.assertEqual(plan(resources, env), {})
+            env.update(BFP_TRIAL="balanced", BFP_TRIAL_ACTIVE="true")
+            self.assertEqual(plan(resources, env), dict.fromkeys(KEYS, "2"))
+            self.assertEqual(plan(resources, dict(env, BUILD_CHANNEL="stable")), {})
+            self.assertEqual(plan(resources, dict(env, PLATFORM="linux")), {})

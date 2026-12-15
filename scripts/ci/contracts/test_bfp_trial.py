@@ -20,7 +20,7 @@ class TrialTests(unittest.TestCase):
     def test_exact_scope_and_no_cif_gate(self):
         env, event = self.fixture()
         p = t.make_plan(env, event)
-        self.assertEqual([r["id"] for r in p["targets"]], ["macos-x86_64-standard", "macos-x86_64-sos"])
+        self.assertEqual([r["id"] for r in p["targets"]], ["macos-x86_64-sos", "macos-x86_64-standard"])
         self.assertFalse(p["release_eligible"])
         verify_plan(p, canonical_matrix(), env["GITHUB_SHA"])
         with self.assertRaisesRegex(ValueError, "native-only"):
@@ -45,3 +45,19 @@ class TrialTests(unittest.TestCase):
         plain = {"BUILD_CHANNEL": "stable"}
         t.configure(plain)
         self.assertEqual(plain, {"BUILD_CHANNEL": "stable"})
+
+    def test_cross_platform_scope_and_experimental_flags(self):
+        for target, (os_name, arch) in t.HOSTS.items():
+            platform, target_arch = target.split("-")
+            env, event = self.fixture("balanced", target)
+            env.update(PLATFORM=platform, PLATFORM_ARCH=target_arch,
+                       RUNNER_OS=os_name, RUNNER_ARCH=arch)
+            p = t.make_plan(env, event)
+            self.assertEqual(len(p["targets"]), 1 if platform == "android" else 2)
+            t.configure(env, event)
+            self.assertEqual(env["BFP_TRIAL_ACTIVE"], "true")
+            if target != "macos-x86_64":
+                _, bad = self.fixture("thin-lto", target)
+                self.assertFalse(t.context(env, bad))
+        env, event = self.fixture("balanced", "android-aarch64")
+        self.assertFalse(t.context(env, {"inputs": dict(event["inputs"], target="linux-x86_64")}))

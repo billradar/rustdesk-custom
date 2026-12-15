@@ -639,6 +639,7 @@ jobs:
       PLATFORM: windows
       PLATFORM_ARCH: aarch64
       WINDOWS_ARCH: aarch64
+      BFP_TRIAL: ${{ fromJSON(inputs.cif_plan).bfp_trial || '' }}
       VARIANT: ${{ matrix.variant }}
       BFP_DESKTOP_PAIR: ${{ matrix.paired }}
       EXPECTED_RUNNER: windows-11-arm
@@ -755,12 +756,27 @@ jobs:
         run: test "$SDK_RESULT" = success
       - name: Shared native Windows build and EXE/MSI package validation
         env:
+          BFP_TRIAL_SDK: ${{ steps.worker-sdk.outputs.archive_reused }}
+          BFP_TRIAL_CRATES: ${{ steps.worker-pool.outputs.crates }}
+          BFP_TRIAL_NATIVE: ${{ steps.worker-pool.outputs.native }}
+          BFP_TRIAL_GRADLE: ${{ steps.worker-pool.outputs.gradle }}
           RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/native/arm-bridge
         run: |
           source scripts/validation/test_config.sh
           python3 scripts/platform/run_platform.py
       - name: Bind completed ARM64 package to actual worker observations
         run: python3 -m scripts.ci.native_completion .work/native/windows-arm64-report/report.json windows aarch64 "$VARIANT"
+      - name: Bind ARM64 compiler trial metadata to checked package
+        if: success() && env.BFP_TRIAL != ''
+        run: python3 -m scripts.ci.bfp_trial sample --report .work/native/windows-arm64-report/report.json
+      - name: Retain ARM64 compiler trial metadata only
+        if: success() && env.BFP_TRIAL != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: bfp-trial-windows-aarch64-${{ matrix.variant }}-${{ github.run_id }}
+          path: .work/target-diagnostic/bfp-trial.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Remove installable test packages and scratch source
         if: always()
         run: rm -rf -- .work/native/source .work/native/arm-bridge .work/formal-bundle artifacts
