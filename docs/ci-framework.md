@@ -103,7 +103,7 @@ Hosted PR A correction: #310 run 48851854918 restored incomplete NDK trees on An
 
 CI-only pinned POSIX Git fetch and formal Intel macOS locked Cargo prefetch retry transient network diagnostics after 10 and 30 seconds within 300 and 600 seconds respectively. Git source verification still runs before checkout. Cargo must preserve the lock. Fetch logs contain status, retry count and elapsed time only. CocoaPods retries only the install command on CDN DNS errors, including in shared CD workers. These local retries do not authorize a fresh job after exhaustion.
 
-The read-only BRF observer recognizes failed Android host APT fetches and rustup distribution DNS errors, along with runner capacity/communication failures and SDK download exhaustion. No job replay or artifact retention prerequisite exists; in-job dependency retry budgets are unchanged.
+The read-only BRF observer recognizes failed Android host APT fetches and rustup distribution DNS errors, along with runner capacity/communication failures and SDK download exhaustion. No job replay or artifact retention prerequisite exists; in-job dependency retry budgets are unchanged. For terminal jobs with exactly one started step still marked in progress by GitHub, the dashboard reports that step separately from a concluded failure. This records the last known phase even if logs are unavailable; it does not prove which command caused a runner disconnect.
 
 ### BRF integration (observation only)
 
