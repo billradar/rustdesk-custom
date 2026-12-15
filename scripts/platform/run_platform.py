@@ -16,6 +16,8 @@ def redact(text):
 steps=commands(os.environ)
 from scripts.build.bfp_resources import report as report_resources
 resources=report_resources()
+from scripts.ci.bfp_trial import configure as configure_trial
+configure_trial(os.environ)
 from scripts.build.bfp_parallelism import apply as apply_parallelism
 apply_parallelism(resources, os.environ)
 if platform=='windows':
