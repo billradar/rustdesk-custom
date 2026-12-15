@@ -1,0 +1,66 @@
+name: BFP candidate admission (inspection only)
+'on':
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Current draft stack tip PR, or 0 for protected main
+        required: true
+        type: string
+      cif_run:
+        description: Latest exact successful L3 CIF run ID
+        required: true
+        type: string
+      head:
+        description: Exact current Git head SHA
+        required: true
+        type: string
+      base:
+        description: Exact current PR base SHA (main SHA when PR=0)
+        required: true
+        type: string
+      merge:
+        description: Exact current PR test-merge SHA (main SHA when PR=0)
+        required: true
+        type: string
+      source:
+        description: Exact upstream SHA in the L3 plan
+        required: true
+        type: string
+      recipe_digest:
+        description: Exact recipe SHA256 in the L3 DRF evidence
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  inspect:
+    name: Inspect candidate without execution authority
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+    - name: Require the protected current-main event shape before checkout
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REPOSITORY" = 'billradar/rustdesk-custom'
+        test "$GITHUB_REPOSITORY_ID" = '1399548376'
+        test "$GITHUB_EVENT_NAME" = 'workflow_dispatch'
+        test "$GITHUB_REF" = 'refs/heads/main'
+        test "$GITHUB_REF_PROTECTED" = 'true'
+        test "$GITHUB_WORKFLOW_REF" = 'billradar/rustdesk-custom/.github/workflows/bfp-candidate-admission.yml@refs/heads/main'
+        test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+        test "$GITHUB_RUN_ATTEMPT" = '1'
+        test "$GITHUB_ACTOR" = 'billradar'
+        test "$GITHUB_ACTOR_ID" = '56966687'
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+        fetch-depth: 1
+        submodules: false
+    - name: Read current topology and exact CIF evidence (no candidate execution)
+      env:
+        CIF_STACK_TOKEN: ${{ github.token }}
+      run: python3 -m scripts.ci.bfp_admission_only
