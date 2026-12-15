@@ -734,7 +734,9 @@ class NightlyTests(unittest.TestCase):
         for channel in ('nightly','stable'):
             self.assertFalse((ROOT/f'.github/workflows/upstream-{channel}.yml').exists())
             self.assertEqual(main['jobs'][channel]['needs'],'resolve')
-        self.assertEqual(main['on']['schedule'],[{'cron':'41 * * * *'}, {'cron':'17 7,19 * * *'}])
+        self.assertEqual(main['on']['schedule'],[{'cron':'41 * * * *'},
+                                                 {'cron':'17 7,19 * * *'},
+                                                 {'cron':'0 6 * * *'}])
         self.assertEqual(main['jobs']['nightly']['permissions'],{'contents':'read','actions':'write'})
         self.assertIn('MAIN_HEAD',main['jobs']['nightly']['env'])
         names=[]
