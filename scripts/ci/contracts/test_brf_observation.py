@@ -78,6 +78,47 @@ class NetworkDiagnosisTests(unittest.TestCase):
         job['steps'] = [dict(name='Android official host dependencies',conclusion='failure')]
         self.assertEqual(reason(job,[],'INFRASTRUCTURE: SDK_INSTALL_RETRY_EXHAUSTED'),'SDK_DOWNLOAD')
 
+
+    def test_lost_runner_retains_only_explicit_unfinished_step(self):
+        from scripts.validation.build_reliability import classify, report_job
+        from scripts.validation.summary import insights, recovery_card
+
+        sdk = dict(number=14, name='Run ./.github/actions/worker-sdk',
+                   status='in_progress', started_at='2026-12-15T01:42:42Z')
+        pending = dict(number=33, name='Compile fixture', status='pending')
+        job = dict(id=234, name='native / macos · x86_64 · sos', conclusion='failure',
+                   steps=[dict(number=13, name='Platform preflight', status='completed',
+                               conclusion='success'), sdk, pending])
+        annotations = [dict(annotation_level='failure',
+                            message='The hosted runner lost communication with the server')]
+        result = classify(job, annotations, '')  # Individual job log may be unavailable.
+        record = report_job(job, result)
+        self.assertEqual(record['reason'], 'RUNNER_COMMUNICATION_LOSS')
+        self.assertIsNone(record['failed_step'])
+        self.assertEqual(record['unfinished_step'], sdk['name'])
+        self.assertEqual(record['unfinished_step_number'], 14)
+        report = dict(jobs=[record], observation_only=True, recovery='MANUAL_REVIEW')
+        for rendered in (recovery_card(report, 0), insights(dict(id=123), [job], report, [], 'local/test'),
+                         insights(dict(id=123), [job], None, [], 'local/test')):
+            self.assertIn('In progress at last update', rendered)
+            self.assertIn('worker&#45;sdk', rendered)
+            self.assertNotIn('Compile fixture', rendered)
+
+    def test_unfinished_step_requires_unique_started_unconcluded_step(self):
+        from scripts.validation.build_reliability import report_job
+        step = dict(number=1, name='SDK', status='in_progress', started_at='2026-12-15T01:42:42Z')
+        failed = dict(number=3, name='Compile', status='completed', conclusion='failure')
+        for steps in ([], [dict(step, status='pending')], [dict(step, started_at=None)],
+                      [dict(step, completed_at='2026-12-15T01:43:00Z')],
+                      [dict(step, conclusion='failure')], [step, dict(step, number=2)]):
+            job = dict(id=1, name='native', conclusion='failure', steps=[*steps, failed])
+            result = report_job(job, 'BUILD_OR_UNKNOWN')
+            self.assertIsNone(result['unfinished_step'])
+            self.assertEqual(result['failed_step'], 'SDK' if steps and steps[0].get('conclusion') == 'failure' else 'Compile')
+        for conclusion in ('success', None):
+            result = report_job(dict(id=1, name='native', conclusion=conclusion, steps=[step]), 'PASS')
+            self.assertIsNone(result['unfinished_step'])
+
     def test_fetch_budget(self):
         from scripts.build import brf_fetch
         import sys

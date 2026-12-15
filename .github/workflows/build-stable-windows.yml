@@ -109,6 +109,7 @@ jobs:
       UPSTREAM_TAG: ${{ inputs.channel == 'stable' && inputs.upstream_ref || '' }}
       PATCH_REVISION: ${{ inputs.revision }}
       BUILD_CONFIGURATION: PRODUCTION
+      BFP_PRODUCTION_PROFILE: ${{ vars.CD_BFP_COMPILER_PROFILE || 'baseline' }}
       RUSTDESK_ID_SERVER: ${{ vars.RUSTDESK_ID_SERVER }}
       RUSTDESK_RELAY_SERVER: ${{ vars.RUSTDESK_RELAY_SERVER }}
       RUSTDESK_API_SERVER: ${{ vars.RUSTDESK_API_SERVER }}
@@ -305,6 +306,7 @@ jobs:
       UPSTREAM_EXPECTED_SHA: ${{ inputs.upstream_sha }}
       UPSTREAM_TAG: ${{ inputs.channel == 'stable' && inputs.upstream_ref || '' }}
       BUILD_CONFIGURATION: PRODUCTION
+      BFP_PRODUCTION_PROFILE: ${{ vars.CD_BFP_COMPILER_PROFILE || 'baseline' }}
       CHANNEL: ${{ inputs.channel }}
       BUILD_CHANNEL: ${{ inputs.channel }}
     steps:
@@ -435,6 +437,7 @@ jobs:
       UPSTREAM_TAG: ${{ inputs.channel == 'stable' && inputs.upstream_ref || '' }}
       PATCH_REVISION: ${{ inputs.revision }}
       BUILD_CONFIGURATION: PRODUCTION
+      BFP_PRODUCTION_PROFILE: ${{ vars.CD_BFP_COMPILER_PROFILE || 'baseline' }}
       RUSTDESK_ID_SERVER: ${{ vars.RUSTDESK_ID_SERVER }}
       RUSTDESK_RELAY_SERVER: ${{ vars.RUSTDESK_RELAY_SERVER }}
       RUSTDESK_API_SERVER: ${{ vars.RUSTDESK_API_SERVER }}
@@ -654,6 +657,7 @@ jobs:
       UPSTREAM_EXPECTED_SHA: ${{ inputs.upstream_sha }}
       UPSTREAM_TAG: ${{ inputs.channel == 'stable' && inputs.upstream_ref || '' }}
       BUILD_CONFIGURATION: PRODUCTION
+      BFP_PRODUCTION_PROFILE: ${{ vars.CD_BFP_COMPILER_PROFILE || 'baseline' }}
       CHANNEL: ${{ inputs.channel }}
       BUILD_CHANNEL: ${{ inputs.channel }}
       WINDOWS_ARCH: aarch64

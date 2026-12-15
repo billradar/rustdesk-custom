@@ -42,6 +42,7 @@ jobs:
       BUILD_CHANNEL: ${{ inputs.channel }}
       NIGHTLY_UNIFIED: ${{ inputs.nightly_unified && 'true' || 'false' }}
       BUILD_CONFIGURATION: PRODUCTION
+      BFP_PRODUCTION_PROFILE: ${{ vars.CD_BFP_COMPILER_PROFILE || 'baseline' }}
       RUSTDESK_ID_SERVER: ${{ vars.RUSTDESK_ID_SERVER }}
       RUSTDESK_RELAY_SERVER: ${{ vars.RUSTDESK_RELAY_SERVER }}
       RUSTDESK_API_SERVER: ${{ vars.RUSTDESK_API_SERVER }}

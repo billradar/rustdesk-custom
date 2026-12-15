@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only failure classification and scheduling observations; never replay builds."""
-from scripts.ci.brf_reason import reason as brf_reason
+from scripts.ci.brf_reason import reason as brf_reason, unfinished_step
 
 import json
 import os
@@ -87,7 +87,10 @@ def report_job(job, reason):
     executed = bool(job.get('steps'))
     failed = next((step for step in job.get('steps') or []
                    if step.get('conclusion') in ('failure','timed_out')), {})
-    return dict(failed_step=failed.get('name'), failed_step_number=failed.get('number'), id=job['id'], name=job['name'], conclusion=job.get('conclusion'),
+    unfinished = unfinished_step(job)
+    return dict(failed_step=failed.get('name'), failed_step_number=failed.get('number'),
+                unfinished_step=unfinished.get('name'), unfinished_step_number=unfinished.get('number'),
+                id=job['id'], name=job['name'], conclusion=job.get('conclusion'),
                 runner_labels=job.get('labels', []), runner_name=job.get('runner_name', ''),
                 created_at=job.get('created_at'), started_at=job.get('started_at'),
                 completed_at=job.get('completed_at'), executed_steps=executed,

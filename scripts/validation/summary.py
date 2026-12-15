@@ -156,8 +156,9 @@ def recovery_card(report, maximum, current_attempt=None):
         ('Job replay','DISABLED'), ('Recovery','Fresh Run only, subject to router or manual admission'),
         ('Human intervention','YES' if faults else 'NO')])
     if faults:
-        output += table(('Fault job','Category','First failed step'),[
-            (j.get('name') or j.get('id'),j.get('reason'),j.get('failed_step') or 'Not recorded') for j in faults])
+        output += table(('Fault job', 'Category', 'First failed step', 'In progress at last update'), [
+            (j.get('name') or j.get('id'), j.get('reason'), j.get('failed_step') or 'Not recorded',
+             j.get('unfinished_step')) for j in faults])
         if str(report.get('workflow','')).split('@')[0] == '.github/workflows/nightly.yml':
             output += table(('Nightly job','Step number','First failed step'), [
                 (j.get('name'), j.get('failed_step_number'), j.get('failed_step') or 'No failed step reported')
@@ -217,6 +218,7 @@ def interval(start, end):
 
 def insights(run, jobs, recovery, history, repo):
     from statistics import median
+    from scripts.ci.brf_reason import unfinished_step
     output = ''
     waits, failures = [], []
     reasons = {j.get('id'): j.get('reason') for j in (recovery or {}).get('jobs', [])}
@@ -228,7 +230,7 @@ def insights(run, jobs, recovery, history, repo):
             waits.append((wait, name, ', '.join(job.get('labels') or [])))
         if job.get('conclusion') in ('failure', 'cancelled', 'timed_out', 'startup_failure'):
             step = next((s.get('name') for s in steps if s.get('conclusion') in ('failure', 'timed_out')), None)
-            failures.append((job.get('id'), name, step, reasons.get(job.get('id'))))
+            failures.append((job.get('id'), name, step, unfinished_step(job).get('name'), reasons.get(job.get('id'))))
     retries = [(j['name'], j['prior_failure']['attempt'], j['prior_failure']['result'],
                 j.get('run_attempt'), j['conclusion']) for j in jobs or []
                if j.get('prior_failure') and j.get('conclusion') in ('success', 'failure', 'timed_out', 'cancelled')]
@@ -242,7 +244,7 @@ def insights(run, jobs, recovery, history, repo):
     if stages:
         output += '### Release stages\n\n' + table(('Stage', 'GitHub result'), stages)
     if failures:
-        output += '### Failure diagnostics\n\n' + table(('Job ID', 'Job', 'First failed step', 'BRF reason'), failures)
+        output += '### Failure diagnostics\n\n' + table(('Job ID', 'Job', 'First failed step', 'In progress at last update', 'BRF reason'), failures)
         if re.fullmatch(r'[\w.-]+/[\w.-]+', repo) and type(run.get('id')) is int:
             output += ' · '.join(f"[Job {jid}](https://github.com/{repo}/actions/runs/{run['id']}/job/{jid})"
                                  for jid, *_ in failures if type(jid) is int and jid > 0) + '\n\n'

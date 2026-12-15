@@ -45,6 +45,8 @@
     "scripts/build/bfp_parallelism.py",
     "scripts/build/bfp_resources.py",
     "scripts/platform/run_platform.py",
-    ".github/workflows/bfp-compiler-pilot.yml"
+    ".github/workflows/bfp-compiler-pilot.yml",
+    "scripts/build/bfp_admission.py",
+    "metadata/ci/bfp-production-policy.json"
   ]
 }
