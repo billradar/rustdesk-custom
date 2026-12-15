@@ -96,6 +96,15 @@ BFP PR A adds CI-only portable Cargo crate archives, vcpkg ABI archives, officia
 
 BRF is a trusted default-branch read-only observer. The obsolete CD/DRF recovery modules, retry-outcome correlation and job replay tests are removed. Worker labels are mapped by the independent worker_labels.py module for audit/timing. Historical diagnostic records may describe retired recovery behavior. Fresh release dispatch remains the responsibility of the bounded Stable/Nightly routers. An explicit DRF failure requires a new complete dispatch. See docs/artifact-cleanup.md.
 
+Intel BFP source preflight is separate from timing and production. The manual
+protected-main `.github/workflows/bfp-intel-controller.yml` binds the review to
+the exact worker, tree/source/recipe and the same fresh 15-target CIF/DRF.
+Only the uncredentialed native Intel job executes reviewed source staging,
+Standard/off only. The source-only lock is reviewed and committed separately;
+missing lock or stale evidence blocks the run. Do not add release, signing,
+artifact upload, client compilation, cache writes, or production permissions to
+this entry. See `docs/audits/bfp-intel/README.md`.
+
 ## 3. Repository map: where to look first
 
 | Path | What it owns | Start here when... |

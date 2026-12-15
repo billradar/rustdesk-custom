@@ -1,6 +1,7 @@
 """Static workflow graph and reusable-call contract checks, without evaluation."""
 from collections import Counter
 from graphlib import TopologicalSorter
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -9,10 +10,20 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL = './.github/workflows/'
+INTEL_CALLER = 'bfp-intel-controller.yml'
+INTEL_WORKER = 'bfp-intel-executor.yml'
+INTEL_REPO = 'billradar/rustdesk-custom/.github/workflows/'
+INTEL_PIN = '45866d784d07d6a6a3450a4c226afd7e2e45a9cb'
+INTEL_SHA256 = 'bb72a0e57b938472ca7ba03fc26f51989a0dac270f68f8f2d78c4db8d144b929'
 
 
 def load():
-    return {p.name: yaml.safe_load(p.read_text()) for p in sorted((ROOT / '.github/workflows').glob('*.y*ml'))}
+    paths = {p.name: p for p in sorted((ROOT / '.github/workflows').glob('*.y*ml'))}
+    if INTEL_CALLER in paths:
+        worker = paths.get(INTEL_WORKER)
+        if worker is None or worker.is_symlink() or hashlib.sha256(worker.read_bytes()).hexdigest() != INTEL_SHA256:
+            raise ValueError('Intel worker contract does not match the reviewed immutable workflow')
+    return {name: yaml.safe_load(path.read_text()) for name, path in paths.items()}
 
 
 def needs(job):
@@ -20,12 +31,25 @@ def needs(job):
     return [raw] if isinstance(raw, str) else raw
 
 
-def contract(workflows, job):
+def contract(workflows, job, caller, key):
     ref = job.get('uses', '')
-    if not ref.startswith(LOCAL):
+    if (caller, key) == (INTEL_CALLER, 'prepare'):
+        # The only remote call admitted by this graph checker. A content check
+        # above binds the local interface used by the audit to the pinned file.
+        if (ref != INTEL_REPO + INTEL_WORKER + '@' + INTEL_PIN
+                or job.get('permissions') != {} or 'secrets' in job):
+            raise ValueError('Intel preflight worker must be pinned with no permissions or secrets')
+        name = INTEL_WORKER
+    elif ref.startswith(LOCAL):
+        name = ref[len(LOCAL):]
+        if name == INTEL_WORKER:
+            raise ValueError('Intel preflight requires the reviewed remote commit, not a local call')
+    else:
+        if ref.startswith(INTEL_REPO + INTEL_WORKER + '@'):
+            raise ValueError('Unexpected caller of the pinned Intel worker')
         return None
-    target = workflows[ref[len(LOCAL):]]
-    return target.get('on', target.get(True))['workflow_call'] or {}
+    target = workflows[name]
+    return name, target.get('on', target.get(True))['workflow_call'] or {}
 
 
 def audit(workflows):
@@ -43,10 +67,11 @@ def audit(workflows):
             if len(deps) != len(set(deps)) or set(deps) - jobs.keys():
                 raise ValueError(where + ' invalid needs ' + str(deps))
             graph.add(key, *deps)
-            interface = contract(workflows, job)
-            if interface is not None:
+            called = contract(workflows, job, file, key)
+            if called is not None:
+                target, interface = called
                 counts['calls'] += 1
-                calls.add(file, job['uses'][len(LOCAL):])
+                calls.add(file, target)
                 for field, provided in [('inputs', job.get('with', {})), ('secrets', job.get('secrets', {}))]:
                     if provided == 'inherit':
                         continue
@@ -63,8 +88,8 @@ def audit(workflows):
                     raise ValueError(where + ' missing direct dependency ' + dep)
                 if output:
                     producer = jobs[dep]
-                    called = contract(workflows, producer)
-                    if output not in (producer if called is None else called).get('outputs', {}):
+                    called = contract(workflows, producer, file, dep)
+                    if output not in (producer if called is None else called[1]).get('outputs', {}):
                         raise ValueError(f'{where} undeclared output {dep}.{output}')
                     counts['output_refs'] += 1
             for step in job.get('steps', []):
