@@ -1,0 +1,79 @@
+name: BFP Intel bridge and source only
+'on':
+  workflow_call:
+    inputs:
+      ticket:
+        required: true
+        type: string
+    outputs:
+      receipt:
+        value: ${{ jobs.intel.outputs.receipt }}
+permissions: {}
+jobs:
+  intel:
+    if: >-
+      github.repository_id == '1399548376' && github.repository_owner_id == '56966687' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == '1' && github.actor_id == '56966687' &&
+      github.actor == github.triggering_actor &&
+      github.workflow_ref == 'billradar/rustdesk-custom/.github/workflows/bfp-intel-controller.yml@refs/heads/main'
+    runs-on: macos-26-intel
+    timeout-minutes: 65
+    outputs:
+      receipt: ${{ steps.probe.outputs.receipt }}
+    env:
+      EXPECTED_RUNNER: macos-26-intel
+      PLATFORM: macos
+      PLATFORM_ARCH: x86_64
+      BUILD_CHANNEL: ci
+      BUILD_CONFIGURATION: TEST ONLY
+      FORMAL_VALIDATION: 'true'
+      PATCHSET: v4
+      VARIANT: standard
+      UPSTREAM_EXPECTED_SHA: c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
+      UPSTREAM_VERSION: '1.5.5'
+      ARTIFACT_IDENTITY: '1.5.5'
+    steps:
+      - name: Fetch only protected caller revision, without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=https GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git init -q
+          git fetch -q --no-recurse-submodules --no-tags --depth=1 https://github.com/billradar/rustdesk-custom.git "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Install preflight prerequisites, not a measured SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --no-cache-dir --no-deps -r requirements.txt
+          rustup toolchain install 1.75.0-x86_64-apple-darwin --profile minimal --component rustfmt --no-self-update
+          rustup run 1.75.0-x86_64-apple-darwin rustfmt --version
+      - name: Install verified Syft for Darwin Intel without running a moving installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$(mktemp -d "$RUNNER_TEMP/bfp-syft.XXXXXXXX")"
+          cd "$tools"
+          curl --disable --fail --silent --location --proto '=https' --proto-redir '=https' --max-redirs 3 --max-time 180 \
+            --max-filesize 268435456 --output syft.tgz https://github.com/anchore/syft/releases/download/v1.42.3/syft_1.42.3_darwin_amd64.tar.gz
+          echo 'c00d01b7c43504708c8922d643d1cbaefa62ca8876baa4d2c2cf4c3be43707a9  syft.tgz' | shasum -a 256 --check
+          tar -xzf syft.tgz syft
+          test -x syft
+          test ! -L syft
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Check source and clean local files; no client build or upload
+        id: probe
+        env:
+          BFP_TICKET: ${{ inputs.ticket }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          syft version | grep -Eq '^Version:[[:space:]]+1\.42\.3$'
+          RUSTUP_HOME="$(rustup show home)"
+          export RUSTUP_HOME
+          exec python3 -B -m scripts.ci.bfp_intel_wiring preflight
