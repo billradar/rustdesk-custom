@@ -1,0 +1,8 @@
+{
+  "scope": "bfp-intel-source-preflight-only-v1",
+  "executor_sha": "45866d784d07d6a6a3450a4c226afd7e2e45a9cb",
+  "tree_sha256": "f7b5cd7922754fe7d736961fb3355d31a025b3cd251c54b404ac49bfe90bfe53",
+  "source": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf",
+  "recipe_digest": "6b9a36f4387cb571facf58c41bed0049ab1778a5726c592e20841aa610351af1",
+  "bridge_manifest_sha256": "e6191a5a0dc5898b2951f0c4ada6df5bb64331bb0816ca130de66b8e17075a6d"
+}
