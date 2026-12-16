@@ -115,11 +115,10 @@ def snapshot(rows, event, env, ancestor):
                 root_sha=chain[0]['base_sha'], current=entry, tip=chain[-1], chain=chain)
 
 
-def fetch_rows(get=None):
-    get = api if get is None else get
+def fetch_rows():
     rows = []
     for page in range(1, 11):
-        result = get('/pulls?'+urlencode({'state':'open','per_page':100,'page':page,'sort':'created','direction':'asc'}))
+        result = api('/pulls?'+urlencode({'state':'open','per_page':100,'page':page,'sort':'created','direction':'asc'}))
         require(isinstance(result,list) and len(result)<=100, 'invalid pull request inventory')
         rows.extend(result)
         if len(result)<100:

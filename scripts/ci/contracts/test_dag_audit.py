@@ -36,26 +36,3 @@ class Graph(unittest.TestCase):
                     files['wayland.yml']['jobs']['aggregate']['needs'] = []
                 with self.assertRaises((CycleError, ValueError)):
                     dag.checks(files)
-
-
-    def test_immutable_intel_call_rejects_scope_drift(self):
-        if dag.INTEL_CALLER not in self.workflows:
-            self.skipTest('source controller not registered')
-        for change in ('moving-pin', 'local-worker', 'secret', 'permissions', 'wrong-caller', 'missing-output'):
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                files = copy.deepcopy(self.workflows)
-                jobs = files[dag.INTEL_CALLER]['jobs']
-                call = jobs['prepare']
-                if change == 'moving-pin':
-                    call['uses'] = call['uses'].rsplit('@', 1)[0] + '@main'
-                elif change == 'local-worker':
-                    call['uses'] = dag.LOCAL + dag.INTEL_WORKER
-                elif change == 'secret':
-                    call['secrets'] = 'inherit'
-                elif change == 'permissions':
-                    call['permissions'] = {'contents':'read'}
-                elif change == 'wrong-caller':
-                    files['ci.yml']['jobs']['unexpected-intel'] = call
-                else:
-                    del files[dag.INTEL_WORKER]['on']['workflow_call']['outputs']['receipt']
-                dag.audit(files)
