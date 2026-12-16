@@ -144,7 +144,7 @@ class Metrics:
                 self.flutter_macos.append(round(time.monotonic() - self.flutter_macos_started, 3))
                 self.flutter_macos_started = None
 
-    def finish(self, code, env):
+    def finish(self, code, env, *, rustc_observation=None):
         elapsed = round(time.monotonic() - self.started, 3)
         after = child_usage()
         cpu = rss = None
@@ -166,6 +166,8 @@ class Metrics:
                   "host_resources": self.resources,
                   "requested_jobs": {k: int(env[k]) if env.get(k, "").isdigit() else None
                                      for k in ("CARGO_BUILD_JOBS", "VCPKG_MAX_CONCURRENCY", "CMAKE_BUILD_PARALLEL_LEVEL")}}
+        if rustc_observation:
+            report["rustc_observation"] = rustc_observation
         # Diagnostics only, no raw logs, no credentials, no qualification claim.
         text = json.dumps(report, indent=2, allow_nan=False)
         print("BFP native entry measurements: " + text, flush=True)
@@ -174,4 +176,6 @@ class Metrics:
                 out.write("\n### BFP build measurements\n\n```json\n" + text + "\n```\n")
                 out.write("\nChild CPU/RSS are partial host accounting, not whole-tree peak or billed time. "
                           "Reported phase times can overlap; do not sum them.\n")
+        from scripts.ci.bfp_trial import observation
+        observation(env, report)
         return report

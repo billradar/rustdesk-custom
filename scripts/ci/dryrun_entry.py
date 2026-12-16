@@ -75,9 +75,14 @@ def make_plan(env, event, *, planning_attempt=None):
 
 
 def verify_caller_plan(p, env, event):
+    from scripts.ci import bfp_trial
+    if bfp_trial.context(env, event):
+        if p != bfp_trial.make_plan(env, event):
+            raise ValueError('BFP_TRIAL: native-only plan identity mismatch')
+        return
     kind = dispatch_kind(env, event)
     if kind is None:
-        if 'entry_kind' in p or 'purpose' in p:
+        if 'entry_kind' in p or 'purpose' in p or 'bfp_trial' in p:
             raise ValueError('DRF_ENTRY: native-only plan is not a CIF plan')
         return
     if p != make_plan(env, event, planning_attempt=p.get('planning_attempt')):

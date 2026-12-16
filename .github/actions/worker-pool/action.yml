@@ -1,6 +1,15 @@
 name: worker-pool
 description: Shared dependency setup with isolated channel admission
 outputs:
+  cargo_key:
+    description: Exact planned crates download cache key
+    value: ${{ steps.bfp-pool.outputs.cargo_key }}
+  vcpkg_key:
+    description: Exact planned native dependency archive cache key
+    value: ${{ steps.bfp-pool.outputs.vcpkg_key }}
+  gradle_key:
+    description: Exact planned Gradle downloads cache key
+    value: ${{ steps.bfp-pool.outputs.gradle_key }}
   crates:
     description: Worker observation for crates
     value: ${{ steps.bfp-crates-cache.outcome == 'success' && (steps.bfp-crates-cache.outputs.cache-hit == 'true' && 'true' || 'false') || '' }}

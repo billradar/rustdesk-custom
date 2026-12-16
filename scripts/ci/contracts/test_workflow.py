@@ -161,7 +161,24 @@ class WorkflowTests(unittest.TestCase):
                     self.assertEqual(set(job['with']),{'cif_plan'})
                     self.assertNotIn('secrets',job)
         self.assertEqual(callers,{('ci.yml','native'),('tag.yml','formal-dry-run'),
-                                  ('nightly.yml','formal-dry-run'),('dry-run-manual.yml','native')})
+                                  ('nightly.yml','formal-dry-run'),('dry-run-manual.yml','native'),
+                                  ('bfp-compiler-pilot.yml','native')})
+        pilot=yaml.safe_load((workflows/'bfp-compiler-pilot.yml').read_text())
+        self.assertEqual(set(pilot['on']),{'workflow_dispatch'})
+        self.assertEqual(pilot['permissions'],{})
+        for item in pilot["jobs"].values():
+            self.assertEqual(item["permissions"], {"contents":"read", "actions":"read"})
+        self.assertEqual(set(pilot["on"]["workflow_dispatch"]["inputs"]),
+                         {"custom_sha","source_sha","cif_run","recipe_digest","profile"})
+        self.assertIn("github.ref_protected", pilot["jobs"]["plan"]["if"])
+        self.assertNotIn("secrets", str(pilot))
+        self.assertEqual(set(pilot['jobs']),{'plan','native'})
+        for job in pilot['jobs'].values():
+            self.assertNotIn('secrets',job)
+            self.assertFalse(any(v=='write' for v in job.get('permissions',{}).values()))
+        self.assertEqual(pilot['jobs']['native']['needs'],'plan')
+        self.assertEqual(pilot['jobs']['native']['with']['cif_plan'],
+                         '${{ needs.plan.outputs.plan }}')
         w=yaml.safe_load((workflows/'dry-run.yml').read_text())
         self.assertEqual(w['on']['workflow_call']['inputs'],{'cif_plan':{'type':'string','required':True}})
         self.assertIs(w['jobs']['linux']['with']['reuse_prepared'],True)
