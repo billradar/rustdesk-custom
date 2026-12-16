@@ -121,10 +121,18 @@ class Metrics:
         self.compiling = 0
         self.flutter_macos_started = None
         self.flutter_macos = []
+        self.pub = self.vcpkg_outcome = None
+        self.pub_resolved = False
+        if env.get("BFP_TRIAL_ACTIVE") == "true":
+            from scripts.ci.bfp_trial_evidence import PubObservation, VcpkgObservation
+            self.pub, self.vcpkg_outcome = PubObservation(env), VcpkgObservation()
 
     def line(self, line):
         # Fixed patterns, numeric fields only. Unobserved stages remain absent.
         line = ANSI_CSI.sub("", line).strip()
+        if self.pub:
+            self.pub_resolved |= line == "Got dependencies!"
+            self.vcpkg_outcome.line(line)
         if line.startswith("Compiling "):
             self.compiling += 1
         if m := CARGO_FINISHED.match(line):
@@ -166,6 +174,9 @@ class Metrics:
                   "host_resources": self.resources,
                   "requested_jobs": {k: int(env[k]) if env.get(k, "").isdigit() else None
                                      for k in ("CARGO_BUILD_JOBS", "VCPKG_MAX_CONCURRENCY", "CMAKE_BUILD_PARALLEL_LEVEL")}}
+        if self.pub:
+            report["pub_packages"] = self.pub.finish(env, self.pub_resolved)
+            report["vcpkg_packages"] = self.vcpkg_outcome.finish(self.restored)
         if rustc_observation:
             report["rustc_observation"] = rustc_observation
         # Diagnostics only, no raw logs, no credentials, no qualification claim.

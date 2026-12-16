@@ -185,9 +185,13 @@ def sample(env, event, package_path):
             and item["upstream_sha"] == completion["upstream_sha"] == i["source_sha"]
             and item["run_id"] == completion["run_id"] == int(env["GITHUB_RUN_ID"])
             and item["attempt"] == completion["run_attempt"] == 1
+            and item["recipe_digest"] == i["recipe_digest"] and item["patchset"] == env["PATCHSET"]
+            and item["requested_profile"] == FLAGS.get(i["profile"], {})
             and item["measurements"]["exit_code"] == 0, "measurement or package identity mismatch")
     sizes = [x["size"] for x in report["packages"]]
     require(bool(sizes) and all(type(x) is int and x > 0 for x in sizes), "invalid package sizes")
+    from scripts.ci.bfp_trial_evidence import comparison_identity
+    comparison_identity(dict(item, completion=completion))
     item.update(schema="bfp-trial-sample-v1", package_sizes=sorted(sizes),
                 completion=completion, package_check="PASS", cross_run_reusable=False,
                 production_reusable=False)

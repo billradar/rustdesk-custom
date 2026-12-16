@@ -41,6 +41,7 @@
     "scripts/ci/bfp_sdk.py",
     "scripts/ci/bfp_desktop.py",
     "scripts/ci/bfp_trial.py",
+    "scripts/ci/bfp_trial_evidence.py",
     "scripts/build/bfp_build_metrics.py",
     "scripts/build/bfp_rustc_observe.py",
     "scripts/ci/bfp_candidate.py",

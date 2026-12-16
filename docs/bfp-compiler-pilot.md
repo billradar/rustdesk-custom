@@ -22,3 +22,14 @@ overlap and flags, CI recipe and exact dependency cache observations, not
 merely the requested environment variable. ARM/Windows/Linux/Android and
 candidate-stack execution remain separately unadmitted. Conventional CIF remains
 unchanged.
+
+The sample collector refuses missing runner image and actual Rust/Cargo/Flutter/
+Xcode/CMake/vcpkg versions, unresolved Pub package inventory, unclassified
+vcpkg restores, and unobserved or ineffective Rust treatment even when package
+checks pass. Flutter SDK archive status is separate from Pub: record actual
+resolved cached package roots before/after and the Pub lock digest, not a
+download-banner guess. Vcpkg compares actual installed, restored and source-built
+port evidence, not merely the archive hit.
+Run `python3 -m scripts.ci.bfp_trial_evidence sample1.json ...` on downloaded
+metadata from independently verified successful Actions runs. It rejects
+duplicate, unbalanced or mismatched arms, and never grants promotion.
