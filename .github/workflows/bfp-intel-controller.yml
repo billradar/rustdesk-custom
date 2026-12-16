@@ -1,0 +1,134 @@
+name: BFP Intel source preflight (not a benchmark)
+'on':
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Same-repository Draft Stack tip PR, or 0 for current protected main
+        required: true
+        type: string
+      cif_run:
+        description: Exact latest successful first-attempt L3 CIF run
+        required: true
+        type: string
+      head:
+        description: Head commit
+        required: true
+        type: string
+      base:
+        description: Base commit
+        required: true
+        type: string
+      merge:
+        description: Exact tested merge commit
+        required: true
+        type: string
+      source:
+        description: Official upstream commit
+        required: true
+        type: string
+      recipe_digest:
+        description: CIF recipe SHA-256
+        required: true
+        type: string
+      profile:
+        description: Source preparation only
+        type: choice
+        required: true
+        options: ['off']
+permissions: {}
+concurrency:
+  group: bfp-intel-source-preflight-v1
+  queue: max
+jobs:
+  admit:
+    if: >-
+      github.repository_id == '1399548376' && github.repository_owner_id == '56966687' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == '1' && github.actor_id == '56966687' &&
+      github.actor == github.triggering_actor
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: ${{ github.actor_id == '56966687' && github.ref == 'refs/heads/main' && github.ref_protected && vars.RELEASE_PRIORITY != 'off' && 'rustdesk-production-v1' || format('admit-bfp-{0}', github.run_id) }}
+      queue: max
+    outputs:
+      ticket: ${{ steps.check.outputs.ticket }}
+    steps:
+      - name: Require the protected current-main event shape before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'billradar/rustdesk-custom'
+          test "$GITHUB_REPOSITORY_ID" = '1399548376'
+          test "$GITHUB_EVENT_NAME" = 'workflow_dispatch'
+          test "$GITHUB_REF" = 'refs/heads/main'
+          test "$GITHUB_REF_PROTECTED" = 'true'
+          test "$GITHUB_WORKFLOW_REF" = 'billradar/rustdesk-custom/.github/workflows/bfp-intel-controller.yml@refs/heads/main'
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_ACTOR" = 'billradar'
+          test "$GITHUB_ACTOR_ID" = '56966687'
+          test "$GITHUB_REPOSITORY_OWNER_ID" = '56966687'
+          test "$GITHUB_ACTOR" = "$GITHUB_TRIGGERING_ACTOR"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+      - id: check
+        env:
+          CIF_STACK_TOKEN: ${{ github.token }}
+        run: exec python3 -BS -m scripts.ci.bfp_intel_wiring admit
+  prepare:
+    needs: admit
+    permissions: {}
+    uses: billradar/rustdesk-custom/.github/workflows/bfp-intel-executor.yml@45866d784d07d6a6a3450a4c226afd7e2e45a9cb
+    with:
+      ticket: ${{ needs.admit.outputs.ticket }}
+  recheck:
+    needs: [admit, prepare]
+    if: >-
+      ${{ !cancelled() && needs.admit.result == 'success' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require the protected current-main event shape before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'billradar/rustdesk-custom'
+          test "$GITHUB_REPOSITORY_ID" = '1399548376'
+          test "$GITHUB_EVENT_NAME" = 'workflow_dispatch'
+          test "$GITHUB_REF" = 'refs/heads/main'
+          test "$GITHUB_REF_PROTECTED" = 'true'
+          test "$GITHUB_WORKFLOW_REF" = 'billradar/rustdesk-custom/.github/workflows/bfp-intel-controller.yml@refs/heads/main'
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_ACTOR" = 'billradar'
+          test "$GITHUB_ACTOR_ID" = '56966687'
+          test "$GITHUB_REPOSITORY_OWNER_ID" = '56966687'
+          test "$GITHUB_ACTOR" = "$GITHUB_TRIGGERING_ACTOR"
+      - name: Require a successful, non-skipped preparation
+        env:
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+        run: test "$PREPARE_RESULT" = success
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+      - env:
+          CIF_STACK_TOKEN: ${{ github.token }}
+          BFP_TICKET: ${{ needs.admit.outputs.ticket }}
+          BFP_RECEIPT: ${{ needs.prepare.outputs.receipt }}
+        run: exec python3 -BS -m scripts.ci.bfp_intel_wiring recheck
