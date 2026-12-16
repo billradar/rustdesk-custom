@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import subprocess
 from scripts.build import recipe_admission
-from scripts.ci import bfp_intel_identity
 
 def require(ok,message):
     if not ok:
@@ -69,10 +68,6 @@ def platform_profile(profile, platform, arch):
 def context(sha):
     from scripts.ci.native_scope import active_context
     cif = active_context()
-    intel = bfp_intel_identity.from_env(os.environ)
-    if intel:
-        require(sha == STABLE_CANDIDATE, 'Intel exact reviewed native candidate required')
-        bfp_intel_identity.checkout(intel, Path(__file__).resolve().parents[2])
     require(os.environ.get('GITHUB_ACTIONS')=='true' and
             os.environ.get('GITHUB_REPOSITORY')=='billradar/rustdesk-custom' and
             (os.environ.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch') or cif) and
@@ -89,14 +84,14 @@ def context(sha):
             re.fullmatch(r'[1-9][0-9]*',os.environ.get('GITHUB_RUN_ID','')),
             'isolated CI-only dry-run context required')
     if sha in CANDIDATE_VERSIONS:
-        if cif or intel:
+        if cif:
             require(sha == STABLE_CANDIDATE, 'CIF exact reviewed native candidate required')
             candidate_signature(sha)
         else:
             _legacy_candidate_context(sha)
     else:
         recipe_admission.source(sha)
-    result = {'schema':'formal-prepared-source-v1','release_eligible':False,
+    return {'schema':'formal-prepared-source-v1','release_eligible':False,
             'configuration':'TEST ONLY','upstream_sha':sha,
             'custom_repository_sha':os.environ['GITHUB_SHA'],
             'workflow_run':os.environ['GITHUB_RUN_ID'],
@@ -104,10 +99,6 @@ def context(sha):
                 'metadata/platform/ci-candidates.json').read_bytes().replace(b'\r\n', b'\n')
                 + candidate_signature(sha).encode()).hexdigest()
                 if sha in CANDIDATE_VERSIONS else admission_digest())}
-    if intel:
-        result.update(schema='formal-bfp-intel-source-v1', custom_repository_sha=intel['custom_sha'],
-                      intel_experiment=intel)
-    return result
 
 
 def _legacy_candidate_context(sha):
@@ -142,13 +133,10 @@ def verify_manifest(manifest):
                 'formal source marker mismatch: '+key)
     require(manifest.get('patchset')=='v4' and
             manifest.get('custom_repository')==os.environ['GITHUB_REPOSITORY'] and
-            manifest.get('custom_repository_sha')==expected['custom_repository_sha'] and
+            manifest.get('custom_repository_sha')==os.environ['GITHUB_SHA'] and
             manifest.get('prepare_workflow_run')==os.environ['GITHUB_RUN_ID'] and
             manifest.get('client_update_identity',{}).get('channel')=='ci',
             'source manifest does not belong to this formal validation run')
-    if expected['schema'] == 'formal-bfp-intel-source-v1':
-        bfp_intel_identity.require_marker(actual, expected['intel_experiment'])
-        require(manifest.get('variant') == expected['intel_experiment']['variant'], 'Intel variant mismatch')
     require(manifest.get('build_adapter_signature')==(candidate_signature(sha) if sha in CANDIDATE_VERSIONS else recipe_admission.source(sha)['build_signature']),
             'prepared build signature changed')
     return manifest['formal_validation']

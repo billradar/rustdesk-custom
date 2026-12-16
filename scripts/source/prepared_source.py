@@ -5,7 +5,6 @@ from pathlib import Path, PurePosixPath
 from scripts.upstream.patchsets import patch_hash, verify, require_active
 from scripts.validation.compatibility import contracts
 from scripts.build.build_adapter import check
-from scripts.ci import bfp_intel_identity
 ROOT=Path(__file__).resolve().parents[2]
 
 def git(tree,*args):return subprocess.check_output(['git','-C',str(tree),*args],text=True).strip()
@@ -26,12 +25,7 @@ def verify_tree(tree,variant,sha,patchset,custom_sha,run_id,*,formal_validation=
         raise ValueError('Prepared patch source differs from the pinned commit')
     if formal_validation:
         from scripts.build.formal_validation import verify_manifest
-        verified = verify_manifest(manifest)
-        if verified['schema'] == 'formal-bfp-intel-source-v1':
-            if variant != verified['intel_experiment']['variant']:
-                raise ValueError('Intel source variant differs from the experiment')
-            if custom_sha != verified['custom_repository_sha']:
-                raise ValueError('Intel source custom SHA differs from the experiment')
+        verify_manifest(manifest)
     elif 'formal_validation' in manifest:
         raise ValueError('Formal validation source cannot enter a release worker')
     expected={'variant':variant,'upstream_sha':sha,'patchset':patchset,'custom_repository_sha':custom_sha,
@@ -112,12 +106,7 @@ def scan_prepared_source(tree):
                              + ' (value withheld)') from None
 
 
-def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False,intel_local_variant=None):
-    if bfp_intel_identity.requested(os.environ) or intel_local_variant is not None:
-        intel = bfp_intel_identity.from_env(os.environ)
-        if (not intel or not formal_validation or intel_local_variant != intel['variant']
-                or not ref == sha == bfp_intel_identity.SOURCE or name != 'v4'):
-            raise ValueError('Intel prepare requires a local test-only variant and exact fixed source')
+def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False):
     verify(name)
     if git(base,'rev-parse','HEAD')!=sha or git(base,'status','--porcelain','--ignore-submodules=none'):
         raise ValueError('Prepare requires clean exact official source')
@@ -127,17 +116,6 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False,intel_loca
         from scripts.build.formal_validation import context
         formal_marker=context(sha)
         if name!='v4':raise ValueError('Formal validation requires v4')
-    intel = (formal_marker or {}).get('intel_experiment')
-    if intel or intel_local_variant is not None:
-        if (not intel or intel_local_variant != intel['variant'] or
-                output.absolute() != ROOT/'.work/native' or output.resolve() != output.absolute()):
-            raise ValueError('Intel source stays in its local variant workspace')
-        if (base.absolute() != ROOT/'.work/bfp-input/official' or base.resolve() != base.absolute()
-                or bridge.absolute() != ROOT/'.work/bfp-input/bridge' or bridge.resolve() != bridge.absolute()):
-            raise ValueError('Intel bridge and source must belong to the local same-run stage')
-        from scripts.ci.bfp_intel_bridge import verify as verify_bridge
-        verify_bridge(bridge.resolve(), intel)
-    custom_sha = formal_marker['custom_repository_sha'] if formal_marker else os.environ['GITHUB_SHA']
     from scripts.build.formal_validation import build_profile
     profile=(build_profile(base,sha) if formal_validation else
              check(base,channel='nightly') if os.environ.get('BUILD_CHANNEL')=='nightly' else check(base))
@@ -157,12 +135,8 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False,intel_loca
         if formal_validation and policy != resolve_api_policy('https://api.test.invalid','https://fallback.api.test.invalid'):
             raise ValueError('Formal validation requires fictional API origins')
         api_digest = apply_api_policy(common, policy)
-    for variant in ((intel_local_variant,) if intel else ('standard','sos')):
-        tree=output/('source' if intel else variant)
-        if intel:
-            common.rename(tree)
-        else:
-            shutil.copytree(common,tree,symlinks=True)
+    for variant in ('standard','sos'):
+        tree=output/variant;shutil.copytree(common,tree,symlinks=True)
         if variant=='sos':
             for p in sorted((ROOT/'patchsets'/name/'sos').glob('*.patch')):
                 run('git','-C',tree,'apply','--check',p);run('git','-C',tree,'apply',p)
@@ -193,7 +167,7 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False,intel_loca
                   'upstream_version':profile['upstream_version'],'patchset':name,
                   'common_patch_hash':patch_hash('common',name),
                   'sos_patch_hash':patch_hash('sos',name) if variant=='sos' else None,
-                  'custom_repository':os.environ['GITHUB_REPOSITORY'],'custom_repository_sha':custom_sha,
+                  'custom_repository':os.environ['GITHUB_REPOSITORY'],'custom_repository_sha':os.environ['GITHUB_SHA'],
                   'variant':variant,'prepare_workflow_run':os.environ['GITHUB_RUN_ID'],
                   'client_update_identity':update_identity,
                   'branding_sha256':branding_sha256,
@@ -208,10 +182,7 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False,intel_loca
         if os.environ.get('NIGHTLY_PATCH_SHA'):
             manifest['patch_source_sha'] = os.environ['NIGHTLY_PATCH_SHA']
         (tree/'source-manifest.json').write_text(json.dumps(manifest,sort_keys=True,indent=2)+'\n', encoding='utf-8')
-        verify_tree(tree,variant,sha,name,custom_sha,os.environ['GITHUB_RUN_ID'],formal_validation=formal_validation)
-        if intel:
-            # The experiment never creates or consumes a prepared-source archive.
-            return tree
+        verify_tree(tree,variant,sha,name,os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'],formal_validation=formal_validation)
         bundle=output/('prepared-'+variant);bundle.mkdir()
         archive=bundle/'source.tar.gz'
         with tarfile.open(archive,'w:gz') as tar:tar.add(tree,arcname='source')
@@ -220,8 +191,6 @@ def prepare(base,output,ref,sha,name,bridge,*,formal_validation=False,intel_loca
     shutil.rmtree(common)
 
 def unpack(bundle,destination,variant,sha,name,*,formal_validation=False):
-    if bfp_intel_identity.requested(os.environ):
-        raise ValueError('Intel experiment cannot consume a prepared-source artifact')
     archive=bundle/'source.tar.gz';digest=hashlib.sha256(archive.read_bytes()).hexdigest()
     if (bundle/'SHA256SUMS').read_text(encoding='utf-8')!=digest+'  source.tar.gz\n':raise ValueError('Prepared archive checksum mismatch')
     destination.mkdir(parents=True,exist_ok=False)
