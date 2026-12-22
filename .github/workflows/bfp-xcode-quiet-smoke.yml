@@ -171,10 +171,92 @@ jobs:
             plain_invalid = subprocess.run([real, *bad[2:]], env=os.environ, capture_output=True)
             assert invalid.returncode == plain_invalid.returncode != 0
             assert not metadata.exists(), "failed command must not create evidence"
+            bundle = root / "build.xcresult"
+            cmd.extend(["-resultBundlePath", str(bundle)])
             run(cmd, env)
             from bfp_xcode_timing import validated_report
             report = validated_report(metadata.read_text())
             assert report is not None and report["wall_seconds"] > 0
-            print(json.dumps({"fixture": "flutter-3.24.5-argv-only", **report}, allow_nan=False))
+            import math
+            import re
+            def xc(*args):
+                return subprocess.run([real, "xcresulttool", *args], env=os.environ, text=True, capture_output=True, timeout=30)
+            
+            def unwrap(v):
+                if isinstance(v, dict):
+                    if "_value" in v:
+                        return v["_value"]
+                    if "_values" in v:
+                        return v["_values"]
+                return v
+            
+            def instant(v):
+                s = unwrap(v)
+                try:
+                    return float(s)
+                except (ValueError, TypeError):
+                    from datetime import datetime
+                    try:
+                        return datetime.fromisoformat(str(s).replace("Z","+00:00")).timestamp()
+                    except (ValueError, OverflowError, OSError):
+                        return None
+            
+            def timings(root_item):
+                valid = {"CompileC", "SwiftCompile", "SwiftDriver", "Ld", "PhaseScriptExecution", "CompileAssetCatalog", "CodeSign", "ProcessInfoPlistFile", "Copy", "Libtool"}
+                result = {}
+                queue = [root_item]
+                while queue:
+                    row = queue.pop()
+                    if isinstance(row, list):
+                        queue.extend(row)
+                    elif isinstance(row, dict):
+                        title = str(unwrap(row.get("title", "")))
+                        m = re.match(r"^([A-Za-z]+)(?:\s|$)", title)
+                        if m and m[1] in valid:
+                            start = instant(row.get("timeStartedRecording", row.get("startTime")))
+                            stop = instant(row.get("timeStoppedRecording", row.get("endTime")))
+                            elapsed = instant(row.get("duration"))
+                            if elapsed is None and start is not None and stop is not None:
+                                elapsed = stop - start
+                            if elapsed is not None and math.isfinite(elapsed) and 0 <= elapsed <= 480:
+                                item = result.setdefault(m[1], {"count": 0, "seconds": 0.0})
+                                item["count"] += 1
+                                item["seconds"] = round(item["seconds"] + elapsed, 6)
+                        queue.extend(row.values())
+                return result
+            
+            def decode(p):
+                if p.returncode or len(p.stdout) > 4_000_000:
+                    return None
+                try:
+                    return json.loads(p.stdout)
+                except (ValueError, RecursionError):
+                    return None
+            
+            build_help = xc("help", "get", "build-results")
+            log_help = xc("help", "get", "log")
+            legacy_help = xc("help", "get", "object")
+            output = None
+            method = None
+            if bundle.is_dir() and log_help.returncode == 0 and "--type" in log_help.stdout and "--path" in log_help.stdout:
+                reportable = decode(xc("get", "log", "--path", str(bundle), "--type", "build"))
+                if reportable is not None:
+                    output = timings(reportable)
+                    method = "get-log-json"
+            if not output and bundle.is_dir() and legacy_help.returncode == 0 and "--legacy" in legacy_help.stdout:
+                doc = decode(xc("get", "object", "--legacy", "--path", str(bundle), "--format", "json"))
+                act = unwrap(doc.get("actions", [])) if isinstance(doc, dict) else []
+                refs = {unwrap(item.get("actionResult", {}).get("logRef", {}).get("id")) for item in act if isinstance(item, dict)}
+                if len(refs) == 1 and isinstance(ref := next(iter(refs)), str) and re.fullmatch(r"[A-Za-z0-9_+=/~-]{4,500}", ref):
+                    log = decode(xc("get", "object", "--legacy", "--path", str(bundle), "--format", "json", "--id", ref))
+                    if log is not None:
+                        output = timings(log)
+                        method = "get-object-legacy"
+            build_data = None
+            if bundle.is_dir() and build_help.returncode == 0 and "--path" in build_help.stdout:
+                build_data = decode(xc("get", "build-results", "--path", str(bundle)))
+            print(json.dumps({"fixture": "flutter-3.24.5-argv-result-bundle", **report,
+                              "bundle_present": bundle.is_dir(), "build_results_json": isinstance(build_data, dict),
+                              "timing_method": method, "bundle_task_timings": output or None}, allow_nan=False))
         XCODE_FIXTURE
         python3 fixture.py
