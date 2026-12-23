@@ -115,6 +115,163 @@ jobs:
             sys.exit(main())
         EXACT_WRAPPER_00EA8EB
         printf '%s\n' 'fb37112a061aae6da8c4a430f8773e904df2bfa10dce428c87b8d7d666b0e5a6  bfp_xcode_timing.py' | shasum -a 256 -c -
+        cat > timing_extract.py <<'TIMING_PARSER'
+        import json, math, os, re, selectors, signal, subprocess, sys, time
+
+        def bounded(argv, limit=4_000_000, timeout=30):
+            deadline = time.monotonic() + timeout
+            buf = bytearray()
+            with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  start_new_session=True, bufsize=0) as p:
+                try:
+                    with selectors.DefaultSelector() as sel:
+                        sel.register(p.stdout, selectors.EVENT_READ)
+                        while True:
+                            left = deadline - time.monotonic()
+                            if left <= 0 or not sel.select(left):
+                                return "timeout", None
+                            chunk = os.read(p.stdout.fileno(), min(65536, limit + 1 - len(buf)))
+                            if not chunk:
+                                break
+                            if len(buf) + len(chunk) > limit:
+                                return "oversize", None
+                            buf.extend(chunk)
+                    try:
+                        rc = p.wait(timeout=max(0, deadline - time.monotonic()))
+                    except subprocess.TimeoutExpired:
+                        return "timeout", None
+                    return ("tool_error", None) if rc else ("ok", buf)
+                finally:
+                    if p.returncode is None:
+                        try:
+                            os.killpg(p.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+
+        def decode(status, buf):
+            if status != "ok":
+                return status, None
+            try:
+                doc = json.loads(buf)
+            except (ValueError, RecursionError):
+                return "invalid_or_truncated_json", None
+            if not isinstance(doc, (dict, list)) or not doc:
+                return "unexpected_schema", None
+            return "ok", doc
+
+        CATEGORIES = {"CompileC", "SwiftCompile", "Ld", "PhaseScriptExecution"}
+
+        def unwrap(v):
+            if isinstance(v, dict):
+                for key in ("_value", "_values"):
+                    if key in v:
+                        return v[key]
+            return v
+
+        def number(v):
+            v = unwrap(v)
+            if isinstance(v, bool):
+                return None
+            try:
+                return float(v)
+            except (ValueError, TypeError, OverflowError):
+                if not isinstance(v, str):
+                    return None
+                from datetime import datetime
+                try:
+                    return datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
+                except (ValueError, OverflowError, OSError):
+                    return None
+
+        def extract(doc, wall, required):
+            found = []
+            # Only ancestor/descendant activities subsume one another; unrelated
+            # tasks may overlap in time and remain separate cumulative durations.
+            def visit(x):
+                if isinstance(x, list):
+                    return any([visit(y) for y in x])
+                if not isinstance(x, dict):
+                    return False
+                nested = any([visit(y) for y in x.values()])
+                title = unwrap(x.get("title"))
+                cmd = re.match(r"^([A-Za-z]+)(?:\s|$)", title) if isinstance(title, str) else None
+                if not cmd or cmd[1] not in CATEGORIES:
+                    return nested
+                if nested:
+                    return True
+                start = number(x.get("timeStartedRecording", x.get("startTime")))
+                stop = number(x.get("timeStoppedRecording", x.get("endTime")))
+                duration = number(x.get("duration"))
+                interval = stop - start if start is not None and stop is not None else None
+                elapsed = duration if duration is not None else interval
+                supplied_bad = "duration" in x and duration is None
+                if (supplied_bad or elapsed is None or not math.isfinite(elapsed)
+                        or not 0 <= elapsed <= wall * 1.05 + 1
+                        or (interval is not None and (not math.isfinite(interval)
+                            or interval < 0 or abs(interval - elapsed) > 0.05))):
+                    found.append(None)
+                else:
+                    found.append((cmd[1], title, start, stop, elapsed))
+                return True
+            try:
+                visit(doc)
+            except RecursionError:
+                return "unexpected_schema", None
+            if not found:
+                return "missing_activities", None
+            if None in found:
+                return "incomplete_activity_timing", None
+            seen = {}
+            results = {}
+            for category, title, start, stop, elapsed in found:
+                if start is not None and stop is not None:
+                    key = (category, title, start, stop)
+                    if key in seen:
+                        if not math.isclose(seen[key], elapsed, abs_tol=0.000001):
+                            return "conflicting_duplicate", None
+                        continue
+                    seen[key] = elapsed
+                else:
+                    # No stable identity for timing-only records: repeats would be ambiguous.
+                    key = (category, title)
+                    if key in seen:
+                        return "ambiguous_duplicate", None
+                    seen[key] = elapsed
+                item = results.setdefault(category, {"count": 0, "cumulative_task_seconds": 0.0})
+                item["count"] += 1
+                item["cumulative_task_seconds"] += elapsed
+            if not required <= results.keys():
+                return "incomplete_categories", None
+            for item in results.values():
+                item["cumulative_task_seconds"] = round(item["cumulative_task_seconds"], 6)
+            return "ok", results
+
+        def tests():
+            row = {"title": {"_value": "CompileC synthetic"}, "startTime": 1200, "endTime": 1800}
+            other = dict(row, title="CompileC concurrent", startTime=1201, endTime=1801)
+            wrapped = dict(row, subSections={"_values": [row, dict(row), other]})
+            assert extract(wrapped, 631, {"CompileC"}) == ("ok", {
+                "CompileC": {"count": 2, "cumulative_task_seconds": 1200.0}})
+            assert extract(row, 500, {"CompileC"}) == ("incomplete_activity_timing", None)
+            assert extract({"title": "Ld missing"}, 631, {"Ld"}) == ("incomplete_activity_timing", None)
+            assert extract(row, 631, {"Ld"}) == ("incomplete_categories", None)
+            assert extract({"root": "wrong"}, 631, {"Ld"}) == ("missing_activities", None)
+            assert extract([{"title":"Ld a", "duration":1}]*2, 631, {"Ld"}) == ("ambiguous_duplicate", None)
+            def probe(code, **kwargs):
+                return decode(*bounded([sys.executable, "-c", code], **kwargs))
+            assert probe('print("x" * 10000)', limit=1024) == ("oversize", None)
+            assert probe('print("{")') == ("invalid_or_truncated_json", None)
+            assert probe('print("42")') == ("unexpected_schema", None)
+            assert probe('import time; time.sleep(2)', timeout=0.1) == ("timeout", None)
+            assert probe('raise SystemExit(2)') == ("tool_error", None)
+            assert probe('print("{}")') == ("unexpected_schema", None)
+            assert probe('print("{\\"a\\":1}")') == ("ok", {"a": 1})
+            print("timing parser: 13 synthetic checks passed", flush=True)
+
+        if __name__ == "__main__":
+            tests()
+        TIMING_PARSER
+        python3 timing_extract.py
         cat > fixture.py <<'XCODE_FIXTURE'
         #!/usr/bin/env python3
         """Exercise the Flutter 3.24.5 command boundary without installing Flutter."""
@@ -138,25 +295,31 @@ jobs:
             scheme.mkdir(parents=True)
             workspace.mkdir()
             (workspace / "contents.xcworkspacedata").write_text('<Workspace version="1.0"><FileRef location="group:Runner.xcodeproj"/></Workspace>')
-            ids = {k: f"{i:024X}" for i,k in enumerate(("proj","group","plist","tlist","pconf","tconf","target","script"),1)}
+            ids = {k: f"{i:024X}" for i,k in enumerate(("proj","group","plist","tlist","pconf","tconf","target","script","src","srcphase","srcbuild","product","products"),1)}
+            (root / "main.c").write_text("int main(void) { return 0; }\n")
             (project / "project.pbxproj").write_text(('''// !$*UTF8*$!
         {
          archiveVersion = 1;
          classes = {};
          objectVersion = 56;
          objects = {
-         @proj@ = {isa = PBXProject; buildConfigurationList = @plist@; mainGroup = @group@; compatibilityVersion = "Xcode 14.0"; projectDirPath = ""; targets = (@target@);};
-         @group@ = {isa = PBXGroup; children = (); sourceTree = "<group>";};
+         @proj@ = {isa = PBXProject; buildConfigurationList = @plist@; mainGroup = @group@; compatibilityVersion = "Xcode 14.0"; projectDirPath = ""; targets = (@target@); productRefGroup = @products@;};
+         @group@ = {isa = PBXGroup; children = (@src@, @products@); sourceTree = "<group>";};
          @plist@ = {isa = XCConfigurationList; buildConfigurations = (@pconf@); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
          @tlist@ = {isa = XCConfigurationList; buildConfigurations = (@tconf@); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
          @pconf@ = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx;}; name = Release;};
-         @tconf@ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO;}; name = Release;};
-         @target@ = {isa = PBXAggregateTarget; buildConfigurationList = @tlist@; buildPhases = (@script@); dependencies = (); name = Runner; productName = Runner;};
-         @script@ = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "echo BFP_FIXTURE_PHASE";};
+         @tconf@ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO; PRODUCT_NAME = Runner; MACOSX_DEPLOYMENT_TARGET = 13.0;}; name = Release;};
+         @target@ = {isa = PBXNativeTarget; buildConfigurationList = @tlist@; buildPhases = (@script@, @srcphase@); buildRules = (); dependencies = (); name = Runner; productName = Runner; productReference = @product@; productType = "com.apple.product-type.tool";};
+         @src@ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = main.c; sourceTree = "<group>";};
+         @products@ = {isa = PBXGroup; children = (@product@); name = Products; sourceTree = "<group>";};
+         @product@ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = Runner; sourceTree = BUILT_PRODUCTS_DIR;};
+         @srcbuild@ = {isa = PBXBuildFile; fileRef = @src@;};
+         @srcphase@ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (@srcbuild@); runOnlyForDeploymentPostprocessing = 0;};
+         @script@ = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "echo BFP_FIXTURE_PHASE"; alwaysOutOfDate = 1;};
          };
          rootObject = @proj@;
         }
-        '''.replace('@proj@',ids['proj'])).replace('@group@',ids['group']).replace('@plist@',ids['plist']).replace('@tlist@',ids['tlist']).replace('@pconf@',ids['pconf']).replace('@tconf@',ids['tconf']).replace('@target@',ids['target']).replace('@script@',ids['script']))
+        '''.replace('@proj@',ids['proj'])).replace('@group@',ids['group']).replace('@plist@',ids['plist']).replace('@tlist@',ids['tlist']).replace('@pconf@',ids['pconf']).replace('@tconf@',ids['tconf']).replace('@target@',ids['target']).replace('@script@',ids['script']).replace('@src@',ids['src']).replace('@srcphase@',ids['srcphase']).replace('@srcbuild@',ids['srcbuild']).replace('@product@',ids['product']).replace('@products@',ids['products']))
             (scheme / "Runner.xcscheme").write_text(f'''<Scheme version="1.7"><BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{ids['target']}" BuildableName="Runner" BlueprintName="Runner" ReferencedContainer="container:Runner.xcodeproj"/></BuildActionEntry></BuildActionEntries></BuildAction></Scheme>''')
             fixture = Path(__file__).resolve().parent / "bfp_xcode_timing.py"
             shim = root / "xcrun"
@@ -177,86 +340,25 @@ jobs:
             from bfp_xcode_timing import validated_report
             report = validated_report(metadata.read_text())
             assert report is not None and report["wall_seconds"] > 0
-            import math
-            import re
-            def xc(*args):
-                return subprocess.run([real, "xcresulttool", *args], env=os.environ, text=True, capture_output=True, timeout=30)
-            
-            def unwrap(v):
-                if isinstance(v, dict):
-                    if "_value" in v:
-                        return v["_value"]
-                    if "_values" in v:
-                        return v["_values"]
-                return v
-            
-            def instant(v):
-                s = unwrap(v)
-                try:
-                    return float(s)
-                except (ValueError, TypeError):
-                    from datetime import datetime
-                    try:
-                        return datetime.fromisoformat(str(s).replace("Z","+00:00")).timestamp()
-                    except (ValueError, OverflowError, OSError):
-                        return None
-            
-            def timings(root_item):
-                valid = {"CompileC", "SwiftCompile", "SwiftDriver", "Ld", "PhaseScriptExecution", "CompileAssetCatalog", "CodeSign", "ProcessInfoPlistFile", "Copy", "Libtool"}
-                result = {}
-                queue = [root_item]
-                while queue:
-                    row = queue.pop()
-                    if isinstance(row, list):
-                        queue.extend(row)
-                    elif isinstance(row, dict):
-                        title = str(unwrap(row.get("title", "")))
-                        m = re.match(r"^([A-Za-z]+)(?:\s|$)", title)
-                        if m and m[1] in valid:
-                            start = instant(row.get("timeStartedRecording", row.get("startTime")))
-                            stop = instant(row.get("timeStoppedRecording", row.get("endTime")))
-                            elapsed = instant(row.get("duration"))
-                            if elapsed is None and start is not None and stop is not None:
-                                elapsed = stop - start
-                            if elapsed is not None and math.isfinite(elapsed) and 0 <= elapsed <= 480:
-                                item = result.setdefault(m[1], {"count": 0, "seconds": 0.0})
-                                item["count"] += 1
-                                item["seconds"] = round(item["seconds"] + elapsed, 6)
-                        queue.extend(row.values())
-                return result
-            
-            def decode(p):
-                if p.returncode or len(p.stdout) > 4_000_000:
-                    return None
-                try:
-                    return json.loads(p.stdout)
-                except (ValueError, RecursionError):
-                    return None
-            
-            build_help = xc("help", "get", "build-results")
-            log_help = xc("help", "get", "log")
-            legacy_help = xc("help", "get", "object")
-            output = None
-            method = None
-            if bundle.is_dir() and log_help.returncode == 0 and "--type" in log_help.stdout and "--path" in log_help.stdout:
-                reportable = decode(xc("get", "log", "--path", str(bundle), "--type", "build"))
-                if reportable is not None:
-                    output = timings(reportable)
-                    method = "get-log-json"
-            if not output and bundle.is_dir() and legacy_help.returncode == 0 and "--legacy" in legacy_help.stdout:
-                doc = decode(xc("get", "object", "--legacy", "--path", str(bundle), "--format", "json"))
-                act = unwrap(doc.get("actions", [])) if isinstance(doc, dict) else []
-                refs = {unwrap(item.get("actionResult", {}).get("logRef", {}).get("id")) for item in act if isinstance(item, dict)}
-                if len(refs) == 1 and isinstance(ref := next(iter(refs)), str) and re.fullmatch(r"[A-Za-z0-9_+=/~-]{4,500}", ref):
-                    log = decode(xc("get", "object", "--legacy", "--path", str(bundle), "--format", "json", "--id", ref))
-                    if log is not None:
-                        output = timings(log)
-                        method = "get-object-legacy"
-            build_data = None
-            if bundle.is_dir() and build_help.returncode == 0 and "--path" in build_help.stdout:
-                build_data = decode(xc("get", "build-results", "--path", str(bundle)))
-            print(json.dumps({"fixture": "flutter-3.24.5-argv-result-bundle", **report,
-                              "bundle_present": bundle.is_dir(), "build_results_json": isinstance(build_data, dict),
-                              "timing_method": method, "bundle_task_timings": output or None}, allow_nan=False))
+            from timing_extract import bounded, decode, extract
+            if not bundle.is_dir():
+                status, tasks = "bundle_missing", None
+            else:
+                probe, help_out = bounded([real, "xcresulttool", "help", "get", "log"], limit=65536)
+                if probe != "ok" or b"--type" not in help_out or b"--path" not in help_out:
+                    status, tasks = "log_interface_unavailable", None
+                else:
+                    status, doc = decode(*bounded([real, "xcresulttool", "get", "log", "--path", str(bundle), "--type", "build"]))
+                    tasks = None
+                    if status == "ok":
+                        status, tasks = extract(doc, report["wall_seconds"], {"CompileC", "Ld", "PhaseScriptExecution"})
+            print(json.dumps({"fixture": "flutter-3.24.5-argv-result-bundle-native-c",
+                              "subprocess_wall_seconds": report["wall_seconds"],
+                              "quiet_summary_observed": report["summary_observed"],
+                              "bundle_present": bundle.is_dir(), "timing_status": status,
+                              "bundle_task_timings": tasks, "lookup_and_nonzero_exit_preserved": True},
+                             allow_nan=False), flush=True)
+            if status != "ok":
+                raise SystemExit("required Xcode activities not verified: " + status)
         XCODE_FIXTURE
         python3 fixture.py
