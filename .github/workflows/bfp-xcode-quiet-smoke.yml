@@ -268,15 +268,98 @@ jobs:
             assert probe('print("{\\"a\\":1}")') == ("ok", {"a": 1})
             print("timing parser: 13 synthetic checks passed", flush=True)
 
+
+        def compare_fields(doc, wall, clock, status="ok"):
+            if status != "ok":
+                return {"status": status, "activities": None, "script_matches": []}
+
+            fields = ("duration", "timeStartedRecording", "timeStoppedRecording", "startTime", "endTime")
+            by_kind = {kind: [] for kind in ("CompileC", "Ld", "PhaseScriptExecution")}
+
+            def descend(node):
+                if isinstance(node, list):
+                    out = set()
+                    for item in node:
+                        out |= descend(item)
+                    return out
+                if not isinstance(node, dict):
+                    return set()
+                out = set()
+                for child in node.values():
+                    out |= descend(child)
+                title = unwrap(node.get("title"))
+                kind = title.split(maxsplit=1)[0] if isinstance(title, str) and title.split() else None
+                if kind not in by_kind or kind in out:
+                    return out
+                # This fixture has only one leaf of each kind; do not print titles or absolute timestamps.
+                shape = {}
+                vals = {}
+                for key in fields:
+                    if key not in node:
+                        continue
+                    original = node[key]
+                    v = unwrap(original)
+                    outer = "legacy_value" if isinstance(original, dict) and "_value" in original else "plain"
+                    scalar = {int: "number", float: "number", str: "string"}.get(type(v), "other")
+                    shape[key] = f"{outer}:{scalar}"
+                    vals[key] = number(original)
+
+                def finite_duration(value):
+                    if value is None or not math.isfinite(value) or not 0 <= value <= wall + 1:
+                        return None
+                    return round(value, 6)
+
+                def delta(key_a, key_b):
+                    left, right = vals.get(key_a), vals.get(key_b)
+                    return finite_duration(right - left) if left is not None and right is not None else None
+
+                row = {"fields": shape, "seconds": {
+                    "duration": finite_duration(vals.get("duration")),
+                    "recording_delta": delta("timeStartedRecording", "timeStoppedRecording"),
+                    "start_end_delta": delta("startTime", "endTime"),
+                }}
+                # Compare only exact repeats; repeated appearances with differing timing stay ambiguous.
+                ident = (title, tuple((k, vals.get(k)) for k in fields))
+                if not any(prev == ident for prev, _ in by_kind[kind]):
+                    by_kind[kind].append((ident, row))
+                return out | {kind}
+
+            try:
+                descend(doc)
+            except RecursionError:
+                return {"status": "unexpected_schema", "activities": None, "script_matches": []}
+            counts = {k: len(v) for k, v in by_kind.items()}
+            out = {k: v[0][1] if len(v) == 1 else None for k, v in by_kind.items()}
+            script = out["PhaseScriptExecution"]
+            matched = [k for k, v in script["seconds"].items() if v is not None and abs(v - clock) <= 0.35] if script else []
+            if set(counts.values()) != {1}:
+                matched = []
+            return {"status": "calibrated_script_only" if matched else "uncalibrated",
+                    "counts": counts, "activities": out, "script_matches": matched}
+        
+        def calibration_tests():
+            rows = [{"title": t, "duration": {"_value": "0.000566"}} for t in ("CompileC", "Ld", "PhaseScriptExecution")]
+            assert compare_fields(rows, 15, 4.00)["status"] == "uncalibrated"
+            rows[-1].update(startTime=100.00, endTime=104.05)
+            assert compare_fields(rows, 15, 4.00)["script_matches"] == ["start_end_delta"]
+            rows[-1].update(endTime=115.00)
+            assert compare_fields(rows, 15, 4.00)["script_matches"] == []
+            assert compare_fields(None, 15, 4.00, "oversize")["status"] == "oversize"
+            assert compare_fields(rows[1:], 15, 4.00)["status"] == "uncalibrated"
+            rows[-1].update(endTime=104.05)
+            assert compare_fields(rows + [dict(rows[-1], endTime=104.1)], 15, 4.00)["status"] == "uncalibrated"
+            print("calibration comparison: 6 synthetic checks passed", flush=True)
+
         if __name__ == "__main__":
             tests()
+            calibration_tests()
         TIMING_PARSER
         python3 timing_extract.py
         cat > fixture.py <<'XCODE_FIXTURE'
         #!/usr/bin/env python3
         """Exercise the Flutter 3.24.5 command boundary without installing Flutter."""
         from pathlib import Path
-        import json, os, shutil, subprocess, tempfile
+        import json, os, re, shutil, subprocess, sys, tempfile
         
         def run(args, env, *, ok=True):
             p = subprocess.run(args, env=env, text=True, capture_output=True)
@@ -296,6 +379,13 @@ jobs:
             workspace.mkdir()
             (workspace / "contents.xcworkspacedata").write_text('<Workspace version="1.0"><FileRef location="group:Runner.xcodeproj"/></Workspace>')
             ids = {k: f"{i:024X}" for i,k in enumerate(("proj","group","plist","tlist","pconf","tconf","target","script","src","srcphase","srcbuild","product","products"),1)}
+            clock_script = root / "calibration.py"
+            clock_file = root / "calibration-seconds.txt"
+            clock_script.write_text("import pathlib,sys,time\n"
+                                    "start=time.monotonic_ns()\n"
+                                    "time.sleep(4.0)\n"
+                                    "elapsed=(time.monotonic_ns()-start)/1e9\n"
+                                    "pathlib.Path(sys.argv[1]).write_text(str(elapsed))\n")
             (root / "main.c").write_text("int main(void) { return 0; }\n")
             (project / "project.pbxproj").write_text(('''// !$*UTF8*$!
         {
@@ -315,7 +405,7 @@ jobs:
          @product@ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = Runner; sourceTree = BUILT_PRODUCTS_DIR;};
          @srcbuild@ = {isa = PBXBuildFile; fileRef = @src@;};
          @srcphase@ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (@srcbuild@); runOnlyForDeploymentPostprocessing = 0;};
-         @script@ = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "echo BFP_FIXTURE_PHASE"; alwaysOutOfDate = 1;};
+         @script@ = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(BFP_CLOCK_SCRIPT)"); outputPaths = ("$(BFP_CLOCK_FILE)"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "\\"$BFP_CLOCK_PYTHON\\" \\"$BFP_CLOCK_SCRIPT\\" \\"$BFP_CLOCK_FILE\\""; alwaysOutOfDate = 1;};
          };
          rootObject = @proj@;
         }
@@ -328,7 +418,7 @@ jobs:
             metadata = root / "timing.json"
             env = dict(os.environ, PATH=f"{root}{os.pathsep}{os.environ['PATH']}", BFP_REAL_XCRUN=real, BFP_XCODE_OBSERVATION=str(metadata))
             assert run(["/usr/bin/env", "xcrun", "--find", "xcodebuild"], env) == run([real, "--find", "xcodebuild"], os.environ)
-            cmd = ["/usr/bin/env","xcrun","xcodebuild","-workspace",str(workspace),"-configuration","Release","-scheme","Runner","-derivedDataPath",str(root/"derived"),"-destination","platform=macOS",f"OBJROOT={root/'obj'}",f"SYMROOT={root/'products'}","-quiet","COMPILER_INDEX_STORE_ENABLE=NO"]
+            cmd = ["/usr/bin/env","xcrun","xcodebuild","-workspace",str(workspace),"-configuration","Release","-scheme","Runner","-derivedDataPath",str(root/"derived"),"-destination","platform=macOS",f"OBJROOT={root/'obj'}",f"SYMROOT={root/'products'}","-quiet","COMPILER_INDEX_STORE_ENABLE=NO",f"BFP_CLOCK_PYTHON={sys.executable}",f"BFP_CLOCK_SCRIPT={clock_script}",f"BFP_CLOCK_FILE={clock_file}"]
             bad = list(cmd); bad[bad.index("-scheme")+1] = "NoSuchScheme"
             invalid = subprocess.run(bad, env=env, capture_output=True)
             plain_invalid = subprocess.run([real, *bad[2:]], env=os.environ, capture_output=True)
@@ -340,25 +430,53 @@ jobs:
             from bfp_xcode_timing import validated_report
             report = validated_report(metadata.read_text())
             assert report is not None and report["wall_seconds"] > 0
-            from timing_extract import bounded, decode, extract
-            if not bundle.is_dir():
-                status, tasks = "bundle_missing", None
-            else:
-                probe, help_out = bounded([real, "xcresulttool", "help", "get", "log"], limit=65536)
-                if probe != "ok" or b"--type" not in help_out or b"--path" not in help_out:
-                    status, tasks = "log_interface_unavailable", None
-                else:
-                    status, doc = decode(*bounded([real, "xcresulttool", "get", "log", "--path", str(bundle), "--type", "build"]))
-                    tasks = None
-                    if status == "ok":
-                        status, tasks = extract(doc, report["wall_seconds"], {"CompileC", "Ld", "PhaseScriptExecution"})
-            print(json.dumps({"fixture": "flutter-3.24.5-argv-result-bundle-native-c",
-                              "subprocess_wall_seconds": report["wall_seconds"],
-                              "quiet_summary_observed": report["summary_observed"],
-                              "bundle_present": bundle.is_dir(), "timing_status": status,
-                              "bundle_task_timings": tasks, "lookup_and_nonzero_exit_preserved": True},
+            from timing_extract import bounded, decode, compare_fields, unwrap
+            clock = float(clock_file.read_text())
+            if not 3.99 <= clock <= 5.0:
+                raise SystemExit("independent clock calibration fixture outside expected bounds")
+            def xc(*args, limit=4_000_000):
+                return bounded([real, "xcresulttool", *args], limit=limit)
+
+            def legacy_payload():
+                code, help_out = xc("help", "get", "object", limit=65536)
+                if code != "ok" or b"--legacy" not in help_out:
+                    return code if code != "ok" else "legacy_interface_unavailable", None
+                cmd = ("get", "object", "--legacy", "--path", str(bundle), "--format", "json")
+                code, doc = decode(*xc(*cmd))
+                if code != "ok":
+                    return code, None
+                act = unwrap(doc.get("actions", [])) if isinstance(doc, dict) else []
+                if not isinstance(act, list):
+                    return "unexpected_schema", None
+                refs = set()
+                for item in act:
+                    for key in ("actionResult", "logRef", "id"):
+                        item = item.get(key) if isinstance(item, dict) else None
+                    ref = unwrap(item)
+                    if isinstance(ref, str) and re.fullmatch(r"[A-Za-z0-9_+=/~-]{4,500}", ref):
+                        refs.add(ref)
+                if len(refs) != 1:
+                    return "legacy_log_reference_missing_or_ambiguous", None
+                return decode(*xc(*cmd, "--id", refs.pop()))
+
+            def modern_payload():
+                code, help_out = xc("help", "get", "log", limit=65536)
+                if code != "ok" or b"--type" not in help_out or b"--path" not in help_out:
+                    return code if code != "ok" else "modern_interface_unavailable", None
+                return decode(*xc("get", "log", "--path", str(bundle), "--type", "build"))
+
+            report_fields = {}
+            for name, loader in (("get-log-json", modern_payload), ("get-object-legacy", legacy_payload)):
+                status, doc = loader() if bundle.is_dir() else ("bundle_missing", None)
+                report_fields[name] = compare_fields(doc, report["wall_seconds"], clock, status)
+            verified = any(row["script_matches"] for row in report_fields.values())
+            print(json.dumps({"fixture": "xcode-26.6-intel-quiet-calibration", "subprocess_wall_seconds": report["wall_seconds"],
+                              "quiet_summary_observed": report["summary_observed"], "bundle_present": bundle.is_dir(),
+                              "independent_script_monotonic_seconds": round(clock, 6), "absolute_tolerance_seconds": 0.35,
+                              "interfaces": report_fields, "script_calibrated": verified,
+                              "compile_link_independently_calibrated": False, "lookup_and_nonzero_exit_preserved": True},
                              allow_nan=False), flush=True)
-            if status != "ok":
-                raise SystemExit("required Xcode activities not verified: " + status)
+            if not verified:
+                raise SystemExit("script execution timing not calibrated; do not use activity duration as runtime")
         XCODE_FIXTURE
         python3 fixture.py
