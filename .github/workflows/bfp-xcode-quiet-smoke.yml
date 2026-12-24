@@ -357,32 +357,67 @@ jobs:
         python3 timing_extract.py
         cat > tool_clock.py <<'TOOL_CLOCK'
         #!/usr/bin/env python3
-        """Measure the actual tool process; never serialize arguments or output."""
-        import json, os, subprocess, sys, time
+        """Fixture-only tool clock; report sanitized invocation evidence."""
+        import json, os, shlex, subprocess, sys, tempfile, time
         from pathlib import Path
-        
+
+        def expand(args, root):
+            expanded = []
+            unresolved = False
+            for arg in args:
+                if not arg.startswith("@"):
+                    expanded.append(arg)
+                    continue
+                try:
+                    path = Path(arg[1:]).resolve()
+                    if not path.is_relative_to(root):
+                        raise ValueError()
+                    with path.open("rb") as f:
+                        data = f.read(65537)
+                    if len(data) > 65536:
+                        raise ValueError()
+                    pieces = shlex.split(data.decode("utf-8"))
+                    if any(p.startswith("@") for p in pieces):
+                        raise ValueError()
+                    expanded.extend(pieces)
+                except (OSError, ValueError, UnicodeError):
+                    unresolved = True
+            return expanded, unresolved
+
+        def classify(role, args):
+            compile_flag = "-c" in args
+            source = any(Path(a).name == "main.c" for a in args)
+            output = "-o" in args
+            only_probe = any(a in args for a in ("--version","-###","-E","-M","-MM","-fsyntax-only"))
+            if role == "cc" and compile_flag and source and output and not only_probe:
+                return "compile"
+            if role == "ld" and output and not compile_flag and not only_probe and any(a.endswith(".o") for a in args):
+                return "link"
+            return "other"
+
         def main():
-            kind = Path(sys.argv[0]).name
+            self_path = Path(sys.argv[0]).resolve()
+            role = self_path.parent.name
+            config = json.loads(self_path.with_name("config.json").read_text())
+            root = Path(config["root"])
             args = sys.argv[1:]
-            event = ("compile" if kind == "fixture-cc" and "-c" in args and "main.c" in [Path(a).name for a in args]
-                     else "link" if kind == "fixture-ld" and "-o" in args and "-c" not in args else None)
-            tool = os.environ["BFP_CLOCK_CLANG"]
-            if not event:
-                os.execv(tool, [tool, *args])
+            expanded, unresolved = expand(args, root)
+            event = classify(role, expanded) if not unresolved else "other"
+            inherited = os.environ.get("BFP_CLOCK_RECORDS") == config["records"]
             start = time.monotonic_ns()
-            child = subprocess.run([tool, *args])
+            child = subprocess.run([config["clang"], *args])
             elapsed = (time.monotonic_ns() - start) / 1e9
             try:
-                with open(Path(os.environ["BFP_CLOCK_RECORDS"]) / (event + ".json"), "x") as out:
-                    json.dump({"seconds": elapsed, "exit": child.returncode}, out)
+                with tempfile.NamedTemporaryFile(dir=config["records"], prefix=role+"-", suffix=".json", mode="w", delete=False) as out:
+                    json.dump({"role":role, "event":event, "seconds":elapsed, "exit":child.returncode,
+                               "env_inherited":inherited, "response_file":any(a.startswith("@") for a in args),
+                               "response_unresolved":unresolved, "compile_flag":"-c" in expanded,
+                               "fixture_source":any(Path(a).name=="main.c" for a in expanded),
+                               "output_flag":"-o" in expanded},out)
             except OSError:
-                sys.stderr.write("fixture timing record unavailable or duplicated\n")
-                try:
-                    (Path(os.environ["BFP_CLOCK_RECORDS"]) / (event + ".invalid")).touch(exist_ok=True)
-                except OSError:
-                    pass
+                print("BFP fixture record write failed", file=sys.stderr)
             return 128 - child.returncode if child.returncode < 0 else child.returncode
-        
+
         if __name__ == "__main__":
             sys.exit(main())
         TOOL_CLOCK
@@ -421,12 +456,14 @@ jobs:
             tools_dir.mkdir()
             records_dir = root / "records"
             records_dir.mkdir()
-            cc, ld = (tools_dir / name for name in ("fixture-cc", "fixture-ld"))
-            for wrapper in (cc, ld):
-                shutil.copyfile(Path(__file__).with_name("tool_clock.py"), wrapper)
-                wrapper.chmod(0o755)
+            cc, ld = (tools_dir / name / "clang" for name in ("cc", "ld"))
             clang = run([real, "--find", "clang"], os.environ).strip()
             assert Path(clang).is_file() and Path(clang).is_absolute()
+            for wrapper in (cc, ld):
+                wrapper.parent.mkdir()
+                wrapper.with_name("config.json").write_text(json.dumps({"clang":clang,"records":str(records_dir),"root":str(root)}))
+                shutil.copyfile(Path(__file__).with_name("tool_clock.py"), wrapper)
+                wrapper.chmod(0o755)
             (root / "main.c").write_text("int main(void) { return 0; }\n")
             (project / "project.pbxproj").write_text(('''// !$*UTF8*$!
         {
@@ -467,6 +504,16 @@ jobs:
             assert not metadata.exists(), "failed command must not create evidence"
             bundle = root / "build.xcresult"
             cmd.extend(["-resultBundlePath", str(bundle)])
+            from timing_extract import bounded
+            settings_status, settings_bytes = bounded([real,*cmd[2:-2],"-showBuildSettings","-json"],limit=1_000_000)
+            settings = {}
+            if settings_status == "ok":
+                try:
+                    entries=json.loads(settings_bytes)
+                    values=next(x["buildSettings"] for x in entries if x["target"]=="Runner")
+                    settings={key:values.get(key)==str(path) for key,path in (("CC",cc),("LD",ld),("LDPLUSPLUS",ld))}
+                except (ValueError,KeyError,TypeError,StopIteration):
+                    settings_status="unexpected_schema"
             run(cmd, env)
             from bfp_xcode_timing import validated_report
             report = validated_report(metadata.read_text())
@@ -480,14 +527,24 @@ jobs:
             if artifact_valid:
                 run([str(product)], env)
             stages = {}
-            for name in ("compile", "link"):
+            calls = []
+            for p in sorted(records_dir.glob("*.json")):
                 try:
-                    data = json.loads((records_dir / (name + ".json")).read_text())
-                    assert type(data["seconds"]) in (int, float) and 0 < data["seconds"] <= report["wall_seconds"]
-                    assert type(data["exit"]) is int and data["exit"] == 0 and not (records_dir / (name + ".invalid")).exists()
-                    stages[name] = round(data["seconds"], 6)
+                    data=json.loads(p.read_text())
+                    assert data["role"] in ("cc","ld") and data["event"] in ("compile","link","other")
+                    assert all(type(data[k]) is bool for k in ("env_inherited","response_file","response_unresolved","compile_flag","fixture_source","output_flag"))
+                    assert type(data["exit"]) is int and type(data["seconds"]) in (int,float) and 0 <= data["seconds"] <= report["wall_seconds"]
+                    calls.append(data)
                 except (OSError, ValueError, KeyError, TypeError, AssertionError):
-                    stages[name] = None
+                    raise SystemExit("invalid independent tool record")
+            for name in ("compile","link"):
+                matches=[d for d in calls if d["event"]==name]
+                stages[name]=round(matches[0]["seconds"],6) if len(matches)==1 and matches[0]["exit"]==0 else None
+            log_status, log_bytes = bounded([real,"xcresulttool","get","log","--path",str(bundle),"--type","build"])
+            paths_seen = {role: str(path).encode() in log_bytes for role,path in (("cc",cc),("ld",ld))} if log_status=="ok" else None
+            evidence = [{"role":d["role"],"event":d["event"],"exit":d["exit"],**{k:d[k] for k in ("env_inherited","response_file","response_unresolved","compile_flag","fixture_source","output_flag")}} for d in calls]
+            print(json.dumps({"settings_status":settings_status,"effective_settings_match":settings,"log_status":log_status,"wrapper_paths_seen_in_log":paths_seen,"calls":evidence},allow_nan=False),flush=True)
+
             print(json.dumps({"fixture": "xcode-26.6-intel-quiet-tool-clock", "subprocess_wall_seconds": report["wall_seconds"],
                               "compile_seconds": stages["compile"], "link_seconds": stages["link"],
                               "script_calibration_only_seconds": round(clock, 6), "script_clock_verified": script_ok,
