@@ -370,6 +370,10 @@ jobs:
           BFP_TRIAL_CRATES: ${{ steps.worker-pool.outputs.crates }}
           BFP_TRIAL_NATIVE: ${{ steps.worker-pool.outputs.native }}
           BFP_TRIAL_GRADLE: ${{ steps.worker-pool.outputs.gradle }}
+          BFP_TRIAL_SDK_KEY: ${{ steps.worker-sdk.outputs.archive_key }}
+          BFP_TRIAL_CRATES_KEY: ${{ steps.worker-pool.outputs.cargo_key }}
+          BFP_TRIAL_NATIVE_KEY: ${{ steps.worker-pool.outputs.vcpkg_key }}
+          BFP_TRIAL_GRADLE_KEY: ${{ steps.worker-pool.outputs.gradle_key }}
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
@@ -591,7 +595,26 @@ jobs:
         if: ${{ needs.matrix-plan.outputs.has_package == 'true' }}
         with:
           pattern: v4-fixture-*-report
-          path: .work/formal-reports
+          # A single match is flattened, while multiple matches keep artifact-name directories.
+          path: ${{ fromJSON(inputs.cif_plan).entry_kind == 'bfp-compiler-pilot' && '.work/bfp-fixture-report' || '.work/formal-reports' }}
+      - name: Download the exact Intel pilot package report
+        if: ${{ fromJSON(inputs.cif_plan).entry_kind == 'bfp-compiler-pilot' }}
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: ${{ format('v4-fixture-{0}-report', fromJSON(inputs.cif_plan).bfp_target) }}
+          path: .work/formal-reports/v4-fixture-macos-x86_64-standard-report
+      - name: Verify the Intel pilot has exactly one fixture report
+        if: ${{ fromJSON(inputs.cif_plan).entry_kind == 'bfp-compiler-pilot' }}
+        shell: bash
+        run: |
+          shopt -s nullglob dotglob
+          reports=(.work/bfp-fixture-report/*)
+          flat=.work/bfp-fixture-report/package-report.json
+          named=.work/formal-reports/v4-fixture-macos-x86_64-standard-report/package-report.json
+          if (( ${#reports[@]} != 1 )) || [[ "${reports[0]}" != "$flat" || ! -f "$flat" || -L "$flat" || ! -f "$named" || -L "$named" ]] || ! cmp -s -- "$flat" "$named"; then
+            echo '::error::Expected exactly one matching Intel pilot fixture report.'
+            exit 1
+          fi
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
         if: ${{ needs.matrix-plan.outputs.has_linux == 'true' }}
         with:
@@ -639,7 +662,6 @@ jobs:
       PLATFORM: windows
       PLATFORM_ARCH: aarch64
       WINDOWS_ARCH: aarch64
-      BFP_TRIAL: ${{ fromJSON(inputs.cif_plan).bfp_trial || '' }}
       VARIANT: ${{ matrix.variant }}
       BFP_DESKTOP_PAIR: ${{ matrix.paired }}
       EXPECTED_RUNNER: windows-11-arm
@@ -756,27 +778,12 @@ jobs:
         run: test "$SDK_RESULT" = success
       - name: Shared native Windows build and EXE/MSI package validation
         env:
-          BFP_TRIAL_SDK: ${{ steps.worker-sdk.outputs.archive_reused }}
-          BFP_TRIAL_CRATES: ${{ steps.worker-pool.outputs.crates }}
-          BFP_TRIAL_NATIVE: ${{ steps.worker-pool.outputs.native }}
-          BFP_TRIAL_GRADLE: ${{ steps.worker-pool.outputs.gradle }}
           RUSTDESK_ARM64_BRIDGE_DIR: ${{ github.workspace }}/.work/native/arm-bridge
         run: |
           source scripts/validation/test_config.sh
           python3 scripts/platform/run_platform.py
       - name: Bind completed ARM64 package to actual worker observations
         run: python3 -m scripts.ci.native_completion .work/native/windows-arm64-report/report.json windows aarch64 "$VARIANT"
-      - name: Bind ARM64 compiler trial metadata to checked package
-        if: success() && env.BFP_TRIAL != ''
-        run: python3 -m scripts.ci.bfp_trial sample --report .work/native/windows-arm64-report/report.json
-      - name: Retain ARM64 compiler trial metadata only
-        if: success() && env.BFP_TRIAL != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: bfp-trial-windows-aarch64-${{ matrix.variant }}-${{ github.run_id }}
-          path: .work/target-diagnostic/bfp-trial.json
-          if-no-files-found: error
-          retention-days: 14
       - name: Remove installable test packages and scratch source
         if: always()
         run: rm -rf -- .work/native/source .work/native/arm-bridge .work/formal-bundle artifacts

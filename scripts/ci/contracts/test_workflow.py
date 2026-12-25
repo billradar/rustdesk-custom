@@ -165,7 +165,13 @@ class WorkflowTests(unittest.TestCase):
                                   ('bfp-compiler-pilot.yml','native')})
         pilot=yaml.safe_load((workflows/'bfp-compiler-pilot.yml').read_text())
         self.assertEqual(set(pilot['on']),{'workflow_dispatch'})
-        self.assertEqual(pilot['permissions'],{'contents':'read','actions':'read'})
+        self.assertEqual(pilot['permissions'],{})
+        for item in pilot["jobs"].values():
+            self.assertEqual(item["permissions"], {"contents":"read", "actions":"read"})
+        self.assertEqual(set(pilot["on"]["workflow_dispatch"]["inputs"]),
+                         {"custom_sha","source_sha","cif_run","recipe_digest","profile"})
+        self.assertIn("github.ref_protected", pilot["jobs"]["plan"]["if"])
+        self.assertNotIn("secrets", str(pilot))
         self.assertEqual(set(pilot['jobs']),{'plan','native'})
         for job in pilot['jobs'].values():
             self.assertNotIn('secrets',job)

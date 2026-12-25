@@ -24,15 +24,14 @@ class ParallelismTests(unittest.TestCase):
         self.assertEqual(self.env["CARGO_BUILD_JOBS"], "2")
         self.assertEqual(self.env["VCPKG_MAX_CONCURRENCY"], "4")
 
-    def test_cross_platform_only_in_explicit_trial(self):
-        for platform, arch, host in (("macos", "aarch64", "Darwin"),
-                                     ("windows", "x86_64", "Windows"),
-                                     ("windows", "aarch64", "Windows"),
-                                     ("android", "aarch64", "Linux")):
-            env = dict(self.env, PLATFORM=platform, PLATFORM_ARCH=arch)
-            resources = dict(self.resources, os=host, logical_cpu=4, memory_mib=7168)
-            self.assertEqual(plan(resources, env), {})
-            env.update(BFP_TRIAL="balanced", BFP_TRIAL_ACTIVE="true")
-            self.assertEqual(plan(resources, env), dict.fromkeys(KEYS, "2"))
-            self.assertEqual(plan(resources, dict(env, BUILD_CHANNEL="stable")), {})
-            self.assertEqual(plan(resources, dict(env, PLATFORM="linux")), {})
+    def test_compiler_trials_never_inherit_balanced_jobs(self):
+        for platform, arch, host in (("macos", "x86_64", "Darwin"), ("macos", "aarch64", "Darwin"),
+                                     ("windows", "aarch64", "Windows"), ("windows", "x86_64", "Windows"),
+                                     ("linux", "x86_64", "Linux"), ("linux", "aarch64", "Linux"),
+                                     ("android", "aarch64", "Linux"), ("android", "armv7", "Linux"),
+                                     ("android", "x86_64", "Linux")):
+            for marker in ({"BFP_TRIAL": "off"}, {"BFP_TRIAL": "thin-lto"},
+                           {"BFP_TRIAL": "codegen-16"}, {"BFP_TRIAL_ACTIVE": "true"}):
+                env = dict(self.env, PLATFORM=platform, PLATFORM_ARCH=arch, **marker)
+                with self.subTest(platform=platform, arch=arch, marker=marker):
+                    self.assertEqual(plan(dict(self.resources, os=host), env), {})

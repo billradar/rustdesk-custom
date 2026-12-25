@@ -21,7 +21,6 @@ from scripts.upstream import patchsets
 CALLERS = {'stable': 'tag.yml', 'nightly': 'nightly.yml'}
 RECIPE_FILES = ('scripts/build/worker.py', 'scripts/platform/run_platform.py',
                 'scripts/build/bfp_resources.py', 'scripts/build/bfp_parallelism.py', 'scripts/build/bfp_build_metrics.py',
-                'scripts/build/bfp_admission.py', 'scripts/ci/bfp_trial.py', 'metadata/ci/bfp-production-policy.json',
                 'scripts/build/schedule.py', 'scripts/build/cd_pair.py',
                 'scripts/build/worker_dependencies.py', 'scripts/build/cd_dependencies.py',
                 'scripts/build/bridge_dependencies.sh', 'scripts/build/android_host.sh',

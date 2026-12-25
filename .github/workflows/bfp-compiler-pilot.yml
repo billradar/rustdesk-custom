@@ -2,40 +2,60 @@ name: BFP compiler pilot (CI only)
 'on':
   workflow_dispatch:
     inputs:
+      custom_sha:
+        type: string
+        required: true
+        description: Exact protected main SHA
       source_sha:
         type: string
         required: true
-        default: c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
-        description: Exact reviewed CI candidate
-      target:
-        type: choice
-        options: [macos-x86_64, macos-aarch64, windows-x86_64, windows-aarch64, android-x86_64, android-aarch64, android-armv7]
-        default: macos-x86_64
+        description: Exact reviewed upstream SHA
+      cif_run:
+        type: string
+        required: true
+        description: Most recent first-attempt successful L3 FULL CIF
+      recipe_digest:
+        type: string
+        required: true
+        description: Exact CI recipe SHA-256
       profile:
         type: choice
-        options: ['off', balanced, thin-lto, codegen-16]
+        options: ['off', thin-lto, codegen-16]
         default: 'off'
-permissions:
-  contents: read
-  actions: read
+permissions: {}
 concurrency:
   group: bfp-compiler-pilot
   cancel-in-progress: false
 jobs:
   plan:
+    if: >-
+      github.repository_id == '1399548376' && github.repository_owner_id == '56966687' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == '1' && github.actor == github.triggering_actor &&
+      inputs.custom_sha == github.sha
     runs-on: ubuntu-22.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
+        ref: ${{ github.sha }}
         persist-credentials: false
+        submodules: false
     - run: python3 -m pip install -r requirements.txt
     - id: plan
+      env:
+        CIF_STACK_TOKEN: ${{ github.token }}
       run: python3 -m scripts.ci.bfp_trial plan
   native:
     needs: plan
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/dry-run.yml
     with:
       cif_plan: ${{ needs.plan.outputs.plan }}

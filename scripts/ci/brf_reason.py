@@ -1,15 +1,5 @@
 """Shared diagnosis only. Each caller owns its recovery permissions."""
 
-def unfinished_step(job):
-    """Return explicit last in-progress metadata, not an inferred step failure."""
-    if job.get('conclusion') not in ('failure', 'cancelled', 'timed_out', 'startup_failure'):
-        return {}
-    active = [s for s in job.get('steps') or []
-              if s.get('status') == 'in_progress' and s.get('started_at')
-              and not s.get('completed_at') and not s.get('conclusion')]
-    return active[0] if len(active) == 1 else {}
-
-
 def reason(job, annotations, log):
     if job.get('conclusion') not in ('failure','cancelled'):
         return 'NOT_FAILED'

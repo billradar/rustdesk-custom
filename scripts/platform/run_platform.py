@@ -25,9 +25,10 @@ apply_parallelism(resources, os.environ)
 if platform=='windows':
     windows_helper(os.environ)
 from scripts.build.bfp_build_metrics import Metrics, cargo_timings
+from scripts.build.bfp_rustc_observe import capture as capture_rustc
 metrics=Metrics(resources, os.environ)
 lines=[]
-with cargo_timings(os.environ):
+with cargo_timings(os.environ), capture_rustc(os.environ) as rustc_observation:
  for command in steps:
      p=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                         text=True,encoding='utf-8',errors='replace')
@@ -51,7 +52,7 @@ category=next((c for c in categories if c+':' in reason),'UNKNOWN')
 report={'target':platform+'-'+arch+'-'+variant,'result':'PASS' if code==0 else 'FAIL','exit_code':code,'failure_category':None if code==0 else category,'workflow_run':os.environ['GITHUB_RUN_ID'],'job':os.environ['GITHUB_JOB'],'upstream_sha':os.environ['UPSTREAM_EXPECTED_SHA'],'patchset':os.environ['PATCHSET'],'diagnostic_tail':lines if code else []}
 out=Path('.work/target-diagnostic');out.mkdir(parents=True,exist_ok=True);(out/'diagnostic.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
 try:
-    metrics.finish(code, os.environ)
+    metrics.finish(code, os.environ, rustc_observation=rustc_observation)
 except (OSError, ValueError, TypeError, OverflowError):
     print('BFP optional measurements unavailable', flush=True)
 sys.exit(code)
