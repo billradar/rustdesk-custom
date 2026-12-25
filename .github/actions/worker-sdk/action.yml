@@ -1,6 +1,9 @@
 name: worker-sdk
 description: Shared dependency setup with isolated channel admission
 outputs:
+  archive_key:
+    description: Exact planned Flutter download cache key
+    value: ${{ steps.bfp-sdk-plan.outputs.key }}
   sdk:
     description: Worker observation for sdk
     value: ${{ steps.bfp-sdk-install.outcome }}

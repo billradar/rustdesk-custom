@@ -1,5 +1,37 @@
-# BFP Phase 2 — compiler pilot
+# BFP Intel compiler pilot registration
 
-The first batch (#373–#376) proved dependency archive restore/save and numeric Intel telemetry, not an isolated compiler speedup. The manual `bfp-compiler-pilot.yml` workflow is main-only and fresh-attempt-only, reuses the reviewed CI native DAG with an exact scoped plan, independent variants and normal package verification. It cannot mint CIF Required Gate, release admission, or production signing authority.
+This draft registers a separate CI-only test route on protected main. It does
+not restore or use the retired Intel source-only preflight or lock. It cannot
+load or execute a draft PR checkout. No placeholder workflow is registered
+for use with `--ref <pr>`; the target ref would select that ref's workflow
+definition. Do not dispatch against a candidate branch.
 
-Run the same source and custom SHA with `off` and `balanced` first; then compare `thin-lto` and `codegen-16` individually against balanced. These are requested Cargo profile overrides, not measured effective compiler flags. Require matching runner image, tool versions and observed dependency-cache state; collect at least three successful fresh runs per arm. Use package sizes, numeric build durations and independent functional/runtime validation before considering any promotion. Do not toggle shared repository variables during concurrent builds. No raw Cargo timing HTML or installable client bundle is uploaded by the pilot. Existing same-run prepared source/bridge handoffs retain their existing short retention. No default release flags change.
+A run requires the exact protected-main SHA (head/base/merge), official source,
+reviewed recipe digest, and most recent fresh first-attempt L3/FULL CIF. The
+existing read-only verifier checks canonical gate/plan and all 15 native
+completions. The read credential is only present in the planner and no secrets
+are inherited. The tested public main ref is verified again immediately before
+compiler work. No production, signing, publication, CIF Gate replacement,
+production variable, cross-run final package reuse, or cache-scope change.
+
+After this registration is independently reviewed and integrated through normal
+CIF, the new main must pass its own full CIF. Dispatch one trial at a time:
+Intel Standard default (fat LTO, one codegen unit) versus either `thin-lto`
+or `codegen-16`. Keep default concurrency. The completed jobs=2 experiment
+is available for historical comparison only. Interleave at least
+three successful independent builds per arm. Compare actual rustc process
+overlap and flags, CI recipe and exact dependency cache observations, not
+merely the requested environment variable. ARM/Windows/Linux/Android and
+candidate-stack execution remain separately unadmitted. Conventional CIF remains
+unchanged.
+
+The sample collector refuses missing runner image and actual Rust/Cargo/Flutter/
+Xcode/CMake/vcpkg versions, unresolved Pub package inventory, unclassified
+vcpkg restores, and unobserved or ineffective Rust treatment even when package
+checks pass. Flutter SDK archive status is separate from Pub: record actual
+resolved cached package roots before/after and the Pub lock digest, not a
+download-banner guess. Vcpkg compares actual installed, restored and source-built
+port evidence, not merely the archive hit.
+Run `python3 -m scripts.ci.bfp_trial_evidence sample1.json ...` on downloaded
+metadata from independently verified successful Actions runs. It rejects
+duplicate, unbalanced or mismatched arms, and never grants promotion.
