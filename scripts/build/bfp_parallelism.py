@@ -1,25 +1,19 @@
-"""Bounded CI-only host tuning; non-Intel is explicit trial-only."""
+"""Bounded CI-only Intel experiment; preserve reviewed explicit overrides."""
 import math
 from scripts.build.bfp_resources import positive
 
 KEYS = ("CARGO_BUILD_JOBS", "VCPKG_MAX_CONCURRENCY", "CMAKE_BUILD_PARALLEL_LEVEL")
 
 def plan(resources, env):
+    # Never combine a compiler treatment with the ordinary CI concurrency plan.
+    if env.get("BFP_TRIAL") or env.get("BFP_TRIAL_ACTIVE"):
+        return {}
     if (env.get("BUILD_CHANNEL") != "ci" or env.get("BUILD_CONFIGURATION") != "TEST ONLY"
             or env.get("FORMAL_VALIDATION") != "true"
             or env.get("RUNNER_ENVIRONMENT") != "github-hosted"
-            or env.get("BFP_PARALLELISM") != "balanced"):
-        return {}
-    platform, arch = env.get("PLATFORM"), env.get("PLATFORM_ARCH")
-    intel = (platform, arch) == ("macos", "x86_64")
-    if not intel:
-        if env.get("BFP_TRIAL_ACTIVE") != "true" or env.get("BFP_TRIAL") != "balanced":
-            return {}
-        allowed = {"macos": {"aarch64"}, "windows": {"x86_64", "aarch64"},
-                   "android": {"x86_64", "aarch64", "armv7"}}
-        if arch not in allowed.get(platform, set()):
-            return {}
-    if resources.get("os") != {"macos": "Darwin", "windows": "Windows", "android": "Linux"}.get(platform):
+            or env.get("PLATFORM") != "macos" or env.get("PLATFORM_ARCH") != "x86_64"
+            or env.get("BFP_PARALLELISM") != "balanced"
+            or resources.get("os") != "Darwin"):
         return {}
     cpu = positive(resources.get("logical_cpu"))
     memory = positive(resources.get("memory_mib"))
