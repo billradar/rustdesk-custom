@@ -23,3 +23,15 @@ class ParallelismTests(unittest.TestCase):
         apply(self.resources, self.env)
         self.assertEqual(self.env["CARGO_BUILD_JOBS"], "2")
         self.assertEqual(self.env["VCPKG_MAX_CONCURRENCY"], "4")
+
+    def test_compiler_trials_never_inherit_balanced_jobs(self):
+        for platform, arch, host in (("macos", "x86_64", "Darwin"), ("macos", "aarch64", "Darwin"),
+                                     ("windows", "aarch64", "Windows"), ("windows", "x86_64", "Windows"),
+                                     ("linux", "x86_64", "Linux"), ("linux", "aarch64", "Linux"),
+                                     ("android", "aarch64", "Linux"), ("android", "armv7", "Linux"),
+                                     ("android", "x86_64", "Linux")):
+            for marker in ({"BFP_TRIAL": "off"}, {"BFP_TRIAL": "thin-lto"},
+                           {"BFP_TRIAL": "codegen-16"}, {"BFP_TRIAL_ACTIVE": "true"}):
+                env = dict(self.env, PLATFORM=platform, PLATFORM_ARCH=arch, **marker)
+                with self.subTest(platform=platform, arch=arch, marker=marker):
+                    self.assertEqual(plan(dict(self.resources, os=host), env), {})

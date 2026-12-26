@@ -5,6 +5,9 @@ from scripts.build.bfp_resources import positive
 KEYS = ("CARGO_BUILD_JOBS", "VCPKG_MAX_CONCURRENCY", "CMAKE_BUILD_PARALLEL_LEVEL")
 
 def plan(resources, env):
+    # Never combine a compiler treatment with the ordinary CI concurrency plan.
+    if env.get("BFP_TRIAL") or env.get("BFP_TRIAL_ACTIVE"):
+        return {}
     if (env.get("BUILD_CHANNEL") != "ci" or env.get("BUILD_CONFIGURATION") != "TEST ONLY"
             or env.get("FORMAL_VALIDATION") != "true"
             or env.get("RUNNER_ENVIRONMENT") != "github-hosted"
