@@ -226,7 +226,7 @@ index 6d370cb..7cd43f9 100644
 @@ -14,3 +15,2 @@ import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
  import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 -import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
- import 'package:flutter_hbb/models/platform_model.dart';
+ import 'package:flutter_hbb/mcp/mcp_manager.dart';
 @@ -437,4 +437,3 @@ class _DesktopHomePageState extends State<DesktopHomePage>
        GestureTapCallback onPressed = () async {
 -        final Uri url = Uri.parse('https://rustdesk.com/download');
@@ -3617,7 +3617,7 @@ diff --git a/Cargo.lock b/Cargo.lock
 
  [[package]]
  name = "flate2"
-@@ -2962,6 +3048,12 @@
+@@ -2962,5 +3048,11 @@
  ]
 
  [[package]]
@@ -3629,7 +3629,6 @@ diff --git a/Cargo.lock b/Cargo.lock
 +[[package]]
  name = "fsevent"
  version = "2.1.2"
- source = "registry+https://github.com/rust-lang/crates.io-index"
 @@ -3241,9 +3333,9 @@
 
  [[package]]

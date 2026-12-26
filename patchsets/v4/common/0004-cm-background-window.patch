@@ -419,7 +419,7 @@ diff --git a/flutter/linux/my_application.cc b/flutter/linux/my_application.cc
 index 210adba..8adbb72 100644
 --- a/flutter/linux/my_application.cc
 +++ b/flutter/linux/my_application.cc
-@@ -167,8 +167,21 @@ static void my_application_activate(GApplication* application) {
+@@ -205,11 +205,24 @@ static void my_application_activate(GApplication* application) {
    gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
  
    try_set_transparent(window, gtk_window_get_screen(window), view);
@@ -432,6 +432,9 @@ index 210adba..8adbb72 100644
 +    gtk_window_set_skip_pager_hint(window, TRUE);
 +    gtk_widget_realize(GTK_WIDGET(window));
 +  }
+ #ifdef HAS_ARM64_XWAYLAND_FALLBACK
+   try_xwayland_for_missing_gl_config(window);
+ #endif
    gtk_widget_show(GTK_WIDGET(view));
 +  if (gIsConnectionManager) {
 +    gtk_widget_realize(GTK_WIDGET(view));

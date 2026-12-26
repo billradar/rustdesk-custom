@@ -195,24 +195,6 @@ diff --git a/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/InputSe
  import android.widget.EditText
  import android.view.accessibility.AccessibilityEvent
  import android.view.ViewGroup.LayoutParams
-diff --git a/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/KeyboardKeyEventMapper.kt b/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/KeyboardKeyEventMapper.kt
---- a/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/KeyboardKeyEventMapper.kt
-+++ b/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/KeyboardKeyEventMapper.kt
-@@ -57,14 +57,11 @@
-         }
-     }
- 
--    private val tag = "KeyEventConverter"
- 
-     private fun convertUnicodeToKeyCode(unicode: Int): Int {
-         val charMap = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
--        android.util.Log.d(tag, "unicode: $unicode")
-         val events = charMap.getEvents(charArrayOf(unicode.toChar()))
-         if (events != null && events.size > 0) {
--            android.util.Log.d(tag, "keycode ${events[0].keyCode}")
-             return events[0].keyCode
-         }
-         return 0
 diff --git a/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/MainActivity.kt b/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/MainActivity.kt
 --- a/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/MainActivity.kt
 +++ b/flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/MainActivity.kt
@@ -3710,7 +3692,7 @@ diff --git a/src/client/io_loop.rs b/src/client/io_loop.rs
              handler,
              audio_sender: crate::client::start_audio_thread(),
              receiver,
-@@ -158,10 +162,24 @@
+@@ -158,13 +162,27 @@
              sent_close_reason: false,
              cursor_dedupe: Default::default(),
              trusted_device: Default::default(),
@@ -3733,6 +3715,9 @@ diff --git a/src/client/io_loop.rs b/src/client/io_loop.rs
 +    }
 +
 +    async fn diagnostic_io_loop(&mut self, key: &str, token: &str, round: u32) {
+         // A reconnect reuses the session, and desktop hosts announce keyboard permission only
+         // when it is off: a revoke from the previous connection must not outlive it.
+         *self.handler.server_keyboard_enabled.write().unwrap() = true;
          #[cfg(target_os = "windows")]
          let _file_clip_context_holder = {
              // `is_port_forward()` will not reach here, but we still check it for clarity.
@@ -4028,7 +4013,7 @@ diff --git a/src/client/io_loop.rs b/src/client/io_loop.rs
                  Some(message::Union::CursorData(cd)) if self.dedupes_cursors() => {
                      self.set_cursor_data_by_content(cd);
                  }
-@@ -1856,6 +1916,10 @@
+@@ -1856,8 +1916,12 @@
                      self.handler.set_cursor_position(cp);
                  }
                  Some(message::Union::Clipboard(cb)) => {
@@ -4038,7 +4023,9 @@ diff --git a/src/client/io_loop.rs b/src/client/io_loop.rs
 +                    );
                      let clipboard_allowed = {
                          let lc = self.handler.lc.read().unwrap();
-                         !lc.disable_clipboard.v && !lc.view_only.v
+                         !lc.disable_clipboard.v
+                             && !lc.view_only.v
+                             && lc.conn_type == ConnType::DEFAULT_CONN
 @@ -1942,6 +2006,10 @@
                      self.handle_cliprdr_msg(clip, peer).await;
                  }
@@ -4610,199 +4597,29 @@ diff --git a/src/flutter_ffi.rs b/src/flutter_ffi.rs
 diff --git a/src/hbbs_http/account.rs b/src/hbbs_http/account.rs
 --- a/src/hbbs_http/account.rs
 +++ b/src/hbbs_http/account.rs
-@@ -256,97 +256,110 @@
+@@ -256,6 +256,22 @@
          remember_me: bool,
          auth_attempt: u64,
      ) {
--        let auth_request_res = Self::auth(&api_server, &op, &id, &uuid);
--        log::info!("Request oidc auth result: {:?}", &auth_request_res);
--        if !Self::auth_attempt_is_current(auth_attempt) {
--            return;
--        }
--        let code_url = match auth_request_res {
--            Ok(HbbHttpResponse::<_>::Data(code_url)) => code_url,
--            Ok(HbbHttpResponse::<_>::Error(err)) => {
--                Self::set_state_if_current(auth_attempt, REQUESTING_ACCOUNT_AUTH, err);
--                return;
--            }
--            Ok(_) => {
--                Self::set_state_if_current(
--                    auth_attempt,
--                    REQUESTING_ACCOUNT_AUTH,
--                    "Invalid auth response".to_owned(),
--                );
--                return;
--            }
--            Err(err) => {
--                Self::set_state_if_current(auth_attempt, REQUESTING_ACCOUNT_AUTH, err.to_string());
--                return;
--            }
--        };
--
--        {
--            let mut session = OIDC_SESSION.write().unwrap();
--            if !session.is_current_auth_attempt(auth_attempt) {
--                return;
--            }
--            session.set_state(WAITING_ACCOUNT_AUTH, "".to_owned());
--            session.code_url = Some(code_url.clone());
--        }
--
--        let begin = Instant::now();
--        let query_timeout = OIDC_SESSION.read().unwrap().query_timeout;
--        while Self::auth_attempt_is_current(auth_attempt) && begin.elapsed() < query_timeout {
--            let query_result = Self::query(&api_server, &code_url.code, &id, &uuid);
 +        use hbb_common::radar_diagnostics::{Action, Module};
 +        let diagnostic = hbb_common::radar_diagnostics::DiagnosticContext::new();
 +        let _diagnostic_lifetime = diagnostic.lifetime(Module::Api, Action::OidcLogin);
 +        diagnostic.enter(Action::OidcLogin, || {
-+            let auth_request_res = Self::auth(&api_server, &op, &id, &uuid);
-+            log::info!("Request oidc auth result: {:?}", &auth_request_res);
-             if !Self::auth_attempt_is_current(auth_attempt) {
-                 return;
-             }
--            match query_result {
--                Ok(HbbHttpResponse::<_>::Data(auth_body)) => {
--                    let mut session = OIDC_SESSION.write().unwrap();
--                    if !session.is_current_auth_attempt(auth_attempt) {
-+            let code_url = match auth_request_res {
-+                Ok(HbbHttpResponse::<_>::Data(code_url)) => code_url,
-+                Ok(HbbHttpResponse::<_>::Error(err)) => {
-+                    Self::set_state_if_current(auth_attempt, REQUESTING_ACCOUNT_AUTH, err);
-+                    return;
-+                }
-+                Ok(_) => {
-+                    Self::set_state_if_current(
-+                        auth_attempt,
-+                        REQUESTING_ACCOUNT_AUTH,
-+                        "Invalid auth response".to_owned(),
-+                    );
-+                    return;
-+                }
-+                Err(err) => {
-+                    Self::set_state_if_current(
-+                        auth_attempt,
-+                        REQUESTING_ACCOUNT_AUTH,
-+                        err.to_string(),
-+                    );
-+                    return;
-+                }
-+            };
-+
-+            {
-+                let mut session = OIDC_SESSION.write().unwrap();
-+                if !session.is_current_auth_attempt(auth_attempt) {
-+                    return;
-+                }
-+                session.set_state(WAITING_ACCOUNT_AUTH, "".to_owned());
-+                session.code_url = Some(code_url.clone());
-+            }
-+
-+            let begin = Instant::now();
-+            let query_timeout = OIDC_SESSION.read().unwrap().query_timeout;
-+            while Self::auth_attempt_is_current(auth_attempt) && begin.elapsed() < query_timeout {
-+                let query_result = Self::query(&api_server, &code_url.code, &id, &uuid);
-+                if !Self::auth_attempt_is_current(auth_attempt) {
-+                    return;
-+                }
-+                match query_result {
-+                    Ok(HbbHttpResponse::<_>::Data(auth_body)) => {
-+                        let mut session = OIDC_SESSION.write().unwrap();
-+                        if !session.is_current_auth_attempt(auth_attempt) {
-+                            return;
-+                        }
-+                        if auth_body.r#type == "access_token" {
-+                            if remember_me {
-+                                LocalConfig::set_option(
-+                                    "access_token".to_owned(),
-+                                    auth_body.access_token.clone(),
-+                                );
-+                                LocalConfig::set_option(
-+                                    "user_info".to_owned(),
-+                                    serde_json::json!({
-+                                        "name": auth_body.user.name,
-+                                        "display_name": auth_body.user.display_name,
-+                                        "avatar": auth_body.user.avatar,
-+                                        "status": auth_body.user.status
-+                                    })
-+                                    .to_string(),
-+                                );
-+                            }
-+                        }
-+                        session.set_state(LOGIN_ACCOUNT_AUTH, "".to_owned());
-+                        session.auth_body = Some(auth_body);
-                         return;
-                     }
--                    if auth_body.r#type == "access_token" {
--                        if remember_me {
--                            LocalConfig::set_option(
--                                "access_token".to_owned(),
--                                auth_body.access_token.clone(),
--                            );
--                            LocalConfig::set_option(
--                                "user_info".to_owned(),
--                                serde_json::json!({
--                                    "name": auth_body.user.name,
--                                    "display_name": auth_body.user.display_name,
--                                    "avatar": auth_body.user.avatar,
--                                    "status": auth_body.user.status
--                                })
--                                .to_string(),
--                            );
-+                    Ok(HbbHttpResponse::<_>::Error(err)) => {
-+                        if err.contains("No authed oidc is found") {
-+                            // ignore, keep querying
-+                        } else {
-+                            Self::set_state_if_current(auth_attempt, WAITING_ACCOUNT_AUTH, err);
-+                            return;
-                         }
-                     }
--                    session.set_state(LOGIN_ACCOUNT_AUTH, "".to_owned());
--                    session.auth_body = Some(auth_body);
--                    return;
--                }
--                Ok(HbbHttpResponse::<_>::Error(err)) => {
--                    if err.contains("No authed oidc is found") {
--                        // ignore, keep querying
--                    } else {
--                        Self::set_state_if_current(auth_attempt, WAITING_ACCOUNT_AUTH, err);
--                        return;
-+                    Ok(_) => {
-+                        // ignore
-                     }
--                }
--                Ok(_) => {
--                    // ignore
--                }
--                Err(err) => {
--                    log::trace!("Failed query oidc {}", err);
--                    // ignore
--                }
-+                    Err(err) => {
-+                        log::trace!("Failed query oidc {}", err);
-+                        // ignore
-+                    }
-+                }
-+                Self::sleep(QUERY_INTERVAL_SECS);
-             }
--            Self::sleep(QUERY_INTERVAL_SECS);
--        }
--
--        if begin.elapsed() >= query_timeout && Self::auth_attempt_is_current(auth_attempt) {
--            Self::set_state_if_current(auth_attempt, WAITING_ACCOUNT_AUTH, "timeout".to_owned());
--        }
-+
-+            if begin.elapsed() >= query_timeout && Self::auth_attempt_is_current(auth_attempt) {
-+                Self::set_state_if_current(
-+                    auth_attempt,
-+                    WAITING_ACCOUNT_AUTH,
-+                    "timeout".to_owned(),
-+                );
-+            }
++            Self::diagnostic_auth_task(api_server, op, id, uuid, remember_me, auth_attempt)
 +        })
-     }
- 
-     fn set_state(&mut self, state_msg: &'static str, failed_msg: String) {
++    }
++
++    fn diagnostic_auth_task(
++        api_server: String,
++        op: String,
++        id: String,
++        uuid: String,
++        remember_me: bool,
++        auth_attempt: u64,
++    ) {
+         log::info!("Requesting OIDC authorization");
+         let auth_request_res = Self::auth(&api_server, &op, &id, &uuid);
+         if !Self::auth_attempt_is_current(auth_attempt) {
 diff --git a/src/hbbs_http/api_failover.rs b/src/hbbs_http/api_failover.rs
 --- a/src/hbbs_http/api_failover.rs
 +++ b/src/hbbs_http/api_failover.rs

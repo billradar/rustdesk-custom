@@ -21,6 +21,44 @@ Content revisions are independent of RustDesk versions. Legacy release allocatio
 
 ## Revision history
 
+### v4.4 — content-change
+
+Scope: common
+
+Reason: Adapt Common patches to the December Nightly source changes while preserving upstream protections.
+
+#### Added
+
+
+#### Changed
+
+
+#### Fixed
+
+- Keep the hidden CM window and GL view initialization compatible with the ARM64 XWayland fallback.
+- Keep custom update imports and locked dependencies compatible with MCP and the pinned fsevent source.
+
+#### Removed
+
+
+#### Security
+
+- Retain upstream OIDC URL validation, redacted login logging, keyboard permission reset and clipboard restrictions. Upstream already removed per-key Android logging.
+
+#### Compatibility
+
+
+References: d6ccda5da3896d387c2cf12220d2a7455c390462, 0d0ed8b3ebaffb79f996c24dd583f84fc1c8ce37, 747ff95dba6c6d3dd5c2e2d7b2a7017bbaf3cde8, ed3a5708764a053edf9906800aafa23fe88a3288
+
+Upstream compatibility: Nightly 1.5.5 snapshots 747ff95d and ed3a570, Standard and SOS. Stable keeps its separate main snapshot.
+
+Known limitations: Source compatibility only. Native builds, signed packages and runtime behavior require separate validation.
+
+Allocation base: `acc7c9673e5a4cffeac5dcd29910921c910e831a`
+
+- common: `f42e225436234c65f6b5211c2ec08dd0f99a0ad0f126a5b5422523eee36336d2` → `622c399e531911dc6f92bdb90a3043f1a404c4740d1d8075257e18722f334604`
+- sos: `076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813` → `076a08c0d4a710e19ce08fd6e77f0c207293868b98c83a6471ab9a77e5d40813`
+
 ### v4.3 — content-change
 
 Scope: common
