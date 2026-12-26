@@ -179,9 +179,13 @@ def comparison_identity(item):
 
 
 def compare(samples):
+    from scripts.ci.bfp_trial import FLAGS
+
+    samples = list(samples)
     candidates = {row.get("profile") for row in samples} - {"off"}
     require(len(candidates) == 1, "compare off with exactly one treatment")
     candidate = candidates.pop()
+    expected = {"CARGO_BUILD_JOBS": "2"} if candidate == "cargo-jobs-2" else FLAGS.get(candidate)
     groups = {"off": [], candidate: []}
     seen, identity = set(), None
     for s in samples:
@@ -199,6 +203,8 @@ def compare(samples):
                 and type(m.get("native_entry_wall_seconds")) in (int, float)
                 and math.isfinite(m["native_entry_wall_seconds"]) and m["native_entry_wall_seconds"] > 0,
                 "invalid, duplicate or provisional package sample")
+        require(s.get("requested_profile") == ({} if s["profile"] == "off" else expected),
+                "requested profile mismatch")
         current = comparison_identity(s)
         # Each arm's exact binary flags were checked above. Only these may differ.
         current.pop("rustdesk_bin")
@@ -211,7 +217,7 @@ def compare(samples):
     seconds = {k: dict(samples=len(v), median=median(v), minimum=min(v), maximum=max(v)) for k, v in groups.items()}
     return dict(interpretation="PAIRED_LOCAL_METADATA_ONLY", target=TARGET, native_seconds=seconds,
                 relative_median_percent=round(100*(seconds[candidate]["median"]/seconds["off"]["median"]-1), 2),
-                release_eligible=False)
+                automatic_promotion=False, release_eligible=False)
 
 
 def main():

@@ -18,6 +18,7 @@ TOOLS = dict(rustc="1.81.0", cargo="1.81.0", cmake="3.31.6", flutter="3.24.5",
 def passing_sample(profile, run):
     jobs = None if profile == "off" else 2
     return dict(schema="bfp-trial-sample-v1", package_check="PASS", target="macos-x86_64-standard",
+                requested_profile={"CARGO_BUILD_JOBS": "2"} if jobs else {},
                 profile=profile, run_id=run, attempt=1, release_eligible=False,
                 cross_run_reusable=False, production_reusable=False, package_sizes=[123],
                 custom_sha="a"*40, upstream_sha="b"*40, recipe_digest="1"*64, patchset="v4",
@@ -165,7 +166,13 @@ class CompilerTreatmentTests(unittest.TestCase):
                 row["profile"] = profile
                 row["requested_profile"] = bfp_trial.FLAGS[profile]
                 row["measurements"]["rustc_observation"]["rustdesk_bin"][key] = value
-            self.assertFalse(compare(rows)["release_eligible"])
+            result = compare(rows)
+            self.assertFalse(result["release_eligible"])
+            self.assertFalse(result["automatic_promotion"])
+            for field, value in (("requested_profile", {}), ("recipe_digest", "f"*64),
+                                 ("patchset", "v3"), ("package_sizes", [0])):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    compare(rows[:-1] + [dict(rows[-1], **{field: value})])
             rows[-1]["measurements"]["rustc_observation"]["rustdesk_bin"][key] = None
             with self.assertRaises(ValueError):
                 compare(rows)

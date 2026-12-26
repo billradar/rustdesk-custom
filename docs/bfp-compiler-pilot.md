@@ -35,3 +35,9 @@ port evidence, not merely the archive hit.
 Run `python3 -m scripts.ci.bfp_trial_evidence sample1.json ...` on downloaded
 metadata from independently verified successful Actions runs. It rejects
 duplicate, unbalanced or mismatched arms, and never grants promotion.
+
+Stable and Nightly use baseline only. Keep `CD_BFP_COMPILER_PROFILE` unset
+or set to `baseline`. Any other value blocks the platform entry point.
+The production allowlist is empty. Local comparison output cannot change it.
+For rollback, restore baseline and start a fresh run under the normal release
+policy. Do not reuse trial packages.

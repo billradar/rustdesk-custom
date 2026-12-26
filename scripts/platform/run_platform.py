@@ -13,6 +13,8 @@ values=sorted([os.environ[n] for n in NAMES if os.environ.get(n)],key=len,revers
 def redact(text):
     for value in values:text=text.replace(value,'[REDACTED]')
     scan_bytes(text.encode());return text
+from scripts.build.bfp_admission import guard as guard_bfp_admission
+guard_bfp_admission(os.environ)
 steps=commands(os.environ)
 from scripts.build.bfp_resources import report as report_resources
 resources=report_resources()
