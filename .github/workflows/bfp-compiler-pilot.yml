@@ -20,7 +20,7 @@ name: BFP compiler pilot (CI only)
         description: Exact CI recipe SHA-256
       profile:
         type: choice
-        options: ['off', cargo-jobs-2]
+        options: ['off', thin-lto, codegen-16]
         default: 'off'
 permissions: {}
 concurrency:

@@ -106,7 +106,7 @@ class TrialEvidenceTests(unittest.TestCase):
                 compare(altered)
 
     def test_passed_package_is_not_a_sample_without_actual_evidence(self):
-        env, event, _ = test_bfp_trial.TrialTests().fixture("cargo-jobs-2")
+        env, event, _ = test_bfp_trial.TrialTests().fixture("thin-lto")
         report, _, _, marker, evidence = fixture("macos", "x86_64", attempt=1)
         source = event["inputs"]["source_sha"]
         report["upstream_sha"] = marker["upstream_sha"] = source
@@ -117,9 +117,11 @@ class TrialEvidenceTests(unittest.TestCase):
         report["native_completion"] = completion
         self.assertTrue(native_completion.verify(completion, "macos-x86_64-standard", marker,
                          evidence["source_manifest_sha256"], report["packages"], max_attempt=1))
-        row = passing_sample("cargo-jobs-2", 42)
+        row = passing_sample("off", 42)
+        row["profile"] = "thin-lto"
+        row["measurements"]["rustc_observation"]["rustdesk_bin"]["lto"] = "thin"
         row.update(recipe_digest=event["inputs"]["recipe_digest"], upstream_sha=source,
-                   schema="bfp-trial-measurement-v1", requested_profile={"CARGO_BUILD_JOBS":"2"})
+                   schema="bfp-trial-measurement-v1", requested_profile={"CARGO_PROFILE_RELEASE_LTO":"thin"})
         row.pop("completion")
         with tempfile.TemporaryDirectory() as tmp:
             previous = Path.cwd()
@@ -137,7 +139,7 @@ class TrialEvidenceTests(unittest.TestCase):
                     elif key == "zero":
                         sample["measurements"]["rustc_observation"]["compilations"] = 0
                     elif key == "wrong":
-                        sample["measurements"]["rustc_observation"]["peak_rustc_processes"] = 4
+                        sample["measurements"]["rustc_observation"]["rustdesk_bin"]["lto"] = "fat"
                     elif key == "flutter_missing":
                         package["native_completion"]["tools"]["flutter"] = None
                     else:
@@ -153,3 +155,20 @@ class TrialEvidenceTests(unittest.TestCase):
                 self.assertEqual(json.loads(path.read_text())["schema"], "bfp-trial-sample-v1")
             finally:
                 os.chdir(previous)
+
+
+class CompilerTreatmentTests(unittest.TestCase):
+    def test_observed_single_factor(self):
+        for profile, key, value in (("thin-lto", "lto", "thin"), ("codegen-16", "codegen_units", 16)):
+            rows = [passing_sample("off", i) for i in range(1, 7)]
+            for row in rows[3:]:
+                row["profile"] = profile
+                row["requested_profile"] = bfp_trial.FLAGS[profile]
+                row["measurements"]["rustc_observation"]["rustdesk_bin"][key] = value
+            self.assertFalse(compare(rows)["release_eligible"])
+            rows[-1]["measurements"]["rustc_observation"]["rustdesk_bin"][key] = None
+            with self.assertRaises(ValueError):
+                compare(rows)
+        rows[-1]["profile"] = "thin-lto"
+        with self.assertRaisesRegex(ValueError, "one treatment"):
+            compare(rows)

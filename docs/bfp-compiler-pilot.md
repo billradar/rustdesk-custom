@@ -16,7 +16,9 @@ production variable, cross-run final package reuse, or cache-scope change.
 
 After this registration is independently reviewed and integrated through normal
 CIF, the new main must pass its own full CIF. Dispatch one trial at a time:
-Intel Standard default vs. `CARGO_BUILD_JOBS=2`, interleaved with at least
+Intel Standard default (fat LTO, one codegen unit) versus either `thin-lto`
+or `codegen-16`. Keep default concurrency. The completed jobs=2 experiment
+is available for historical comparison only. Interleave at least
 three successful independent builds per arm. Compare actual rustc process
 overlap and flags, CI recipe and exact dependency cache observations, not
 merely the requested environment variable. ARM/Windows/Linux/Android and

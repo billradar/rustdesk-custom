@@ -47,7 +47,7 @@ class TrialTests(unittest.TestCase):
                         dict(GITHUB_REF_PROTECTED="false"), dict(GITHUB_WORKFLOW_SHA="b"*40),
                         dict(GITHUB_TRIGGERING_ACTOR="other")):
             self.assertFalse(t.context(dict(env, **changes), event))
-        for changes in ({"pr": "380"}, {"custom_sha": "b"*40}, {"profile": "balanced"},
+        for changes in ({"pr": "380"}, {"custom_sha": "b"*40}, {"profile": "balanced"}, {"profile": "cargo-jobs-2"},
                         {"recipe_digest": "A"*64}, {"cif_run": "0"}):
             self.assertFalse(t.context(env, {"inputs":dict(event["inputs"], **changes)}))
 
@@ -85,9 +85,9 @@ class TrialTests(unittest.TestCase):
             env, event, _ = self.fixture(profile)
             t.configure(env, event, live_main=live)
             self.assertEqual(env["BFP_PARALLELISM"], "off")
-            self.assertEqual(env["CARGO_BUILD_JOBS"] if profile == "cargo-jobs-2"
-                             else env.get("CARGO_BUILD_JOBS"), "2" if profile == "cargo-jobs-2" else None)
-        env, event, _ = self.fixture("cargo-jobs-2")
+            self.assertNotIn("CARGO_BUILD_JOBS", env)
+            self.assertEqual({k: env[k] for k in t.PROFILE_KEYS if k in env}, t.FLAGS.get(profile, {}))
+        env, event, _ = self.fixture("thin-lto")
         for change in ({"BUILD_CHANNEL":"stable"}, {"CARGO_PROFILE_RELEASE_LTO":"fat"},
                        {"BFP_DESKTOP_PAIR":"true"}, {"VARIANT":"sos"},
                        {"CIF_STACK_TOKEN":"tripwire"}, {"CARGO_BUILD_JOBS":"8"}):

@@ -15,8 +15,11 @@ WORKFLOW = "bfp-compiler-pilot.yml"
 KIND = "bfp-compiler-pilot"
 PURPOSE = "compiler-measurement-only"
 TARGET = "macos-x86_64-standard"
-PROFILES = {"off", "cargo-jobs-2"}
-FLAGS = {"cargo-jobs-2": {"CARGO_BUILD_JOBS": "2"}}
+FLAGS = {
+    "thin-lto": {"CARGO_PROFILE_RELEASE_LTO": "thin"},
+    "codegen-16": {"CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16"},
+}
+PROFILES = {"off", *FLAGS}
 PROFILE_KEYS = {"CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS"}
 
 

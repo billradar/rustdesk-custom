@@ -159,10 +159,13 @@ def comparison_identity(item):
     profile, jobs = item.get("profile"), m.get("requested_jobs")
     expected_jobs = {"CARGO_BUILD_JOBS": 2 if profile == "cargo-jobs-2" else None,
                      "VCPKG_MAX_CONCURRENCY": None, "CMAKE_BUILD_PARALLEL_LEVEL": None}
-    require(profile in ("off", "cargo-jobs-2") and jobs == expected_jobs
+    # Retain historical jobs=2 receipts without allowing new dispatches.
+    expected_bin = {"lto": "thin" if profile == "thin-lto" else "fat",
+                    "codegen_units": 16 if profile == "codegen-16" else 1}
+    require(profile in ("off", "cargo-jobs-2", "thin-lto", "codegen-16") and jobs == expected_jobs
             and quantity(n) and quantity(peak) and n >= peak > 0
-            and (peak > 2 if profile == "off" else peak <= 2)
-            and observed.get("rustdesk_bin") == {"lto": "fat", "codegen_units": 1},
+            and (peak <= 2 if profile == "cargo-jobs-2" else peak > 2)
+            and observed.get("rustdesk_bin") == expected_bin,
             "missing or incorrect measured Rust treatment")
     require(quantity(r.get("logical_cpu")) and r["logical_cpu"] > 2
             and quantity(r.get("memory_mib")) and r["memory_mib"] > 0,
@@ -176,7 +179,10 @@ def comparison_identity(item):
 
 
 def compare(samples):
-    groups = {"off": [], "cargo-jobs-2": []}
+    candidates = {row.get("profile") for row in samples} - {"off"}
+    require(len(candidates) == 1, "compare off with exactly one treatment")
+    candidate = candidates.pop()
+    groups = {"off": [], candidate: []}
     seen, identity = set(), None
     for s in samples:
         c, m, run = s["completion"], s["measurements"], s.get("run_id")
@@ -194,15 +200,17 @@ def compare(samples):
                 and math.isfinite(m["native_entry_wall_seconds"]) and m["native_entry_wall_seconds"] > 0,
                 "invalid, duplicate or provisional package sample")
         current = comparison_identity(s)
+        # Each arm's exact binary flags were checked above. Only these may differ.
+        current.pop("rustdesk_bin")
         if identity is None:
             identity = current
         require(current == identity, "runner, tool, source or dependency identity differs")
         seen.add(run)
         groups[s["profile"]].append(m["native_entry_wall_seconds"])
-    require(len(groups["off"]) == len(groups["cargo-jobs-2"]) >= 3, "need at least three matched samples per arm")
+    require(len(groups["off"]) == len(groups[candidate]) >= 3, "need at least three matched samples per arm")
     seconds = {k: dict(samples=len(v), median=median(v), minimum=min(v), maximum=max(v)) for k, v in groups.items()}
     return dict(interpretation="PAIRED_LOCAL_METADATA_ONLY", target=TARGET, native_seconds=seconds,
-                relative_median_percent=round(100*(seconds["cargo-jobs-2"]["median"]/seconds["off"]["median"]-1), 2),
+                relative_median_percent=round(100*(seconds[candidate]["median"]/seconds["off"]["median"]-1), 2),
                 release_eligible=False)
 
 
