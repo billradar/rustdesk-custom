@@ -58,7 +58,7 @@ def build(root, args):
     if not expected or not (cwd / ".dart_tool/package_config.json").is_file():
         raise RuntimeError("Intel Flutter dependency resolution incomplete")
     with tempfile.TemporaryDirectory(prefix="intel-flutter-") as directory:
-        receipt = Path(directory) / "completed"
+        receipt = Path(directory) / "build-status"
         shim = Path(directory) / "flutter"
         shim.write_text('#!/bin/sh\nexec "$INTEL_PYTHON" "$INTEL_DRIVER" "$@"\n')
         shim.chmod(0o700)
@@ -66,10 +66,22 @@ def build(root, args):
                    INTEL_FLUTTER=flutter, INTEL_ROOT=str(cwd), INTEL_PATH=env["PATH"],
                    PATH=directory + os.pathsep + env["PATH"])
         result = subprocess.run(args, cwd=root, env=env)
-        if result.returncode:
-            raise SystemExit(result.returncode)
+        # Pinned build.py system2 maps all command failures to exit 255.
+        # Recover only a recorded Flutter failure, never mask a later error.
+        outer = result.returncode
+        if outer < 0:
+            raise SystemExit(128 - outer)
+        if outer not in (0, 255):
+            raise SystemExit(outer)
         if not receipt.is_file():
+            if outer:
+                raise SystemExit(outer)
             raise RuntimeError("Intel Flutter build wrapper did not complete")
+        value = receipt.read_bytes()
+        if not (1 <= len(value) <= 3 and value.isdigit() and int(value) <= 255):
+            raise RuntimeError("Invalid Intel Flutter build status")
+        if int(value) or outer:
+            raise SystemExit(int(value) or outer)
     if lock.read_bytes() != expected:
         raise RuntimeError("Intel Flutter lock changed after resolution")
 
@@ -84,8 +96,8 @@ def forward(args):
         raise RuntimeError("Unexpected Intel Flutter project or Pub override")
     status = run_stage("build", [flutter, "build", "macos", "--no-pub", *args[2:]],
                        Path.cwd(), env, 4500)
-    if status == 0:
-        Path(env["INTEL_RECEIPT"]).touch(exist_ok=False)
+    with Path(env["INTEL_RECEIPT"]).open("x", encoding="ascii") as receipt:
+        receipt.write(str(status))
     return status
 
 
