@@ -1,5 +1,9 @@
 # AGENTS.md — RustDesk Custom Project Guide and Agent Contract
 
+When Codex contributes to a change, preserve the original author and other co-authors. Include the following trailer exactly once in the final trailer block of the commit or squash message, separated from the body by a blank line.
+
+    Co-authored-by: Codex <noreply@openai.com>
+
 This file is the first-stop guide for AI agents working in `billradar/rustdesk-custom`. It must explain both **what this repository actually is** and **how an agent is allowed to change it**. Read it before editing code, metadata, patches, workflows, release logic, or documentation.
 
 Treat this as a project map, not a substitute for source inspection. If a detail here disagrees with the live workflow, script, contract, or canonical metadata, verify the implementation and update this guide in the same scoped change.
