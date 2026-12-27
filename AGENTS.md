@@ -1,5 +1,9 @@
 # AGENTS.md — RustDesk Custom Project Guide and Agent Contract
 
+When Codex contributes to a change, preserve the original author and other co-authors. Include the following trailer exactly once in the final trailer block of the commit or squash message, separated from the body by a blank line.
+
+    Co-authored-by: Codex <noreply@openai.com>
+
 This file is the first-stop guide for AI agents working in `billradar/rustdesk-custom`. It must explain both **what this repository actually is** and **how an agent is allowed to change it**. Read it before editing code, metadata, patches, workflows, release logic, or documentation.
 
 Treat this as a project map, not a substitute for source inspection. If a detail here disagrees with the live workflow, script, contract, or canonical metadata, verify the implementation and update this guide in the same scoped change.
@@ -64,7 +68,7 @@ Both Common patch generations force `allow-always-software-render=N` via `OVERWR
 
 ### Patch Profile selection and abandoned generations
 
-Only v3 is maintained. v1 and v2 have been abandoned at the user's explicit request and moved byte-for-byte to `archive/abandoned-patchsets/`. Do not edit, fix, adapt or allocate revisions for them. `metadata/abandoned-patchsets.json` freezes their complete byte inventory. Their former version mappings remain historical information in `metadata/patch-profiles.json`, but its `retired_patchsets` list blocks all CI/Nightly/Stable selection, including 1.5.0/1.5.1. There is no fallback from a retired version to v3. Historical Tags, Releases and signed artifacts are immutable and untouched. This supersedes the earlier requirement to preserve 1.5.1 rebuild availability.
+v3 is maintained for its registered profiles. v4 has separate pinned and live Nightly uses. Check the selected source, channel and content hashes before applying a revision. v1 and v2 have been abandoned at the user's explicit request and moved byte-for-byte to `archive/abandoned-patchsets/`. Do not edit, fix, adapt or allocate revisions for them. `metadata/abandoned-patchsets.json` freezes their complete byte inventory. Their former version mappings remain historical information in `metadata/patch-profiles.json`, but its `retired_patchsets` list blocks all CI/Nightly/Stable selection, including 1.5.0/1.5.1. There is no fallback from a retired version to v3. Historical Tags, Releases and signed artifacts are immutable and untouched. This supersedes the earlier requirement to preserve 1.5.1 rebuild availability.
 
 The exact RustDesk 1.5.4 source `7c980dfa24fedfc700df196adfe2d6db1912a7d8` has a v4.2 **CI-only** candidate Profile. The integration PR replays the 13-target test-only fixture on the current main base; it does not grant Nightly or Stable admission. Historical v4.1 recipe approval must fail closed against the changed Common content hash. See `docs/audits/nightly-1.5.4/production-admission-review.md` for the outstanding production gates. Keep official Nightly router admission separate from compatibility and release authorization.
 
@@ -95,6 +99,12 @@ The optional `bfp-linux-pilot.yml` manual CI-only trial compares fresh versus pa
 BFP PR A adds CI-only portable Cargo crate archives, vcpkg ABI archives, official checksum-verified compressed Flutter SDK archives and Android Gradle download caches (NDK unpacked cache disabled after incomplete hosted restores; verify real clang/clang++ before vcpkg), scoped by compatible host/target architecture and reviewed recipe or existing lock/manifest inputs; no extra toolchain version registry. Native tools validate dependencies. Never cache unpacked/patched SDKs, Gradle user home or client outputs. `CIF_BFP_CACHE=off` rolls back optional caches and paired scheduling. `CIF_BFP_DESKTOP_PAIR=on` is an opt-in same-runner Windows/macOS trial; each planned variant independently verifies source, resets mutable SDK/dependency workspace, compiles and uploads its own report. Keep all 15 FULL targets, independent variant qualification, signing and production isolated. Linux paired pilot may share third-party vcpkg archives with matching manifests, not mutable trees. Keep Android ABI workers separate. See `docs/ci-framework.md`; hosted acceptance and cold/warm performance evidence remain required before default pairing or CD rollout.
 
 BRF is a trusted default-branch read-only observer. The obsolete CD/DRF recovery modules, retry-outcome correlation and job replay tests are removed. Worker labels are mapped by the independent worker_labels.py module for audit/timing. Historical diagnostic records may describe retired recovery behavior. Fresh release dispatch remains the responsibility of the bounded Stable/Nightly routers. An explicit DRF failure requires a new complete dispatch. See docs/artifact-cleanup.md.
+
+### Intel CI follow-up for #314
+
+The main CIF 52011068221 failed on its first attempt. Its Intel Standard job timed out after Flutter startup output. The exact wait is unknown. The user-authorized experiment sequence tied to that run is stopped at 0/9. Do not substitute a PR run or a later attempt for that baseline.
+
+PR #391 isolates the Intel CI timeout change from Nightly patch data. Both Intel jobs succeeded in CIF 52049486809. The ARM64 SOS job was cancelled for lack of hosted capacity and the overall gate failed. Check the latest run and exact head before reporting status. For the proposed Intel path, startup, Pub resolution and the macOS build have separate limits of 180, 900 and 4500 seconds. Keep the original Stable, Nightly and ARM64 paths. Recheck the recipe digest after integration before starting any newly authorized trial.
 
 ## 3. Repository map: where to look first
 
@@ -497,6 +507,10 @@ BRF diagnosis never selects a job to replay and is independent of ACF deleting t
 Both CI and CD enter scripts/platform/run_platform.py for standard native builds. scripts/build/worker.py selects the same compiler command for each target. Keep the fixture reports in CI and signing, packaging authority and publication gates in CD. Shared worker-sdk and worker-pool actions select separate channel admission and cache namespaces. Pair scheduling projects the original target list onto runners without removing required evidence. Update the shared recipes and their contracts whenever platform setup changes.
 
 ### Nightly patch source
+
+At the December 2026 review, main retained v4.2 for pinned fixtures. Development commit `41df03f` introduced Nightly v4.4. The main snapshot loader and source contracts passed locally for Standard and SOS on upstream `747ff95d` and `ed3a570`. These checks cover patch application and source structure only. Native builds, packaging and runtime validation remain open.
+
+PR #390 compares v4.4 with its development predecessor for review only. CIF 52049485983 exposed incompatible older Linux patch contexts and a pinned v4.2 recipe check. Keep the original reviewed hashes and revision checks. Do not retarget this snapshot directly to main. Any Stable promotion must follow the separate reviewed promotion process below.
 
 On main, live Nightly resolves development once in the source job. Propagate its
 patch_pin to every patch-consuming worker and recheck the SHA in discovery,
