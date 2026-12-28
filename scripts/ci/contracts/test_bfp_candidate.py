@@ -30,11 +30,20 @@ def edge(n, head, base, head_sha, base_sha, merge_sha=MERGE):
 def bundle(name, value):
     out = io.BytesIO()
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-        z.writestr(name, json.dumps(value))
+        # Inventory and download independently rebuild the same artifact.
+        entry = zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))
+        z.writestr(entry, json.dumps(value), compress_type=zipfile.ZIP_DEFLATED)
     return out.getvalue()
 
 
 class Candidate(unittest.TestCase):
+    def test_archive_bytes_survive_clock_change(self):
+        with patch('time.time', return_value=1700000000):
+            inventory = list(self.archives())
+        with patch('time.time', return_value=1700000004):
+            for index, _, expected in inventory:
+                self.assertEqual(self.download(index), expected)
+
     def setUp(self):
         self.root = dict(name='main', protected=True, commit={'sha': ROOT})
         self.rows = [edge(1, 'stack/one', 'main', PARENT, ROOT), edge(2, 'stack/two', 'stack/one', HEAD, PARENT)]

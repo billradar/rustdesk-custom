@@ -4,7 +4,7 @@
   "platform_files": {
     "windows": ["scripts/build/windows.sh", "scripts/build/prepare_windows_arm64_flutter.ps1", "scripts/build/prepare_windows_x64_flutter.ps1", "scripts/build/ensure_windows_unzip.sh", "scripts/build/windows_printer.py", "scripts/build/windows_arm64_fixture.py", "scripts/build/windows_arm64_native.py"],
     "linux": ["scripts/build/linux.sh", "scripts/build/linux_ci_package.py", "scripts/build/linux_ci_runtime.sh", "scripts/build/linux_ci_session.py", "scripts/build/linux_ci_session.sh"],
-    "macos": ["scripts/build/macos.sh", "scripts/build/macos_intel_runtime.py"],
+    "macos": ["scripts/build/macos.sh", "scripts/build/macos_intel_runtime.py", "scripts/build/intel_flutter.py"],
     "android": ["scripts/build/android.sh", "scripts/build/android_host.sh", "scripts/build/maven_fallback.gradle", "scripts/build/maven_fallback.py", "scripts/platform/android_sdk.py"]
   },
   "sos_pattern": "patchsets/v[0-9]+/sos/[^/]+\\.patch"

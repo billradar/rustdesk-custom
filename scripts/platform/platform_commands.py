@@ -45,7 +45,11 @@ flutter() {
   args=['bash','-euo','pipefail','-c','RUSTDESK_MAVEN_FALLBACK_SCRIPT="$1"\n'+bash_wrapper+script,'android-package',str(script_path)]
  else:
   args=['bash','-euo','pipefail','-c',script]
- if (platform,arch,phase)==('macos','aarch64','build') and (profile.get('nightly_head') or profile.get('candidate_source_sha') in CANDIDATE_VERSIONS):
+ from scripts.build.macos_intel_runtime import applies as intel_runtime
+ if (platform,arch,phase)==('macos','x86_64','build') and os.environ.get('BUILD_CHANNEL')=='ci' and intel_runtime(os.environ,arch):
+  from scripts.build.intel_flutter import build
+  build(root,args)
+ elif (platform,arch,phase)==('macos','aarch64','build') and (profile.get('nightly_head') or profile.get('candidate_source_sha') in CANDIDATE_VERSIONS):
   # Resolve the reviewed Flutter 3.44 lock once. The implicit pub get in
   # flutter build can rewrite the lockfile covered by the Mac receipt.
   flutter=shutil.which('flutter')
