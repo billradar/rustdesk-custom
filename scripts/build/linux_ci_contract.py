@@ -104,6 +104,37 @@ class LinuxCoreContracts(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('CI-only source cannot enter production Linux build', result.stdout)
 
+    def test_arm_vcpkg_cmake(self):
+        import json
+        block = SCRIPT.read_text().split('# Limit the tool override', 1)[1].split('\n', 1)[1].split('\n)\n', 1)[0] + '\n)'
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / '.work').mkdir()
+            (root / 'vcpkg').write_text('#!/bin/bash\necho "$PATH"\n')
+            (root / 'vcpkg').chmod(0o755)
+            # Stub only pip. Check the path seen by the host install and after it.
+            harness = """
+set -eu
+python3() {
+  if [[ "$1" != -m ]]; then command python3 "$@"; return; fi
+  [[ "$*" == *--require-hashes* && "$*" == *--only-binary=:all:* ]]
+  mkdir -p "$tools/pkg/cmake/data/bin"
+  ln -s /bin/true "$tools/pkg/cmake/data/bin/cmake"
+}
+"""
+            for arch, version, override in [('aarch64', '', True), ('x86_64', '', False),
+                                            ('aarch64', '4.3.0', False)]:
+                profile = dict(vcpkg='9e593bb18ea69cc5095e012465dcd675a822ed0d', cmake=version)
+                (root / '.work/platform-profile.json').write_text(json.dumps(profile))
+                for variant in ('standard', 'sos'):
+                    env = dict(os.environ, PLATFORM_ARCH=arch, VARIANT=variant,
+                               VCPKG_ROOT=td, triplet='test', source=td)
+                    out = subprocess.check_output(['bash', '-c', harness + block + '\necho "$PATH"'],
+                                                  cwd=td, env=env, text=True)
+                    during, after = out.splitlines()[-2:]
+                    self.assertEqual('/pkg/cmake/data/bin:' in during, override)
+                    self.assertEqual(after, env['PATH'])
+
     def test_single_shared_profile_vcpkg_and_production_package_path(self):
         code = SCRIPT.read_text()
         self.assertEqual(code.count('scripts/platform/platform_adapter.py "$source"'), 1)

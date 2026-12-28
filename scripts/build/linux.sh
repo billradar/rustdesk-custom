@@ -96,7 +96,30 @@ p.write_text(s.replace(old,'["cdylib"]'))
 PY
 sudo apt-get update -y
 sudo apt-get install -y nasm libva-dev rpm rpm2cpio cpio libxdo3 libgtk-3-0 libpam0g libpulse0 libasound2 libxfixes3 libxrandr2 libxtst6 libxcb-shape0 libxcb-xfixes0 libgbm1 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libayatana-appindicator3-1
-"$VCPKG_ROOT/vcpkg" install --triplet "$triplet" --x-install-root="$VCPKG_ROOT/installed" --x-manifest-root="$source"
+# Newer upstream workflows moved VCPKG_CMAKE_VERSION to a hashed wheel lock.
+# Limit the tool override to host vcpkg, outside the Docker build.
+(
+  needs_cmake=$(python3 -c '
+import json
+with open(".work/platform-profile.json") as f:
+    p = json.load(f)
+print(p["vcpkg"] == "9e593bb18ea69cc5095e012465dcd675a822ed0d" and not p.get("cmake"))
+')
+  if [[ "$PLATFORM_ARCH" == aarch64 && "$needs_cmake" == True ]]; then
+    tools=$(mktemp -d)
+    trap 'rm -rf "$tools"' EXIT
+    # Reviewed manylinux2014_aarch64 wheel from upstream .github/requirements/vcpkg-cmake.txt.
+    echo 'cmake==4.3.0 --hash=sha256:3a1733fdaefa397f8ff721dcc6bf2e86f0397391841a5cfd6f77162694046b05' > "$tools/requirements.txt"
+    python3 -m pip install --only-binary=:all: --require-hashes --no-deps \
+      --target "$tools/pkg" -r "$tools/requirements.txt"
+    bin="$tools/pkg/cmake/data/bin"
+    export PATH="$bin:$PATH"
+    "$bin/cmake" --version
+    echo 'string(JSON result STRING_ENCODE "vcpkg")' > "$tools/probe.cmake"
+    "$bin/cmake" -P "$tools/probe.cmake"
+  fi
+  "$VCPKG_ROOT/vcpkg" install --triplet "$triplet" --x-install-root="$VCPKG_ROOT/installed" --x-manifest-root="$source"
+)
 if [[ "$configuration" == CI_TEST ]]; then
   # Same-run Bridge was restored by Stable's hash and source identity verifier.
   test -s "$source/src/bridge_generated.rs"
