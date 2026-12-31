@@ -388,14 +388,149 @@ jobs:
         upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
         upstream_version: ${{ needs.resolve.outputs.upstream_version }}
         patchset: ${{ needs.resolve.outputs.patchset }}
+  classify-2:
+    needs: [resolve, prepare, platforms-build, windows-build, android-build, wayland-build]
+    if: >-
+      always() && !cancelled() && github.run_attempt == '1' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.release_mode == 'dry-run' && inputs.formal_source_sha == '' &&
+      inputs.candidate_pin == '' && inputs.main_route_plan == '' &&
+      needs.resolve.result == 'success' && needs.prepare.result == 'success' &&
+      needs.windows-build.result == 'success' && needs.android-build.result == 'success' &&
+      ((needs.resolve.outputs.separate_wayland == 'false' && needs.wayland-build.result == 'skipped') ||
+       (needs.resolve.outputs.separate_wayland == 'true' && needs.wayland-build.result == 'success')) &&
+      contains(fromJSON('["failure","cancelled"]'), needs.platforms-build.result)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      platform: ${{ steps.select.outputs.platform }}
+      arch: ${{ steps.select.outputs.arch }}
+      variant: ${{ steps.select.outputs.variant }}
+      runner: ${{ steps.select.outputs.runner }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with: {persist-credentials: false}
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
+    - id: select
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ROUND: '2'
+      run: python3 -m scripts.validation.nightly_retry
+  recovery-2:
+    name: Recovery 2
+    needs: [resolve, prepare, classify-2]
+    if: >-
+      always() && !cancelled() && needs.classify-2.result == 'success' &&
+      needs.classify-2.outputs.runner != ''
+    uses: ./.github/workflows/build-platform.yml
+    with:
+      recovery_suffix: '-recovery-2'
+      platform: ${{ needs.classify-2.outputs.platform }}
+      arch: ${{ needs.classify-2.outputs.arch }}
+      variant: ${{ needs.classify-2.outputs.variant }}
+      runner: ${{ needs.classify-2.outputs.runner }}
+      macos_bridge_artifact: macos-arm64-bridge-${{ github.run_id }}
+      source_artifact: ${{ needs.classify-2.outputs.variant == 'standard' && needs.prepare.outputs.standard_artifact || needs.prepare.outputs.sos_artifact }}
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
+      nightly_unified: ${{ needs.resolve.outputs.separate_wayland == 'false' }}
+      upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
+      upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
+      channel: nightly
+      patchset: ${{ needs.resolve.outputs.patchset }}
+      upstream_version: ${{ needs.resolve.outputs.upstream_version }}
+    secrets:
+      RUSTDESK_KEY: ${{ secrets.RUSTDESK_KEY }}
+      RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
+  classify-3:
+    needs: [resolve, prepare, recovery-2, windows-build, android-build, wayland-build]
+    if: >-
+      always() && !cancelled() && github.run_attempt == '1' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.release_mode == 'dry-run' && inputs.formal_source_sha == '' &&
+      inputs.candidate_pin == '' && inputs.main_route_plan == '' &&
+      needs.resolve.result == 'success' && needs.prepare.result == 'success' &&
+      needs.windows-build.result == 'success' && needs.android-build.result == 'success' &&
+      ((needs.resolve.outputs.separate_wayland == 'false' && needs.wayland-build.result == 'skipped') ||
+       (needs.resolve.outputs.separate_wayland == 'true' && needs.wayland-build.result == 'success')) &&
+      contains(fromJSON('["failure","cancelled"]'), needs.recovery-2.result)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      platform: ${{ steps.select.outputs.platform }}
+      arch: ${{ steps.select.outputs.arch }}
+      variant: ${{ steps.select.outputs.variant }}
+      runner: ${{ steps.select.outputs.runner }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with: {persist-credentials: false}
+    - name: Require fresh release or DRF run
+      if: >-
+        github.run_attempt != '1' && github.event_name == 'workflow_dispatch' &&
+        (contains(github.workflow_ref, '/.github/workflows/tag.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/nightly.yml@') ||
+        contains(github.workflow_ref, '/.github/workflows/dry-run-manual.yml@'))
+      shell: bash
+      run: |
+        echo '::error::Historical build artifacts cannot be reused. Dispatch a new full run.'
+        exit 1
+    - id: select
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ROUND: '3'
+      run: python3 -m scripts.validation.nightly_retry
+  recovery-3:
+    name: Recovery 3
+    needs: [resolve, prepare, classify-3]
+    if: >-
+      always() && !cancelled() && needs.classify-3.result == 'success' &&
+      needs.classify-3.outputs.runner != ''
+    uses: ./.github/workflows/build-platform.yml
+    with:
+      recovery_suffix: '-recovery-3'
+      platform: ${{ needs.classify-3.outputs.platform }}
+      arch: ${{ needs.classify-3.outputs.arch }}
+      variant: ${{ needs.classify-3.outputs.variant }}
+      runner: ${{ needs.classify-3.outputs.runner }}
+      macos_bridge_artifact: macos-arm64-bridge-${{ github.run_id }}
+      source_artifact: ${{ needs.classify-3.outputs.variant == 'standard' && needs.prepare.outputs.standard_artifact || needs.prepare.outputs.sos_artifact }}
+      patch_pin: ${{ needs.resolve.outputs.patch_pin }}
+      nightly_unified: ${{ needs.resolve.outputs.separate_wayland == 'false' }}
+      upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
+      upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
+      channel: nightly
+      patchset: ${{ needs.resolve.outputs.patchset }}
+      upstream_version: ${{ needs.resolve.outputs.upstream_version }}
+    secrets:
+      RUSTDESK_KEY: ${{ secrets.RUSTDESK_KEY }}
+      RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
   aggregate:
     name: 06 · Verify packages
-    needs: [resolve, windows-build, platforms-build, android-build, wayland-build, android-sign]
+    needs: [resolve, windows-build, platforms-build, android-build, wayland-build, android-sign, recovery-2, recovery-3]
     if: >-
       (inputs.main_route_plan == '' || inputs.release_mode == 'dry-run') &&
       inputs.formal_source_sha == '' &&
       always() && needs.resolve.outputs.dedup_skip != 'true' && needs.windows-build.result == 'success' &&
-      needs.platforms-build.result == 'success' && needs.android-build.result == 'success' &&
+      (needs.platforms-build.result == 'success' ||
+       (inputs.release_mode == 'dry-run' && !cancelled() &&
+        (needs.recovery-2.result == 'success' || needs.recovery-3.result == 'success'))) &&
+      needs.android-build.result == 'success' &&
       ((needs.resolve.outputs.separate_wayland == 'false' && needs.wayland-build.result == 'skipped') ||
        (needs.resolve.outputs.separate_wayland == 'true' && needs.wayland-build.result == 'success')) &&
       (inputs.release_mode == 'dry-run' || vars.ANDROID_PRODUCTION_SIGNING_ENABLED != 'true' || needs.android-sign.result == 'success')
