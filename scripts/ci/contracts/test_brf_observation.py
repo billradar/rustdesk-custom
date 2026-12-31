@@ -82,13 +82,14 @@ class NetworkDiagnosisTests(unittest.TestCase):
         from scripts.build import brf_fetch
         import sys
         from unittest.mock import patch
-        with patch.object(brf_fetch.time, 'sleep') as sleep:
+        # Leave subprocess polling on real time. Count only BRF backoffs.
+        with patch.object(brf_fetch, 'time', monotonic=brf_fetch.time.monotonic) as clock:
             cmd = [sys.executable, '-c', 'import sys; print("Could not resolve host: github.com"); sys.exit(128)']
             self.assertEqual(brf_fetch.run(cmd, 'git', 60), 128)
-            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(clock.sleep.call_count, 2)
             cmd[-1] = 'import sys; print("checksum mismatch; connection reset"); sys.exit(1)'
             self.assertEqual(brf_fetch.run(cmd, 'cargo', 60), 1)
-            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(clock.sleep.call_count, 2)
             cmd[-1] = 'import time; time.sleep(10)'
             self.assertEqual(brf_fetch.run(cmd, 'cargo', 0.1), 124)
 
@@ -136,10 +137,10 @@ class NetworkDiagnosisTests(unittest.TestCase):
                        'import sys; print(sys.argv[1]); print(sys.argv[2], file=sys.stderr); sys.exit(int(sys.argv[3]))',
                        synthetic_private, detail, str(status)]
                 stdout, stderr = StringIO(), StringIO()
-                with redirect_stdout(stdout), redirect_stderr(stderr), patch.object(brf_fetch.time, 'sleep') as sleep:
+                with redirect_stdout(stdout), redirect_stderr(stderr), patch.object(brf_fetch, 'time', monotonic=brf_fetch.time.monotonic) as clock:
                     self.assertEqual(brf_fetch.run(cmd, kind, 60), status)
                 self.assertEqual(stdout.getvalue(), '')
-                self.assertEqual(sleep.call_count, retries)
+                self.assertEqual(clock.sleep.call_count, retries)
                 lines = stderr.getvalue().splitlines()
                 self.assertEqual(len(lines), retries + 1 + bool(expected))
                 for attempt, line in enumerate(lines[:retries + 1]):
@@ -151,12 +152,12 @@ class NetworkDiagnosisTests(unittest.TestCase):
         from scripts.build import brf_fetch
         import sys
         from unittest.mock import patch
-        with tempfile.TemporaryDirectory() as td, patch.object(brf_fetch.time, 'sleep') as sleep:
+        with tempfile.TemporaryDirectory() as td, patch.object(brf_fetch, 'time', monotonic=brf_fetch.time.monotonic) as clock:
             cmd = [sys.executable, '-c',
                    'import pathlib,sys; f=pathlib.Path(sys.argv[1]); old=f.exists(); f.touch(); print("connection reset"); sys.exit(0 if old else 1)',
                    str(Path(td)/'marker')]
             self.assertEqual(brf_fetch.run(cmd, 'cargo', 60), 0)
-            sleep.assert_called_once_with(10)
+            clock.sleep.assert_called_once_with(10)
 
 
 if __name__=='__main__':unittest.main()

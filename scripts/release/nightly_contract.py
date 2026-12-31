@@ -665,7 +665,19 @@ class NightlyTests(unittest.TestCase):
         action=next(x for x in signer['steps'] if x.get('uses')=='./.github/actions/android-yubikey-sign')
         self.assertEqual(action['with']['channel'],'nightly')
         aggregate=w['jobs']['aggregate']
-        self.assertEqual(set(aggregate['needs']),{'resolve','windows-build','platforms-build','android-build','wayland-build','android-sign'})
+        self.assertEqual(set(aggregate['needs']),{'resolve','windows-build','platforms-build','android-build','wayland-build','android-sign','recovery-2','recovery-3'})
+        for n in (2,3):
+            classify=w['jobs'][f'classify-{n}']
+            for token in ("inputs.release_mode == 'dry-run'", "github.run_attempt == '1'",
+                          "github.ref == 'refs/heads/main'", "!cancelled()", "inputs.formal_source_sha == ''"):
+                self.assertIn(token,classify['if'])
+            self.assertEqual(classify['permissions'],dict(contents='read',actions='read',checks='read'))
+            worker=w['jobs'][f'recovery-{n}']
+            self.assertEqual(worker['uses'],'./.github/workflows/build-platform.yml')
+            self.assertEqual(worker['secrets'],w['jobs']['platforms-build']['secrets'])
+            self.assertIn(f"needs.classify-{n}.result == 'success'",worker['if'])
+            self.assertIn(f"needs.recovery-{n}.result == 'success'",aggregate['if'])
+        self.assertIn("inputs.release_mode == 'dry-run' && !cancelled()",aggregate['if'])
         self.assertIn("needs.android-sign.result == 'success'",aggregate['if'])
         self.assertIn("inputs.release_mode != 'dry-run'",aggregate['env']['REQUIRE_ANDROID_PRODUCTION_SIGNING'])
         self.assertIn("vars.ANDROID_PRODUCTION_SIGNING_ENABLED == 'true'",aggregate['env']['REQUIRE_ANDROID_PRODUCTION_SIGNING'])
