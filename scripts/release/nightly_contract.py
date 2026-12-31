@@ -665,7 +665,14 @@ class NightlyTests(unittest.TestCase):
         action=next(x for x in signer['steps'] if x.get('uses')=='./.github/actions/android-yubikey-sign')
         self.assertEqual(action['with']['channel'],'nightly')
         aggregate=w['jobs']['aggregate']
-        self.assertEqual(set(aggregate['needs']),{'resolve','windows-build','platforms-build','android-build','wayland-build','android-sign','recovery-2','recovery-3'})
+        self.assertEqual(set(aggregate['needs']),{'resolve','windows-build','platforms-build','android-build','wayland-build','android-sign','classify-2','recovery-2','recovery-3'})
+        self.assertIn("needs.classify-2.outputs.platform == 'android' && needs.platforms-build.result == 'success'",aggregate['if'])
+        self.assertIn("needs.classify-2.outputs.platform) && needs.android-build.result == 'success'",aggregate['if'])
+        self.assertIn("inputs.release_mode == 'dry-run'", w['jobs']['windows-build']['with']['retry_helper'])
+        self.assertNotIn('retry_helper', yaml.safe_load((ROOT/'.github/workflows/tag.yml').read_text())['jobs']['windows-build']['with'])
+        summary=aggregate['steps'][-1]
+        self.assertEqual(summary['env']['VERIFIED'], '${{ steps.package-check.outcome }}')
+        self.assertIn('GITHUB_STEP_SUMMARY',summary['run'])
         for n in (2,3):
             classify=w['jobs'][f'classify-{n}']
             for token in ("inputs.release_mode == 'dry-run'", "github.run_attempt == '1'",

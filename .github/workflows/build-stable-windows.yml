@@ -5,6 +5,7 @@ env:
 'on':
   workflow_call:
     inputs:
+      retry_helper: {type: boolean, default: false}
       patch_pin: {type: string, default: ''}
       upstream_ref: {type: string, required: true}
       upstream_sha: {type: string, required: true}
@@ -65,7 +66,11 @@ jobs:
     - uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57
     - name: Build pinned WindowInjection helper
       run: |
-        git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow .work/topmost
+        if [[ "${{ inputs.retry_helper && inputs.channel == 'nightly' }}" == "true" ]]; then
+          python3 -m scripts.build.nightly_helper
+        else
+          git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow .work/topmost
+        fi
         git -C .work/topmost checkout --detach "${{ steps.profile.outputs.helper_commit }}"
         MSBuild.exe .work/topmost/WindowInjection/WindowInjection.vcxproj -p:Configuration=Release -p:Platform=x64 -p:TargetVersion=Windows10
     - name: Bind helper digest to exact source
@@ -570,7 +575,11 @@ jobs:
     - name: Build pinned native ARM64 WindowInjection
       shell: bash
       run: |
-        git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow .work/topmost
+        if [[ "${{ inputs.retry_helper && inputs.channel == 'nightly' }}" == "true" ]]; then
+          python3 -m scripts.build.nightly_helper
+        else
+          git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow .work/topmost
+        fi
         git -C .work/topmost checkout --detach "${{ steps.profile.outputs.helper_commit }}"
         MSBuild.exe .work/topmost/WindowInjection/WindowInjection.vcxproj -p:Configuration=Release -p:Platform=ARM64 -p:TargetVersion=Windows10
         python3 -c 'from scripts.build.windows_arm64 import pe; pe(".work/topmost/WindowInjection/ARM64/Release/WindowInjection.dll")'
