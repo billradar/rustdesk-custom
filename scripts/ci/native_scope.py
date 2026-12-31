@@ -85,7 +85,8 @@ def cif_context(env, event):
     if env.get('GITHUB_WORKFLOW_REF') != f'{repo}/.github/workflows/ci.yml@{ref}':
         from scripts.ci.dryrun_entry import dispatch_kind
         from scripts.ci.bfp_linux import context as bfp_context
-        return dispatch_kind(env, event) is not None or bfp_context(env, event)
+        from scripts.ci.bfp_trial import context as trial_context
+        return dispatch_kind(env, event) is not None or bfp_context(env, event) or trial_context(env, event)
     kind = env.get('GITHUB_EVENT_NAME')
     if kind=='pull_request':
         try:
@@ -128,7 +129,7 @@ def native_inputs():
     if p.get('stack') is not None:verify_native_checkout(p['stack'], os.environ['GITHUB_SHA'])
     g=verify_plan(p,metadata,os.environ['GITHUB_SHA'])
     for name in ('package','linux','windows_arm64'):
-        rows=desktop_schedule(g[name],os.environ.get('BFP_DESKTOP_PAIR')=='true') if name in ('package','windows_arm64') else g[name]
+        rows=desktop_schedule(g[name],os.environ.get('BFP_DESKTOP_PAIR')=='true' and not p.get('bfp_trial')) if name in ('package','windows_arm64') else g[name]
         write_output(name,{'include':rows})
         write_output('has_'+name,'true' if g[name] else 'false')
     write_output('has_base','true' if g['package'] or g['linux'] else 'false')

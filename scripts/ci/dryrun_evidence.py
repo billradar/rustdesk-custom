@@ -91,7 +91,8 @@ def configured_identity(plan):
                 patchset=source['patchset'], patch_revision=patch['revision'], patch_hashes=patch['hashes'],
                 build_adapter_signature=common, targets=targets, policy_digest=digest(p),
                 recipe_digest=recipe_digest(p), cif_plan_digest=plan['plan_digest'],
-                toolchain_observation=p['toolchain_observation'], reuse_scope=p['reuse_scope'])
+                toolchain_observation=p['toolchain_observation'], reuse_scope=p['reuse_scope'],
+                **({'bfp_trial':plan['bfp_trial']} if 'bfp_trial' in plan else {}))
 
 
 def receipt(plan, native):

@@ -4,6 +4,24 @@ outputs:
   sdk:
     description: Successful verified extraction allows skipping Flutter setup
     value: ${{ steps.worker-sdk.outputs.sdk }}
+  cargo_path:
+    description: Admitted dependency cache path
+    value: ${{ steps.worker-pool.outputs.cargo_path }}
+  cargo_save_key:
+    description: Admitted dependency cache save_key
+    value: ${{ steps.worker-pool.outputs.cargo_save_key }}
+  vcpkg_path:
+    description: Admitted dependency cache path
+    value: ${{ steps.worker-pool.outputs.vcpkg_path }}
+  vcpkg_save_key:
+    description: Admitted dependency cache save_key
+    value: ${{ steps.worker-pool.outputs.vcpkg_save_key }}
+  gradle_path:
+    description: Admitted dependency cache path
+    value: ${{ steps.worker-pool.outputs.gradle_path }}
+  gradle_save_key:
+    description: Admitted dependency cache save_key
+    value: ${{ steps.worker-pool.outputs.gradle_save_key }}
 runs:
   using: composite
   steps:

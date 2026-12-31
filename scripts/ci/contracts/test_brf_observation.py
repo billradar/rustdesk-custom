@@ -92,6 +92,61 @@ class NetworkDiagnosisTests(unittest.TestCase):
             cmd[-1] = 'import time; time.sleep(10)'
             self.assertEqual(brf_fetch.run(cmd, 'cargo', 0.1), 124)
 
+    def test_cargo_failure_category_is_a_fixed_label(self):
+        from scripts.build import brf_fetch
+        cases = (
+            ('SSL certificate problem: self-signed certificate; connection reset', 'CERTIFICATE'),
+            ('checksum mismatch; connection reset', 'DEPENDENCY_INTEGRITY'),
+            ('the lock file /private/Cargo.lock needs to be updated but --locked was passed', 'LOCKFILE'),
+            ('failed to parse lock file at /private/Cargo.lock', 'LOCKFILE'),
+            ('HTTP/2 403', 'AUTH_OR_PERMISSION'),
+            ('failed to get successful HTTP response from secret reply, got 429', 'RATE_LIMIT'),
+            ('The requested URL returned error: 404', 'HTTP_NOT_FOUND'),
+            ('HTTP/2 503', 'HTTP_SERVER_ERROR'),
+            ('Could not resolve host: example.invalid', 'DNS'),
+            ('\x1b[31mEmpty reply\x1b[0m from server', 'NETWORK_TRANSPORT'),
+            ('failed to select a version for the requirement', 'DEPENDENCY_RESOLUTION'),
+            ('revision bdb9aa3d not found', 'DEPENDENCY_RESOLUTION'),
+            ('failed to get package from https://example.invalid/429/403', 'UNKNOWN'),
+        )
+        for diagnostic, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(brf_fetch.cargo_failure_category(diagnostic), expected)
+
+    def test_cargo_terminal_log_never_includes_child_text(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        import sys
+        from unittest.mock import patch
+        from scripts.build import brf_fetch
+
+        synthetic_private = (
+            'https://fixture-user:fixture-token@example.invalid/resource '
+            '/private/fixture-user/cache Authorization: Bearer fixture-secret'
+        )
+        for kind, detail, status, retries, expected in (
+            ('cargo', 'Empty reply from server', 101, 0, 'NETWORK_TRANSPORT'),
+            ('cargo', 'HTTP/2 429 Too Many Requests', 101, 2, 'RATE_LIMIT'),
+            ('cargo', 'unrecognized failure', 101, 0, 'UNKNOWN'),
+            ('cargo', 'Empty reply from server', 0, 0, None),
+            ('git', 'Empty reply from server', 128, 0, None),
+        ):
+            with self.subTest(kind=kind, status=status, expected=expected):
+                cmd = [sys.executable, '-c',
+                       'import sys; print(sys.argv[1]); print(sys.argv[2], file=sys.stderr); sys.exit(int(sys.argv[3]))',
+                       synthetic_private, detail, str(status)]
+                stdout, stderr = StringIO(), StringIO()
+                with redirect_stdout(stdout), redirect_stderr(stderr), patch.object(brf_fetch.time, 'sleep') as sleep:
+                    self.assertEqual(brf_fetch.run(cmd, kind, 60), status)
+                self.assertEqual(stdout.getvalue(), '')
+                self.assertEqual(sleep.call_count, retries)
+                lines = stderr.getvalue().splitlines()
+                self.assertEqual(len(lines), retries + 1 + bool(expected))
+                for attempt, line in enumerate(lines[:retries + 1]):
+                    self.assertRegex(line, rf'^BRF {kind}: status={status} retries={attempt} elapsed=\d+\.\ds$')
+                if expected:
+                    self.assertEqual(lines[-1], f'BRF cargo fetch diagnostic: {expected}')
+
     def test_transient_then_success(self):
         from scripts.build import brf_fetch
         import sys

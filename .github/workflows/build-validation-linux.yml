@@ -253,6 +253,16 @@ jobs:
           path: .work/native/session-report.json
           if-no-files-found: error
           retention-days: 7
+      - name: Save admitted third-party dependency archives
+        if: success() && steps.worker-pool.outcome == 'success'
+        uses: ./.github/actions/worker-pool-save
+        with:
+          cargo_path: ${{ steps.worker-pool.outputs.cargo_path }}
+          cargo_save_key: ${{ steps.worker-pool.outputs.cargo_save_key }}
+          vcpkg_path: ${{ steps.worker-pool.outputs.vcpkg_path }}
+          vcpkg_save_key: ${{ steps.worker-pool.outputs.vcpkg_save_key }}
+          gradle_path: ${{ steps.worker-pool.outputs.gradle_path }}
+          gradle_save_key: ${{ steps.worker-pool.outputs.gradle_save_key }}
       - name: Delete fictional CI packages from job workspace
         if: always()
         run: |

@@ -20,6 +20,7 @@ from scripts.upstream import patchsets
 
 CALLERS = {'stable': 'tag.yml', 'nightly': 'nightly.yml'}
 RECIPE_FILES = ('scripts/build/worker.py', 'scripts/platform/run_platform.py',
+                'scripts/build/bfp_resources.py', 'scripts/build/bfp_parallelism.py', 'scripts/build/bfp_build_metrics.py',
                 'scripts/build/schedule.py', 'scripts/build/cd_pair.py',
                 'scripts/build/worker_dependencies.py', 'scripts/build/cd_dependencies.py',
                 'scripts/build/bridge_dependencies.sh', 'scripts/build/android_host.sh',
@@ -27,7 +28,7 @@ RECIPE_FILES = ('scripts/build/worker.py', 'scripts/platform/run_platform.py',
                 'scripts/build/prepare_windows_arm64_flutter.ps1','scripts/build/patch_windows_sdk.sh',
                 'scripts/ci/bfp_linux.py','scripts/ci/bfp_sdk.py','scripts/ci/bfp_pool.py',
                 '.github/actions/worker-sdk/action.yml', '.github/actions/worker-pool/action.yml',
-                '.github/actions/cd-dependencies/action.yml',
+                '.github/actions/cd-dependencies/action.yml', '.github/actions/worker-pool-save/action.yml',
                 'scripts/ci/matrix_acceptance.py', 'scripts/ci/evidence_admission.py', 'scripts/ci/release_priority.py', 'scripts/ci/release_dryrun.py', 'scripts/ci/release_execution.py', 'scripts/ci/release_completion.py',
                 '.github/workflows/release-execution.yml', 'scripts/release/stable_lock.py',
                 'scripts/release/channel.py', 'scripts/release/nightly.py',
@@ -37,7 +38,8 @@ RECIPE_FILES = ('scripts/build/worker.py', 'scripts/platform/run_platform.py',
                 '.github/workflows/tag.yml', '.github/workflows/nightly.yml',
                 '.github/workflows/prepare-source.yml', '.github/workflows/build-platform.yml',
                 '.github/workflows/build-stable-windows.yml', '.github/workflows/build-stable-platforms.yml',
-                '.github/workflows/build-stable-android.yml', '.github/workflows/wayland.yml')
+                '.github/workflows/build-stable-android.yml', '.github/workflows/wayland.yml',
+                '.github/workflows/build-wayland-target.yml')
 
 
 def require(ok, message):

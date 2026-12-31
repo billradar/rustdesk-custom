@@ -42,6 +42,7 @@ jobs:
       BUILD_CHANNEL: ${{ inputs.channel }}
       NIGHTLY_UNIFIED: ${{ inputs.nightly_unified && 'true' || 'false' }}
       BUILD_CONFIGURATION: PRODUCTION
+      BFP_PRODUCTION_PROFILE: ${{ vars.CD_BFP_COMPILER_PROFILE || 'baseline' }}
       RUSTDESK_ID_SERVER: ${{ vars.RUSTDESK_ID_SERVER }}
       RUSTDESK_RELAY_SERVER: ${{ vars.RUSTDESK_RELAY_SERVER }}
       RUSTDESK_API_SERVER: ${{ vars.RUSTDESK_API_SERVER }}
@@ -230,6 +231,16 @@ jobs:
         path: artifacts/rustdesk-*/
         if-no-files-found: error
         retention-days: 14
+    - name: Save admitted third-party dependency archives
+      if: success() && steps.cd-deps.outcome == 'success'
+      uses: ./.github/actions/worker-pool-save
+      with:
+        cargo_path: ${{ steps.cd-deps.outputs.cargo_path }}
+        cargo_save_key: ${{ steps.cd-deps.outputs.cargo_save_key }}
+        vcpkg_path: ${{ steps.cd-deps.outputs.vcpkg_path }}
+        vcpkg_save_key: ${{ steps.cd-deps.outputs.vcpkg_save_key }}
+        gradle_path: ${{ steps.cd-deps.outputs.gradle_path }}
+        gradle_save_key: ${{ steps.cd-deps.outputs.gradle_save_key }}
     - name: Record early toolchain/infra failures without environment dumps
       if: always()
       env:

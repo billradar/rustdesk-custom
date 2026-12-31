@@ -128,6 +128,12 @@ The shared macOS setup uses the upstream Xcode libclang approach on both archite
 
 For c8fcee54fa301850cbe22190e0c2dc38ba4f67bf only, the v4 preparation step checks the original and resulting Cargo.lock hashes before applying common patches. The overlay imports the upstream openssl, openssl-src, openssl-sys, zstd-safe and zstd-sys lock entries. The Linux worker also substitutes the reviewed libdrmtap 0.6.3 commit after verifying the stock build.py. Package reports record the actual library revision. Other upstream commits keep their own dependencies. These overlays are tracked by the custom repository SHA and file inventory, separate from the shared v4.2 patch series. Rebuild and validate both variants before release.
 
+### Nightly live dependency and patch snapshot contracts
+
+Nightly imports only the exact development v4 patch snapshot and validates the generated changelog using explicit UTF-8 on every platform. Never bypass stale content or hash checks.
+
+Unified Linux DRM follows the immutable official RustDesk dependency pin. Known reviewed pins keep their fixed versions (0.6.1 and 0.6.3); for a new pin, derive the version from the committed libdrmtap Meson project declaration, not the package filename or a default version. The build verifies the dependency checkout and its unchanged declaration; fan-in independently resolves the same immutable commit from the fixed official repository, with only a bounded process-local cache. Prepared-source pin, build report, DEB/RPM library name, SONAME link, architecture, upstream ABI gate and test evidence must agree. Unsupported ABI major, unavailable or ambiguous declaration, mismatched commit and modified version file fail closed. No new release or signing authority is granted. This includes upstream libdrmtap 0.6.4 and future compatible 0.x versions, subject to all existing native tests and package gates.
+
 ### Post-run observations (#293)
 
 The CI dashboard includes observation.json when API data is available. With
@@ -177,3 +183,11 @@ responses and Gradle compilation before attributing the gap. Intel Standard
 alone cannot establish both DMGs or gate success. Still needed are #1245
 final timings, comparable source and recipe IDs, Windows ABI and cache logs,
 Linux pilot controls, billing and rollback trials. Production remains out of scope.
+
+## BFP resource, cache and compiler observations (#314)
+
+First batch: observe all shared native entry host CPU/memory/affinity and Linux cgroup v2 limits, repair optional Cargo/vcpkg/Gradle archive saves with explicit restore/save actions and exact admitted keys, and report successful restore misses separately from unavailable observations. CI/CD namespaces and existing cache rollback variables stay unchanged; no client binaries, target directories or compiler outputs are cached. Save only after successful worker steps; no Post Job output lookups.
+
+The bounded Intel macOS formal CI pilot requests Cargo, vcpkg and CMake concurrency based on logical CPUs and a conservative memory budget (2 GiB reserved plus 2 GiB per job). Preserve explicit overrides; unknown resources retain tool defaults. `CIF_BFP_PARALLELISM=off` restores default scheduling. Other architectures, Docker inner recipes, Gradle, Xcode and CD scheduling are intentionally unchanged pending measurements. `CIF_BFP_TIMINGS=off` disables the Intel Cargo diagnostic wrapper. The wrapper adds stable `--timings` only to ordinary `cargo build` invocations, without changing release profiles or compiler flags. Raw HTML stays local and is removed with the fixture source; optional metadata includes numeric unit durations and top crate names only. Host child CPU and RSS are partial observations, not full process-tree or Docker resource accounting; elapsed phase measurements can overlap. No metrics authorize build skip, qualification, release or reuse. Cold/warm and off/balanced comparisons, actual cache-save evidence and full hosted gates are still required before wider rollout. No LTO/codegen/linker experiments in this batch.
+
+Hosted run 49204882885 confirmed Intel CI Cargo timing generation, resource and requested-job observations, and explicit Cargo/vcpkg archive save success for Standard. Both Intel workers were cold for these dependency pools; SOS's later same-key save lost the benign immutable-cache reservation race. The telemetry parser accepts colored Cargo output and vcpkg's `All requested installations completed successfully in: 10 min` format, and records Flutter macOS start-to-success wall time separately from tool-reported Xcode time. This CI run does not establish a controlled release speedup. A subsequent same-scope warm-cache run and same-source off/balanced comparison remain necessary before compiler experiments or production admission.

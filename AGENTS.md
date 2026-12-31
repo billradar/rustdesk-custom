@@ -104,7 +104,7 @@ BRF is a trusted default-branch read-only observer. The obsolete CD/DRF recovery
 
 The main CIF 52011068221 failed on its first attempt. Its Intel Standard job timed out after Flutter startup output. The exact wait is unknown. The user-authorized experiment sequence tied to that run is stopped at 0/9. Do not substitute a PR run or a later attempt for that baseline.
 
-PR #391 isolates the Intel CI timeout change from Nightly patch data. Both Intel jobs succeeded in CIF 52049486809. The ARM64 SOS job was cancelled for lack of hosted capacity and the overall gate failed. Check the latest run and exact head before reporting status. For the proposed Intel path, startup, Pub resolution and the macOS build have separate limits of 180, 900 and 4500 seconds. Keep the original Stable, Nightly and ARM64 paths. Recheck the recipe digest after integration before starting any newly authorized trial.
+PR #391 merged as d8ad7b2 after CIF 52137428424 passed on attempt 3. Pinned formal Intel CI limits Flutter startup, Pub resolution and macOS build to 180, 900 and 4500 seconds respectively. Keep Stable, Nightly and ARM64 paths separate. Recheck the recipe digest before any newly authorized trial.
 
 ## 3. Repository map: where to look first
 
@@ -508,9 +508,9 @@ Both CI and CD enter scripts/platform/run_platform.py for standard native builds
 
 ### Nightly patch source
 
-At the December 2026 review, main retained v4.2 for pinned fixtures. Development commit `41df03f` introduced Nightly v4.4. The main snapshot loader and source contracts passed locally for Standard and SOS on upstream `747ff95d` and `ed3a570`. These checks cover patch application and source structure only. Native builds, packaging and runtime validation remain open.
+At main 993cc7f, pinned Stable fixtures use v4.2. Development retains Nightly v4.4 from 41df03f. Nightly Draft 52758811117 passed for upstream 3d0d3fe0 and patchset v4@587c0420 after #393. This covers native builds and package verification. Runtime and Stable promotion require separate evidence.
 
-PR #390 compares v4.4 with its development predecessor for review only. CIF 52049485983 exposed incompatible older Linux patch contexts and a pinned v4.2 recipe check. Keep the original reviewed hashes and revision checks. Do not retarget this snapshot directly to main. Any Stable promotion must follow the separate reviewed promotion process below.
+PR #390 was closed without merging. It compared v4.4 with its development predecessor for review only. CIF 52049485983 exposed incompatible older Linux patch contexts and a pinned v4.2 recipe check. Keep the original reviewed hashes and revision checks. Do not retarget this snapshot directly to main. Any Stable promotion must follow the separate reviewed promotion process below.
 
 On main, live Nightly resolves development once in the source job. Propagate its
 patch_pin to every patch-consuming worker and recheck the SHA in discovery,

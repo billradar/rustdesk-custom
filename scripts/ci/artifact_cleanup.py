@@ -29,6 +29,9 @@ def positive(n):
 def policy():
     data = json.loads(POLICY.read_text())
     require(data['schema'] == 'acf-policy-v1', 'UNKNOWN_POLICY')
+    ids = data['workflow_ids']
+    require(set(ids) == set(data['workflows']) and all(positive(n) for n in ids.values())
+            and len(set(ids.values())) == len(ids), 'INVALID_WORKFLOW_IDS')
     return data
 
 
@@ -64,7 +67,9 @@ def run_identity(run, rid, cfg):
     path = run.get('path', '').split('@')[0]
     require(positive(rid) and run.get('id') == rid
             and path in cfg['workflows']
-            and run.get('name') == cfg['workflows'][path]
+            # Run names may be dynamic. The repository-scoped workflow ID is stable.
+            and positive(run.get('workflow_id'))
+            and run['workflow_id'] == cfg['workflow_ids'][path]
             and run.get('event') == 'workflow_dispatch'
             and run.get('status') == 'completed'
             and run.get('conclusion') in ('success', 'failure', 'cancelled',
@@ -80,7 +85,8 @@ def run_identity(run, rid, cfg):
         require(re.search(r' / (?:dry-run|draft) / ', run.get('display_title', '')),
                 'NOT_DRAFT_OR_DRY_RUN')
     return tuple(run[k] for k in ('id', 'run_attempt', 'head_sha', 'head_branch',
-                                  'status', 'conclusion', 'path', 'event', 'updated_at'))
+                                  'status', 'conclusion', 'path', 'event', 'updated_at',
+                                  'workflow_id', 'display_title'))
 
 
 def artifact_identity(row, run):

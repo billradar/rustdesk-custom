@@ -1,0 +1,51 @@
+name: Save isolated worker dependency archives
+description: Explicitly save admitted third-party archives after successful native work
+inputs:
+  cargo_path:
+    description: Exact admitted cargo path
+    required: false
+    default: ''
+  cargo_save_key:
+    description: Exact admitted cargo save_key
+    required: false
+    default: ''
+  vcpkg_path:
+    description: Exact admitted vcpkg path
+    required: false
+    default: ''
+  vcpkg_save_key:
+    description: Exact admitted vcpkg save_key
+    required: false
+    default: ''
+  gradle_path:
+    description: Exact admitted gradle path
+    required: false
+    default: ''
+  gradle_save_key:
+    description: Exact admitted gradle save_key
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Save cargo dependency archives on miss
+      if: success() && inputs.cargo_save_key != '' && inputs.cargo_path != ''
+      continue-on-error: true
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ inputs.cargo_path }}
+        key: ${{ inputs.cargo_save_key }}
+    - name: Save vcpkg dependency archives on miss
+      if: success() && inputs.vcpkg_save_key != '' && inputs.vcpkg_path != ''
+      continue-on-error: true
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ inputs.vcpkg_path }}
+        key: ${{ inputs.vcpkg_save_key }}
+    - name: Save gradle dependency archives on miss
+      if: success() && inputs.gradle_save_key != '' && inputs.gradle_path != ''
+      continue-on-error: true
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ inputs.gradle_path }}
+        key: ${{ inputs.gradle_save_key }}
