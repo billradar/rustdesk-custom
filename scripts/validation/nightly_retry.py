@@ -8,6 +8,7 @@ from scripts.release.qualification import plan
 from scripts.validation.build_reliability import api, gh, pages
 
 PREFIX = '04B · Linux + macOS / '
+ANDROID = '04C · Android / '
 UPLOAD = 'Upload validated target only'
 PERMANENT = re.compile(
     r'RETRY_EXHAUSTED|BRF \w+: status=\d+ retries=2|authentication failed|unauthorized|forbidden|permission denied|access denied|'
@@ -65,10 +66,12 @@ def select(rows, jobs, run, sha):
     expected = {}
     for row in rows:
         p, a, v = (row[k] for k in ('platform', 'arch', 'variant'))
-        if p in ('linux', 'macos'):
+        if p == 'android':
+            expected[ANDROID + f'{a} · {v} / android-{a}-{v}'] = row
+        elif p in ('linux', 'macos'):
             expected[PREFIX + f'{p} · {a} · {v} / {p}-{a}-{v}'] = row
-    workers = [j for j in jobs if j['name'].startswith(PREFIX)]
-    names = set(expected) | {PREFIX + 'Targets', PREFIX + 'macOS ARM64 bridge'}
+    workers = [j for j in jobs if j['name'].startswith((PREFIX, ANDROID))]
+    names = set(expected) | {ANDROID + 'Targets', PREFIX + 'Targets', PREFIX + 'macOS ARM64 bridge'}
     if len(workers) != len(names) or {j['name'] for j in workers} != names:
         return None
     if any(j['run_id'] != run or j['head_sha'] != sha or j['run_attempt'] != 1
@@ -95,6 +98,10 @@ def main():
     if not selected:
         return
     row, job = selected
+    # Require agreement between the Actions job inventory and caller DAG.
+    group = 'android' if row['platform'] == 'android' else 'platforms'
+    if env['FAILED_GROUP'] != group:
+        return
     target = '-'.join(row[k] for k in ('platform', 'arch', 'variant'))
     if attempt == 3:
         previous = [j for j in jobs if j['name'] == 'Recovery 2 / ' + target]

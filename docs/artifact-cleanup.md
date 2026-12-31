@@ -48,7 +48,7 @@ Hosted acceptance after merging the stack:
 
 ### Nightly dry-run recovery (#317)
 
-A protected-main Nightly dry-run can run one missing independent Linux or macOS
+A protected-main Nightly dry-run can run one missing independent Linux, macOS or Android
 worker again **before cleanup**, within run attempt 1. The classifier requires
 the complete unpaired platform job list, one failed target, successful peers
 and a matching reviewed runner. It reads Actions and Checks metadata and, for
@@ -65,3 +65,8 @@ a failed workflow. Do not convert that result to release qualification.
 No historical replay, retention extension, signing or release retry is authorized.
 For rollback revert the recovery change. Existing cleanup and first-attempt
 rules remain in effect.
+
+For the same dry-run route, Windows x64 and ARM64 helper clones retry
+explicit transport errors in a fresh directory before the first checkout.
+The official detached commit checkout and MSBuild still run only once.
+Windows runner loss, signing and validation are not replayed.

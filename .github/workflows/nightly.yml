@@ -255,6 +255,7 @@ jobs:
     if: needs.resolve.outputs.dedup_skip != 'true'
     uses: ./.github/workflows/build-stable-windows.yml
     with:
+      retry_helper: ${{ inputs.release_mode == 'dry-run' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.main_route_plan == '' && inputs.candidate_pin == '' }}
       patch_pin: ${{ needs.resolve.outputs.patch_pin }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
@@ -396,10 +397,11 @@ jobs:
       inputs.release_mode == 'dry-run' && inputs.formal_source_sha == '' &&
       inputs.candidate_pin == '' && inputs.main_route_plan == '' &&
       needs.resolve.result == 'success' && needs.prepare.result == 'success' &&
-      needs.windows-build.result == 'success' && needs.android-build.result == 'success' &&
+      needs.windows-build.result == 'success' &&
+      ((needs.android-build.result == 'success' && contains(fromJSON('["failure","cancelled"]'), needs.platforms-build.result)) ||
+       (needs.platforms-build.result == 'success' && contains(fromJSON('["failure","cancelled"]'), needs.android-build.result))) &&
       ((needs.resolve.outputs.separate_wayland == 'false' && needs.wayland-build.result == 'skipped') ||
-       (needs.resolve.outputs.separate_wayland == 'true' && needs.wayland-build.result == 'success')) &&
-      contains(fromJSON('["failure","cancelled"]'), needs.platforms-build.result)
+       (needs.resolve.outputs.separate_wayland == 'true' && needs.wayland-build.result == 'success'))
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     permissions:
@@ -427,6 +429,7 @@ jobs:
     - id: select
       env:
         GH_TOKEN: ${{ github.token }}
+        FAILED_GROUP: ${{ needs.android-build.result == 'success' && 'platforms' || 'android' }}
         ROUND: '2'
       run: python3 -m scripts.validation.nightly_retry
   recovery-2:
@@ -445,7 +448,7 @@ jobs:
       macos_bridge_artifact: macos-arm64-bridge-${{ github.run_id }}
       source_artifact: ${{ needs.classify-2.outputs.variant == 'standard' && needs.prepare.outputs.standard_artifact || needs.prepare.outputs.sos_artifact }}
       patch_pin: ${{ needs.resolve.outputs.patch_pin }}
-      nightly_unified: ${{ needs.resolve.outputs.separate_wayland == 'false' }}
+      nightly_unified: ${{ needs.classify-2.outputs.platform != 'android' && needs.resolve.outputs.separate_wayland == 'false' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly
@@ -455,14 +458,16 @@ jobs:
       RUSTDESK_KEY: ${{ secrets.RUSTDESK_KEY }}
       RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
   classify-3:
-    needs: [resolve, prepare, recovery-2, windows-build, android-build, wayland-build]
+    needs: [resolve, prepare, recovery-2, platforms-build, windows-build, android-build, wayland-build]
     if: >-
       always() && !cancelled() && github.run_attempt == '1' &&
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       inputs.release_mode == 'dry-run' && inputs.formal_source_sha == '' &&
       inputs.candidate_pin == '' && inputs.main_route_plan == '' &&
       needs.resolve.result == 'success' && needs.prepare.result == 'success' &&
-      needs.windows-build.result == 'success' && needs.android-build.result == 'success' &&
+      needs.windows-build.result == 'success' &&
+      ((needs.android-build.result == 'success' && contains(fromJSON('["failure","cancelled"]'), needs.platforms-build.result)) ||
+       (needs.platforms-build.result == 'success' && contains(fromJSON('["failure","cancelled"]'), needs.android-build.result))) &&
       ((needs.resolve.outputs.separate_wayland == 'false' && needs.wayland-build.result == 'skipped') ||
        (needs.resolve.outputs.separate_wayland == 'true' && needs.wayland-build.result == 'success')) &&
       contains(fromJSON('["failure","cancelled"]'), needs.recovery-2.result)
@@ -493,6 +498,7 @@ jobs:
     - id: select
       env:
         GH_TOKEN: ${{ github.token }}
+        FAILED_GROUP: ${{ needs.android-build.result == 'success' && 'platforms' || 'android' }}
         ROUND: '3'
       run: python3 -m scripts.validation.nightly_retry
   recovery-3:
@@ -511,7 +517,7 @@ jobs:
       macos_bridge_artifact: macos-arm64-bridge-${{ github.run_id }}
       source_artifact: ${{ needs.classify-3.outputs.variant == 'standard' && needs.prepare.outputs.standard_artifact || needs.prepare.outputs.sos_artifact }}
       patch_pin: ${{ needs.resolve.outputs.patch_pin }}
-      nightly_unified: ${{ needs.resolve.outputs.separate_wayland == 'false' }}
+      nightly_unified: ${{ needs.classify-3.outputs.platform != 'android' && needs.resolve.outputs.separate_wayland == 'false' }}
       upstream_ref: ${{ needs.resolve.outputs.upstream_ref }}
       upstream_sha: ${{ needs.resolve.outputs.upstream_sha }}
       channel: nightly
@@ -522,15 +528,16 @@ jobs:
       RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
   aggregate:
     name: 06 · Verify packages
-    needs: [resolve, windows-build, platforms-build, android-build, wayland-build, android-sign, recovery-2, recovery-3]
+    needs: [resolve, windows-build, platforms-build, android-build, wayland-build, android-sign, classify-2, recovery-2, recovery-3]
     if: >-
       (inputs.main_route_plan == '' || inputs.release_mode == 'dry-run') &&
       inputs.formal_source_sha == '' &&
       always() && needs.resolve.outputs.dedup_skip != 'true' && needs.windows-build.result == 'success' &&
-      (needs.platforms-build.result == 'success' ||
-       (inputs.release_mode == 'dry-run' && !cancelled() &&
+      ((needs.platforms-build.result == 'success' && needs.android-build.result == 'success') ||
+       (inputs.release_mode == 'dry-run' && !cancelled() && needs.classify-2.result == 'success' &&
+        ((needs.classify-2.outputs.platform == 'android' && needs.platforms-build.result == 'success') ||
+         (contains(fromJSON('["macos","linux"]'), needs.classify-2.outputs.platform) && needs.android-build.result == 'success')) &&
         (needs.recovery-2.result == 'success' || needs.recovery-3.result == 'success'))) &&
-      needs.android-build.result == 'success' &&
       ((needs.resolve.outputs.separate_wayland == 'false' && needs.wayland-build.result == 'skipped') ||
        (needs.resolve.outputs.separate_wayland == 'true' && needs.wayland-build.result == 'success')) &&
       (inputs.release_mode == 'dry-run' || vars.ANDROID_PRODUCTION_SIGNING_ENABLED != 'true' || needs.android-sign.result == 'success')
@@ -602,6 +609,7 @@ jobs:
         sudo apt-get update -y
         sudo apt-get install -y rpm rpm2cpio cpio apksigner aapt
     - name: Revalidate complete matrix, exact source and same-run artifacts
+      id: package-check
       env:
         GH_TOKEN: ${{ github.token }}
       run: python3 scripts/release/nightly.py aggregate --discovery .work/discovery/nightly-discovery.json
@@ -663,6 +671,16 @@ jobs:
           .work/qualification-aggregate/aggregate.json
         if-no-files-found: error
         retention-days: 30
+    - name: Report recovered target and package verification
+      if: >-
+        always() && inputs.release_mode == 'dry-run' &&
+        (needs.recovery-2.result == 'success' || needs.recovery-3.result == 'success')
+      env:
+        TARGET: ${{ needs.classify-2.outputs.platform }}-${{ needs.classify-2.outputs.arch }}-${{ needs.classify-2.outputs.variant }}
+        ROUND: ${{ needs.recovery-3.result == 'success' && '3' || '2' }}
+        VERIFIED: ${{ steps.package-check.outcome }}
+      run: |
+        printf '### Nightly dry-run recovery\n\nTarget `%s` succeeded on execution %s/3. Package verification: **%s**. This does not override the workflow conclusion or authorize release.\n' "$TARGET" "$ROUND" "$VERIFIED" >> "$GITHUB_STEP_SUMMARY"
   draft:
     name: 07 · Nightly draft
     needs: [resolve, aggregate]
