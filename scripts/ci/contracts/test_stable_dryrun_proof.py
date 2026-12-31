@@ -19,8 +19,9 @@ class StableProof(unittest.TestCase):
     def setUp(self):
         self.run_data = dict(id=123, run_attempt=2, path=proof.PATH, head_sha=BASE,
                              display_title='Stable 1.5.5 / dry-run / android-signing=true')
-        version = proof.current('v4')
-        hashes = version['hashes']
+        # Historical receipts describe the reviewed producer, not the checkout.
+        record = json.loads(proof.admission.review.RECORD.read_text(encoding='utf-8'))
+        hashes = record['patch_hashes']
         marker = proof.admission.marker_fields(dict(custom_sha=BASE, run_id=123))
         identity = proof.build_identity(SHA, 'v4', hashes['common'], hashes['sos'],
                                         wayland_included=False, android_signing_enabled=True)
@@ -32,7 +33,7 @@ class StableProof(unittest.TestCase):
                     dry_run_admission=marker)
         self.raw = json.dumps(lock).encode()
         shared = dict(run_id=123, custom_sha=BASE, repository=proof.REPO, channel='stable',
-                      patchset='v4', patch_revision=version['revision'], patch_hashes=hashes,
+                      patchset='v4', patch_revision=record['patch_revision'], patch_hashes=hashes,
                       upstream_version='1.5.5', upstream_sha=SHA, recipe_digest=proof.recipe_digest(SHA),
                       production_reusable=False, cross_run_reusable=False, release_eligible=False)
         targets = proof.planned_targets('stable', False)
