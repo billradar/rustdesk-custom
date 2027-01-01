@@ -88,6 +88,19 @@ class StableDryRunAdmissionTests(unittest.TestCase):
             self.verify()
 
 
+class CheckoutBoundaryTests(unittest.TestCase):
+    def test_live_patchset_cannot_borrow_stable_approval(self):
+        from scripts.upstream.patchset_version import current
+        meta = current('v4')
+        review = admission.review
+        if meta['revision'] == 2:
+            self.assertEqual(meta['hashes'], review.PATCH_HASHES)
+            self.assertEqual(review.source(review.SOURCE), review.SOURCE)
+        else:
+            with self.assertRaisesRegex(ValueError, 'patch content drift'):
+                review.source(review.SOURCE)
+
+
 class StableDryRunIntegrationTests(unittest.TestCase):
     """Real repository metadata, no GitHub API, package builds or credentials."""
     def setUp(self):
@@ -95,6 +108,8 @@ class StableDryRunIntegrationTests(unittest.TestCase):
         td=tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         self.root=Path(td.name)
+        from scripts.ci.contracts.stable_fixture import use_stable_snapshot
+        use_stable_snapshot(self, self.root)
         self.event={'inputs': {'upstream_ref':'1.5.5','release_mode':'dry-run',
                               'formal_source_sha':'','force_retry':'false'}}
         event_path=self.root/'event.json'
@@ -112,6 +127,12 @@ class StableDryRunIntegrationTests(unittest.TestCase):
         ctx.start()
         self.addCleanup(ctx.stop)
         self.review=review
+
+    def test_changed_snapshot_rejected_before_admission(self):
+        path = next((self.root / 'patchsets/v4/common').glob('*.patch'))
+        path.write_bytes(path.read_bytes() + b'changed')
+        with self.assertRaisesRegex(ValueError, 'Patchset integrity mismatch'):
+            self.discovery()
 
     def discovery(self):
         return dict(channel='stable',upstream_sha=admission.SOURCE,version='1.5.5',
