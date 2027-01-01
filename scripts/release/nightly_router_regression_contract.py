@@ -66,13 +66,13 @@ class NightlyRouterRegression(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         router = yaml.safe_load((root/'.github/workflows/upstream-main-compatibility.yml').read_text())
         self.assertEqual({item['cron'] for item in router['on']['schedule']},
-                         {'0 6 * * *', '41 * * * *', '17 7,19 * * *'})
+                         {'7 6 * * *', '41 * * * *', '17 7,19 * * *'})
         nightly_gate = router['jobs']['nightly']['if']
         stable_gate = router['jobs']['stable']['if']
-        self.assertIn("github.event_name == 'schedule' && github.event.schedule == '0 6 * * *'", nightly_gate)
+        self.assertIn("github.event_name == 'schedule' && github.event.schedule == '7 6 * * *'", nightly_gate)
         self.assertNotIn('41 * * * *', nightly_gate)
         self.assertNotIn('17 7,19 * * *', nightly_gate)
-        self.assertNotIn('0 6 * * *', stable_gate)
+        self.assertNotIn('7 6 * * *', stable_gate)
         for cron in ('41 * * * *', '17 7,19 * * *'):
             self.assertIn("github.event.schedule == '" + cron + "'", stable_gate)
         for gate, target in ((nightly_gate, 'nightly'), (stable_gate, 'stable')):
