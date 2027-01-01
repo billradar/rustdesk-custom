@@ -45,3 +45,28 @@ Hosted acceptance after merging the stack:
 - On separately authorized historical IDs, verify the inventory and cleanup receipt, confirm the remaining original artifacts include all required proofs, and verify Stable proof discovery still accepts the intended historical run.
 - Exercise a fresh unsigned Dry-run, then check ACF deletion and verify retained proof; separately authorized Draft/signing and publishing remain governed by their own gates.
 - Verify cleanup on a failed or cancelled run, and demonstrate a fresh run rather than a failed-job replay. Never intentionally publish or sign for the purpose of a cleanup test.
+
+### Nightly dry-run recovery (#317)
+
+A protected-main Nightly dry-run can run one missing independent Linux, macOS or Android
+worker again **before cleanup**, within run attempt 1. The classifier requires
+the complete unpaired platform job list, one failed target, successful peers
+and a matching reviewed runner. It reads Actions and Checks metadata and, for
+started jobs, the job log. No raw log is printed or persisted. Only explicit
+hosted capacity, runner loss or selected transient transfer errors qualify.
+A second failure needs fresh evidence. Delays are 15 and 45 seconds, with
+three executions total. Missing evidence, an existing upload, manual cancellation,
+paired jobs and multiple failures stop recovery.
+
+The replacement uses the original prepared source and ordinary package gates.
+Only its diagnostic name gets a suffix. Package verification may run after a
+successful replacement. GitHub can still report the original failed job and
+a failed workflow. Do not convert that result to release qualification.
+No historical replay, retention extension, signing or release retry is authorized.
+For rollback revert the recovery change. Existing cleanup and first-attempt
+rules remain in effect.
+
+For the same dry-run route, Windows x64 and ARM64 helper clones retry
+explicit transport errors in a fresh directory before the first checkout.
+The official detached commit checkout and MSBuild still run only once.
+Windows runner loss, signing and validation are not replayed.
